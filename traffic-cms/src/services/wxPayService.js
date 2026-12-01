@@ -550,6 +550,16 @@ async function createJsapiPrepay(userId, orderNo) {
   if (Number(order.pay_cash_cent || 0) <= 0) throw new Error('该订单无需微信支付')
   if (order.pay_status === 'paid' || order.wx_transaction_id) throw new Error('订单已支付')
   if (order.status === 'cancelled') throw new Error('订单已取消')
+  if (order.order_type === 'activity') {
+    const [regs] = await dbMod.queryAsync(
+      `SELECT audit_status, pay_status FROM activity_registration WHERE order_no=? LIMIT 1`,
+      [order.order_no]
+    )
+    const reg = regs && regs[0]
+    if (reg && (reg.audit_status === 'rejected' || reg.pay_status === 'cancelled')) {
+      throw new Error('报名已取消或审核未通过，无法支付')
+    }
+  }
   const [userRows] = await dbMod.queryAsync(
     `SELECT openid, platform FROM user_account WHERE id=? LIMIT 1`,
     [userId]

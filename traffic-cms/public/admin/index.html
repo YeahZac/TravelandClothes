@@ -622,7 +622,7 @@
         <button class="nav" data-view="audit">操作审计</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-audit-refund-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-qa-fix-v1</div>
   </aside>
 
   <div class="workspace">
@@ -6252,7 +6252,11 @@
               <td>${esc(shortTime(r.createdAt))}</td>
               <td>
                 ${pending ? `<button type="button" data-audit="${r.id}" data-st="approved">通过</button>
-                <button type="button" class="ghost" data-audit="${r.id}" data-st="rejected" title="${paidCash ? '拒绝将自动微信退款' : ''}">不通过${paidCash ? '·退款' : ''}</button>` : '<span class="muted">—</span>'}
+                <button type="button" class="ghost" data-audit="${r.id}" data-st="rejected" title="${paidCash ? '拒绝将自动微信退款' : ''}">不通过${paidCash ? '·退款' : ''}</button>` : ''}
+                ${r.auditStatus === 'rejected' && paidCash && r.refundStatus !== 'success' && r.refundStatus !== 'refunded'
+                  ? `<button type="button" class="ghost" data-retry-refund="${r.id}">重试退款</button>`
+                  : ''}
+                ${!pending && !(r.auditStatus === 'rejected' && paidCash && r.refundStatus !== 'success' && r.refundStatus !== 'refunded') ? '<span class="muted">—</span>' : ''}
               </td>
             </tr>`
           }).join('') || '<tr><td colspan="10">暂无报名</td></tr>'}
@@ -6268,6 +6272,18 @@
           if (out && out.warning) toast(out.warning)
           else if (out && out.refund && out.refund.ok) toast(st === 'rejected' ? '已拒绝并退款' : '已通过')
           else toast(st === 'approved' ? '已通过' : '已拒绝')
+          loadActRegs(activityId).catch((e) => toast(e.message))
+        }
+      })
+      box.querySelectorAll('[data-retry-refund]').forEach((b) => {
+        b.onclick = async () => {
+          const out = await api(`/api/traffic/v1/admin/activity-registrations/${b.dataset.retryRefund}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ auditStatus: 'rejected', retryRefund: true }),
+          })
+          if (out && out.warning) toast(out.warning)
+          else if (out && out.refund && out.refund.ok) toast('退款已发起')
+          else toast('已提交退款重试')
           loadActRegs(activityId).catch((e) => toast(e.message))
         }
       })

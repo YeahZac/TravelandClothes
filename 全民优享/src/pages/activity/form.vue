@@ -1,5 +1,6 @@
 <template>
-  <view class="page" v-if="fields.length">
+  <view class="page" v-if="ready">
+    <view v-if="!fields.length" class="empty-tip">本活动无需填写额外信息，确认后提交报名</view>
     <view v-for="f in fields" :key="f.key" class="field">
       <view class="lab">
         <text>{{ f.label }}</text>
@@ -22,10 +23,10 @@
       />
     </view>
     <view class="dock">
-      <button class="next" :loading="busy" @click="submit">下一步</button>
+      <button class="next" :loading="busy" @click="submit">{{ fields.length ? '下一步' : '提交报名' }}</button>
     </view>
   </view>
-  <view v-else class="tip">加载中…</view>
+  <view v-else class="tip">{{ loadErr || '加载中…' }}</view>
 </template>
 
 <script setup>
@@ -38,6 +39,8 @@ import { placeOrder, payOrder } from '../../store/order.js'
 const fields = ref([])
 const form = reactive({})
 const busy = ref(false)
+const ready = ref(false)
+const loadErr = ref('')
 let payload = { activityId: 0, ticketIds: [], qty: 1 }
 
 async function submit() {
@@ -62,7 +65,10 @@ async function submit() {
     const r = await placeOrder(body)
     if (!r || r.ok === false) throw new Error((r && r.msg) || '提交失败')
     if (r.needWxPay && r.orderNo) {
-      await payOrder(r.orderNo)
+      const paid = await payOrder(r.orderNo)
+      if (!paid || paid.ok === false) {
+        throw new Error((paid && paid.msg) || '支付未完成，请重新提交')
+      }
     }
     const rid = r.registrationId
     if (!rid) throw new Error('报名已提交，但未返回报名号')
@@ -90,14 +96,20 @@ onLoad(async (q) => {
     fields.value.forEach((f) => {
       form[f.key] = ''
     })
+    ready.value = true
   } catch (e) {
-    uni.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
+    loadErr.value = (e && e.message) || '加载失败'
+    uni.showToast({ title: loadErr.value, icon: 'none' })
   }
 })
 </script>
 
 <style scoped>
 .page { min-height: 100vh; background: #fff; padding: 24rpx 28rpx 160rpx; }
+.empty-tip {
+  margin-bottom: 24rpx; padding: 20rpx; border-radius: 12rpx;
+  background: #f7f8fa; color: #666; font-size: 26rpx; line-height: 1.5;
+}
 .field { margin-bottom: 28rpx; }
 .lab { font-size: 28rpx; font-weight: 700; color: #222; }
 .req { color: #e5484d; margin-left: 4rpx; }

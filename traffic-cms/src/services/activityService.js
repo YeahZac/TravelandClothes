@@ -593,6 +593,10 @@ function upsertActivity(body = {}) {
   }
   if (!fields.title) throw new Error('请填写活动标题')
   if (!fields.cover_url) throw new Error('请上传封面图')
+  if (Array.isArray(body.tickets)) {
+    const named = body.tickets.filter((t) => t && String(t.name || '').trim())
+    if (!named.length) throw new Error('请至少配置一个票种')
+  }
 
   let activityId = id
   if (id) {
@@ -717,6 +721,34 @@ function replaceFormFields(activityId, formFields) {
 function deleteActivity(id) {
   ensureSchema()
   const aid = Number(id)
+  const paid = db()
+    .prepare(
+      `SELECT COUNT(1) AS n FROM activity_registration
+       WHERE activity_id=? AND pay_status IN ('paid','refunded')`
+    )
+    .get(aid)
+  if (Number(paid && paid.n) > 0) {
+    throw new Error('已有付费报名记录，请先下架活动，不可直接删除')
+  }
+  // 取消未支付报名对应订单
+  const unpaid = db()
+    .prepare(
+      `SELECT order_no FROM activity_registration
+       WHERE activity_id=? AND pay_status IN ('unpaid','prepay','cancelled','free')`
+    )
+    .all(aid)
+  for (const r of unpaid) {
+    if (!r.order_no) continue
+    try {
+      db()
+        .prepare(
+          `UPDATE redeem_order SET status='cancelled', pay_status='cancelled', updated_at=?
+           WHERE order_no=? AND IFNULL(pay_status,'') IN ('unpaid','prepay','none','')`
+        )
+        .run(nowIso(), r.order_no)
+    } catch (_) {}
+  }
+  db().prepare(`DELETE FROM activity_registration WHERE activity_id=?`).run(aid)
   db().prepare(`DELETE FROM activity_ticket WHERE activity_id=?`).run(aid)
   db().prepare(`DELETE FROM activity_form_field WHERE activity_id=?`).run(aid)
   db().prepare(`DELETE FROM activity WHERE id=?`).run(aid)
@@ -789,23 +821,99 @@ function refundMetaByOrderNos(orderNos) {
   return map
 }
 
-function setRegistrationAudit(id, auditStatus) {
+function cancelUnpaidRedeemOrder(orderNo) {
+  const ono = String(orderNo || '').trim()
+  if (!ono) return
+  try {
+    db()
+      .prepare(
+        `UPDATE redeem_order SET status='cancelled', pay_status='cancelled', updated_at=?
+         WHERE order_no=? AND IFNULL(pay_status,'') IN ('unpaid','prepay','none','')
+           AND IFNULL(status,'') IN ('unpaid','pending','')`
+      )
+      .run(nowIso(), ono)
+  } catch (_) {}
+}
+
+/**
+ * 支付取消/关单时同步报名：未支付 → cancelled；已支付不改。
+ */
+function cancelRegistrationByOrderNo(orderNo) {
+  ensureSchema()
+  const ono = String(orderNo || '').trim()
+  if (!ono) return { ok: false }
+  const row = db().prepare(`SELECT * FROM activity_registration WHERE order_no=?`).get(ono)
+  if (!row) return { ok: false, msg: '报名不存在' }
+  if (row.pay_status === 'paid' || row.pay_status === 'refunded' || row.pay_status === 'free') {
+    return { ok: false, msg: '已支付/免费报名不可随关单取消' }
+  }
+  if (row.pay_status === 'cancelled') return { ok: true, already: true }
+  const now = nowIso()
+  const info = db()
+    .prepare(
+      `UPDATE activity_registration SET pay_status='cancelled', updated_at=? WHERE id=? AND pay_status IN ('unpaid','prepay')`
+    )
+    .run(now, row.id)
+  if (Number(info.changes) > 0) restoreTicketStock(row)
+  return { ok: true }
+}
+
+function restoreTicketStock(regRow) {
+  if (!regRow) return
+  const ids = parseJson(regRow.ticket_ids_json, [])
+  const qty = Math.max(1, Number(regRow.qty) || 1)
+  const now = nowIso()
+  for (const tid of ids) {
+    try {
+      db()
+        .prepare(`UPDATE activity_ticket SET stock=stock+?, updated_at=? WHERE id=? AND stock>=0`)
+        .run(qty, now, Number(tid))
+    } catch (_) {}
+  }
+}
+
+function setRegistrationAudit(id, auditStatus, { allowRetryReject = false } = {}) {
   ensureSchema()
   const st = String(auditStatus || '').trim()
   if (!['pending', 'approved', 'rejected', 'none'].includes(st)) throw new Error('审核状态无效')
   const row = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
   if (!row) throw new Error('报名不存在')
+  const prev = String(row.audit_status || 'none')
+  if (st === 'approved' || st === 'rejected') {
+    if (prev === st) {
+      // 同态：仅拒绝态允许重试退款
+      if (!(st === 'rejected' && allowRetryReject)) return row
+    } else if (prev !== 'pending') {
+      throw new Error(`当前状态为「${prev}」，仅待审核可操作`)
+    }
+  }
   const now = nowIso()
-  db().prepare(`UPDATE activity_registration SET audit_status=?, updated_at=? WHERE id=?`).run(st, now, Number(id))
+  // 拒绝未支付：关单 + 回库存，阻止后续支付
+  if (st === 'rejected' && (row.pay_status === 'unpaid' || row.pay_status === 'prepay')) {
+    cancelUnpaidRedeemOrder(row.order_no)
+    restoreTicketStock(row)
+    db()
+      .prepare(
+        `UPDATE activity_registration SET audit_status=?, pay_status='cancelled', updated_at=? WHERE id=?`
+      )
+      .run(st, now, Number(id))
+  } else if (!(prev === st && allowRetryReject)) {
+    db()
+      .prepare(`UPDATE activity_registration SET audit_status=?, updated_at=? WHERE id=?`)
+      .run(st, now, Number(id))
+  }
   return db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
 }
 
 /**
  * 审核写库；拒绝且已付现金时发起微信退款，并把报名 pay_status 标为 refunded（回调成功后与订单一致）。
  */
-async function setRegistrationAuditAsync(id, auditStatus) {
-  const updated = await dbMod.runSync(() => setRegistrationAudit(id, auditStatus))
+async function setRegistrationAuditAsync(id, auditStatus, opts = {}) {
+  const retryRefund = !!(opts && opts.retryRefund)
   const st = String(auditStatus || '').trim()
+  const updated = await dbMod.runSync(() =>
+    setRegistrationAudit(id, st, { allowRetryReject: retryRefund && st === 'rejected' })
+  )
   const payCent = Number(updated.pay_cash_cent) || 0
   const paid = updated.pay_status === 'paid' || updated.pay_status === 'refunded'
   let refund = null
@@ -885,6 +993,12 @@ function createRegistration(userId, body = {}) {
   })
   const qtyLimit = Math.max(1, Number(act.qty_limit) || 1)
   const qty = Math.max(1, Math.min(qtyLimit, Number(body.qty) || 1))
+  for (const t of tickets) {
+    const stock = Number(t.stock)
+    if (Number.isFinite(stock) && stock >= 0 && stock < qty) {
+      return { ok: false, msg: `「${t.name}」库存不足（剩 ${stock}）` }
+    }
+  }
   let form
   try {
     form = validateForm(activityId, body.form || body)
@@ -900,27 +1014,49 @@ function createRegistration(userId, body = {}) {
   const now = nowIso()
   const ono = orderNo()
 
+  const decStock = () => {
+    for (const t of tickets) {
+      const stock = Number(t.stock)
+      if (!Number.isFinite(stock) || stock < 0) continue
+      const r = db()
+        .prepare(
+          `UPDATE activity_ticket SET stock=stock-?, updated_at=? WHERE id=? AND stock>=?`
+        )
+        .run(qty, now, t.id, qty)
+      if (!r.changes) throw new Error(`「${t.name}」库存不足`)
+    }
+  }
+
   if (payCashCent <= 0) {
-    const info = db()
-      .prepare(
-        `INSERT INTO activity_registration
-         (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-      )
-      .run(
-        activityId,
-        userId,
-        ono,
-        JSON.stringify(ticketIds),
-        ticketNames,
-        qty,
-        0,
-        'free',
-        needAudit ? 'pending' : 'approved',
-        JSON.stringify(form),
-        now,
-        now
-      )
+    let info
+    const tx = db().transaction(() => {
+      decStock()
+      info = db()
+        .prepare(
+          `INSERT INTO activity_registration
+           (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(
+          activityId,
+          userId,
+          ono,
+          JSON.stringify(ticketIds),
+          ticketNames,
+          qty,
+          0,
+          'free',
+          needAudit ? 'pending' : 'approved',
+          JSON.stringify(form),
+          now,
+          now
+        )
+    })
+    try {
+      tx()
+    } catch (e) {
+      return { ok: false, msg: (e && e.message) || '报名失败' }
+    }
     return {
       ok: true,
       needWxPay: false,
@@ -940,60 +1076,77 @@ function createRegistration(userId, body = {}) {
     form,
     financeCategory: 'activity',
   })
+  let info
   try {
-    db()
-      .prepare(
-        `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,pay_status,address_json,entry_from,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,'unpaid','unpaid',?,?,?,?)`
-      )
-      .run(
-        ono,
-        userId,
-        'activity',
-        `act_${activityId}`,
-        `${act.title}·${ticketNames}`,
-        qty,
-        0,
-        payCashCent,
-        0,
-        addrJson,
-        'activity',
-        now,
-        now
-      )
-  } catch (e) {
-    try {
-      db()
+    const tx = db().transaction(() => {
+      decStock()
+      try {
+        db()
+          .prepare(
+            `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,pay_status,address_json,entry_from,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,'unpaid','unpaid',?,?,?,?)`
+          )
+          .run(
+            ono,
+            userId,
+            'activity',
+            `act_${activityId}`,
+            `${act.title}·${ticketNames}`,
+            qty,
+            0,
+            payCashCent,
+            0,
+            addrJson,
+            'activity',
+            now,
+            now
+          )
+      } catch (e) {
+        db()
+          .prepare(
+            `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,address_json,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,'unpaid',?,?,?)`
+          )
+          .run(
+            ono,
+            userId,
+            'activity',
+            `act_${activityId}`,
+            `${act.title}·${ticketNames}`,
+            qty,
+            0,
+            payCashCent,
+            0,
+            addrJson,
+            now,
+            now
+          )
+      }
+      info = db()
         .prepare(
-          `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,address_json,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,'unpaid',?,?,?)`
+          `INSERT INTO activity_registration
+           (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
         )
-        .run(ono, userId, 'activity', `act_${activityId}`, `${act.title}·${ticketNames}`, qty, 0, payCashCent, 0, addrJson, now, now)
-    } catch (e2) {
-      return { ok: false, msg: (e2 && e2.message) || '下单失败' }
-    }
+        .run(
+          activityId,
+          userId,
+          ono,
+          JSON.stringify(ticketIds),
+          ticketNames,
+          qty,
+          payCashCent,
+          'unpaid',
+          needAudit ? 'pending' : 'none',
+          JSON.stringify(form),
+          now,
+          now
+        )
+    })
+    tx()
+  } catch (e) {
+    return { ok: false, msg: (e && e.message) || '下单失败' }
   }
-
-  const info = db()
-    .prepare(
-      `INSERT INTO activity_registration
-       (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-    )
-    .run(
-      activityId,
-      userId,
-      ono,
-      JSON.stringify(ticketIds),
-      ticketNames,
-      qty,
-      payCashCent,
-      'unpaid',
-      needAudit ? 'pending' : 'none',
-      JSON.stringify(form),
-      now,
-      now
-    )
 
   const row = db().prepare(`SELECT * FROM redeem_order WHERE order_no=?`).get(ono)
   return {
@@ -1026,6 +1179,9 @@ function fulfillPaidOrder(order) {
   const reg = db().prepare(`SELECT * FROM activity_registration WHERE order_no=?`).get(order.order_no)
   if (!reg) return { ok: false, msg: '报名不存在' }
   if (reg.pay_status === 'paid') return { ok: true, already: true }
+  if (reg.audit_status === 'rejected' || reg.pay_status === 'cancelled') {
+    return { ok: false, msg: '报名已取消或审核未通过，无法确认支付' }
+  }
   const audit =
     reg.audit_status === 'pending' || reg.audit_status === 'none'
       ? reg.audit_status === 'pending'
@@ -1079,8 +1235,12 @@ function getRegistration(userId, id) {
     }
   } catch (_) {}
   const audit = row.audit_status || 'none'
+  const payStatus = row.pay_status || 'unpaid'
   let statusLabel = '报名成功'
-  if (audit === 'pending') statusLabel = '待审核'
+  if (payStatus === 'cancelled') statusLabel = '已取消'
+  else if (Number(row.pay_cash_cent) > 0 && (payStatus === 'unpaid' || payStatus === 'prepay')) {
+    statusLabel = '待支付'
+  } else if (audit === 'pending') statusLabel = '待审核'
   else if (audit === 'rejected') statusLabel = refundStatus === 'success' ? '未通过·已退款' : '审核未通过'
   else if (audit === 'approved' || audit === 'none') statusLabel = '报名成功'
   return {
@@ -1094,10 +1254,11 @@ function getRegistration(userId, id) {
     ticketNames: row.ticket_names,
     qty: Number(row.qty) || 1,
     payCashCent: Number(row.pay_cash_cent) || 0,
-    payStatus: row.pay_status,
+    payStatus,
     auditStatus: audit,
     refundStatus,
     refundCent,
+    needWxPay: Number(row.pay_cash_cent) > 0 && (payStatus === 'unpaid' || payStatus === 'prepay'),
     statusLabel,
     form: parseJson(row.form_json, {}),
     contactQrUrl: act ? absMedia(act.contact_qr_url) : '',
@@ -1124,6 +1285,7 @@ module.exports = {
   setRegistrationAuditAsync,
   setActivityStatus,
   createRegistration,
+  cancelRegistrationByOrderNo,
   fulfillPaidOrder,
   fulfillPaidOrderAsync,
   markRefundedByOrder,

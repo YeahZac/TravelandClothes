@@ -1066,6 +1066,13 @@ function releaseOrderSideEffects(row) {
   } catch (e) {
     console.warn('[orders] reopen claim', ono, e && e.message)
   }
+  if (row.order_type === 'activity') {
+    try {
+      require('./activityService').cancelRegistrationByOrderNo(ono)
+    } catch (e) {
+      console.warn('[orders] cancel activity reg', ono, e && e.message)
+    }
+  }
 }
 
 function cancelOrder(userId, id) {

@@ -16,11 +16,12 @@
         <text v-if="refundText" class="refund">{{ refundText }}</text>
       </view>
       <view class="acts">
+        <button v-if="needPay" class="pay" :loading="paying" @click="retryPay">去支付</button>
         <button class="ghost" open-type="share">邀请好友</button>
       </view>
     </view>
 
-    <view v-if="reg.contactQrUrl && !isRejected" class="qr-box">
+    <view v-if="reg.contactQrUrl && !isRejected && !needPay" class="qr-box">
       <image class="qr" :src="reg.contactQrUrl" mode="aspectFit" show-menu-by-longpress />
       <text class="qn">{{ reg.contactName }}</text>
       <text class="qh">{{ reg.contactHint || '联系我们了解更多' }}</text>
@@ -49,22 +50,36 @@
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { request } from '../../api/request.js'
+import { payOrder } from '../../store/order.js'
 import { usePageShare } from '../../utils/share.js'
 
 const reg = ref(null)
 const recommend = ref([])
 const err = ref('')
+const paying = ref(false)
 let regId = 0
 
+const needPay = computed(
+  () =>
+    !!(
+      reg.value &&
+      (reg.value.needWxPay ||
+        (Number(reg.value.payCashCent) > 0 &&
+          (reg.value.payStatus === 'unpaid' || reg.value.payStatus === 'prepay')))
+    )
+)
 const isRejected = computed(() => reg.value && reg.value.auditStatus === 'rejected')
 const statusTone = computed(() => {
   if (!reg.value) return ''
+  if (needPay.value || reg.value.payStatus === 'cancelled') return 'warn'
   if (reg.value.auditStatus === 'pending') return 'warn'
   if (reg.value.auditStatus === 'rejected') return 'bad'
   return 'ok'
 })
 const statusIcon = computed(() => {
   if (!reg.value) return ''
+  if (needPay.value) return '¥'
+  if (reg.value.payStatus === 'cancelled') return '×'
   if (reg.value.auditStatus === 'pending') return '…'
   if (reg.value.auditStatus === 'rejected') return '!'
   return '✓'
@@ -80,6 +95,8 @@ const statusText = computed(() => {
 })
 const auditText = computed(() => {
   if (!reg.value) return ''
+  if (needPay.value) return '订单待支付，支付完成后报名生效'
+  if (reg.value.payStatus === 'cancelled') return '报名已取消'
   if (reg.value.auditStatus === 'pending') return '主办方审核中，请留意结果通知'
   if (reg.value.auditStatus === 'rejected') return '审核未通过'
   if (reg.value.auditStatus === 'approved' || reg.value.auditStatus === 'none') return '已通过'
@@ -103,6 +120,21 @@ usePageShare({
 
 function go(id) {
   uni.redirectTo({ url: `/pages/activity/detail?id=${id}` })
+}
+async function retryPay() {
+  if (!reg.value || !reg.value.orderNo || paying.value) return
+  paying.value = true
+  try {
+    const paid = await payOrder(reg.value.orderNo)
+    if (!paid || paid.ok === false) throw new Error((paid && paid.msg) || '支付未完成')
+    uni.showToast({ title: '支付成功', icon: 'success' })
+    await load()
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '支付失败', icon: 'none' })
+    await load()
+  } finally {
+    paying.value = false
+  }
 }
 function saveQr() {
   const url = reg.value && reg.value.contactQrUrl
@@ -180,6 +212,10 @@ onShow(() => {
 .audit-val { display: block; margin-top: 6rpx; font-size: 28rpx; font-weight: 700; color: #222; }
 .refund { display: block; margin-top: 8rpx; font-size: 24rpx; color: #00b37a; }
 .acts { margin-top: 18rpx; display: flex; gap: 12rpx; }
+.pay {
+  flex: 1; height: 72rpx; line-height: 72rpx; border-radius: 999rpx;
+  background: #00b37a; color: #fff; font-size: 26rpx; font-weight: 700; border: none;
+}
 .ghost {
   flex: 1; height: 72rpx; line-height: 72rpx; border-radius: 999rpx;
   background: #fff; border: 1px solid #ddd; font-size: 26rpx; color: #333;

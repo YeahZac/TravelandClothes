@@ -3232,14 +3232,16 @@ app.get(
 
 app.patch('/api/traffic/v1/admin/activity-registrations/:id', async (req, res) => {
   try {
+    const body = req.body || {}
     const out = await require('./services/activityService').setRegistrationAuditAsync(
       Number(req.params.id),
-      (req.body && req.body.auditStatus) || ''
+      body.auditStatus || '',
+      { retryRefund: !!body.retryRefund }
     )
     if (out.refund && out.refund.ok === false) {
       return ok(res, {
         ...out,
-        warning: out.refund.msg || '审核已更新，但退款失败，请到订单退款重试',
+        warning: out.refund.msg || '审核已更新，但退款失败，可点「重试退款」',
       })
     }
     ok(res, out)
