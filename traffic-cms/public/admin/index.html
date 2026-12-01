@@ -755,7 +755,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-upload-auth-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-pin-badge-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1387,16 +1387,11 @@
                 <div class="preview-box" id="actCoverPreview"><span class="muted">上传封面</span></div>
                 <p class="entry-size-hint">列表缩略约 <b>220×148 rpx</b>，详情顶图宽满屏；建议上传 <b>750×500</b> JPG/PNG（≤1MB，自动压缩）。</p>
               </div>
-              <div><label>角标文案</label><input id="actBadge" placeholder="优选 / 最新" /></div>
-              <div><label>角标色调</label>
-                <select id="actBadgeTone"><option value="hot">优选(橙)</option><option value="new">最新(青绿)</option></select>
+              <div><label>置顶</label>
+                <select id="actPinned"><option value="0">否</option><option value="1">是</option></select>
               </div>
-              <div><label>状态角标</label><input id="actStatusLabel" placeholder="新品上架 / 即将截止" /></div>
-              <div><label>已认证角标</label>
-                <select id="actVerified"><option value="1">显示</option><option value="0">隐藏</option></select>
-              </div>
-              <div><label>主题标签</label><input id="actTopic" placeholder="详情页绿色小标签" /></div>
-              <div><label>排序</label><input id="actSort" type="number" value="0" /></div>
+              <div><label>排序（越小越靠前）</label><input id="actSort" type="number" value="0" /></div>
+              <div class="full"><p class="hint">列表角标自动：发布 5 天内「最新」、报名超 30 人「最热」（最热优先），色调固定橙色。默认按发布时间倒序；置顶 + 排序决定顶部展示。</p></div>
               <div><label>开始时间</label><input id="actStart" type="datetime-local" /></div>
               <div><label>结束时间</label><input id="actEnd" type="datetime-local" /></div>
               <div><label>报名截止</label><input id="actDeadline" type="datetime-local" /></div>
@@ -6597,23 +6592,26 @@
       if (!box) return
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((a) => `
             <tr>
               <td>${a.id}</td>
               <td>${a.coverUrl ? `<img src="${esc(a.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
-              <td><b>${esc(a.title)}</b><div class="muted">${esc(a.badge || '')}</div></td>
+              <td><b>${esc(a.title)}</b></td>
+              <td>${a.pinned ? '<span class="badge on">置顶</span>' : '—'}</td>
+              <td>${Number(a.sortOrder || 0)}</td>
               <td>${esc(a.dateText || '')}</td>
               <td>${esc(a.regionText || '')}</td>
               <td>${esc(a.priceText || '')}</td>
               <td>${Number(a.registerCount || 0)}</td>
+              <td>${esc(a.badge || '—')}</td>
               <td><span class="badge ${a.status === 'on' ? 'on' : 'off'}">${a.status === 'on' ? '上架' : '下架'}</span></td>
               <td>
                 <button type="button" data-edit-act="${a.id}">编辑</button>
                 <button type="button" class="ghost" data-toggle-act="${a.id}" data-st="${a.status === 'on' ? 'off' : 'on'}">${a.status === 'on' ? '下架' : '上架'}</button>
                 <button type="button" class="ghost" data-del-act="${a.id}">删除</button>
               </td>
-            </tr>`).join('') || '<tr><td colspan="9">暂无活动</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="12">暂无活动</td></tr>'}
           </tbody>
         </table></div>
         <p class="muted">共 ${Number(data.total || 0)} 场 · 下架后小程序列表/详情不可见</p>`
@@ -6648,13 +6646,12 @@
       if (!id) {
         if (title) title.textContent = '新建活动'
         document.getElementById('actId').value = ''
-        ;['actTitle','actBadge','actStatusLabel','actTopic','actAddress','actOrgName','actDetailHtml','actNoticeHtml','actContactName','actContactHint','actCover','actOrgLogo','actContactQr'].forEach((x) => {
+        ;['actTitle','actAddress','actOrgName','actDetailHtml','actNoticeHtml','actContactName','actContactHint','actCover','actOrgLogo','actContactQr'].forEach((x) => {
           const el = document.getElementById(x)
           if (el) el.value = ''
         })
         setActRegion('', '', '')
-        document.getElementById('actBadgeTone').value = 'hot'
-        document.getElementById('actVerified').value = '1'
+        document.getElementById('actPinned').value = '0'
         document.getElementById('actSort').value = '0'
         document.getElementById('actStart').value = ''
         document.getElementById('actEnd').value = ''
@@ -6685,11 +6682,7 @@
       document.getElementById('actId').value = a.id
       document.getElementById('actTitle').value = a.title || ''
       document.getElementById('actCover').value = a.coverUrl || ''
-      document.getElementById('actBadge').value = a.badge || ''
-      document.getElementById('actBadgeTone').value = a.badgeTone || 'hot'
-      document.getElementById('actStatusLabel').value = a.statusLabel || ''
-      document.getElementById('actVerified').value = a.verified ? '1' : '0'
-      document.getElementById('actTopic').value = a.topicTag || ''
+      document.getElementById('actPinned').value = a.pinned ? '1' : '0'
       document.getElementById('actSort').value = a.sortOrder || 0
       document.getElementById('actStart').value = toLocalInput(a.startAt)
       document.getElementById('actEnd').value = toLocalInput(a.endAt)
@@ -6825,11 +6818,7 @@
           id: id || undefined,
           title: document.getElementById('actTitle').value.trim(),
           coverUrl: document.getElementById('actCover').value.trim(),
-          badge: document.getElementById('actBadge').value.trim(),
-          badgeTone: document.getElementById('actBadgeTone').value,
-          statusLabel: document.getElementById('actStatusLabel').value.trim(),
-          verified: document.getElementById('actVerified').value === '1',
-          topicTag: document.getElementById('actTopic').value.trim(),
+          pinned: document.getElementById('actPinned').value === '1',
           sortOrder: Number(document.getElementById('actSort').value) || 0,
           startAt: fromLocalInput(document.getElementById('actStart').value),
           endAt: fromLocalInput(document.getElementById('actEnd').value),

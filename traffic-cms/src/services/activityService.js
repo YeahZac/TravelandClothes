@@ -93,6 +93,7 @@ function ensureSchema() {
       view_count INTEGER NOT NULL DEFAULT 0,
       fav_count INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'on',
+      pinned INTEGER NOT NULL DEFAULT 0,
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -139,7 +140,7 @@ function ensureSchema() {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_act_status ON activity(status, sort_order);
+    CREATE INDEX IF NOT EXISTS idx_act_status ON activity(status, pinned, sort_order);
     CREATE INDEX IF NOT EXISTS idx_act_ticket_aid ON activity_ticket(activity_id);
     CREATE INDEX IF NOT EXISTS idx_act_field_aid ON activity_form_field(activity_id);
     CREATE INDEX IF NOT EXISTS idx_act_reg_aid ON activity_registration(activity_id);
@@ -148,6 +149,9 @@ function ensureSchema() {
   `)
   try {
     dbMod.addColumnIfMissing(d, 'activity', 'district', `VARCHAR(64) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`)
+  } catch (_) {}
+  try {
+    dbMod.addColumnIfMissing(d, 'activity', 'pinned', `TINYINT NOT NULL DEFAULT 0`, `INTEGER NOT NULL DEFAULT 0`)
   } catch (_) {}
   schemaReady = true
 }
@@ -195,10 +199,11 @@ async function ensureSchemaAsync() {
     view_count INT NOT NULL DEFAULT 0,
     fav_count INT NOT NULL DEFAULT 0,
     status VARCHAR(16) NOT NULL DEFAULT 'on',
+    pinned TINYINT NOT NULL DEFAULT 0,
     sort_order INT NOT NULL DEFAULT 0,
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,
-    KEY idx_act_status (status, sort_order)
+    KEY idx_act_status (status, pinned, sort_order)
   )`)
   await run(`CREATE TABLE IF NOT EXISTS activity_ticket (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -250,8 +255,39 @@ async function ensureSchemaAsync() {
   try {
     await run(`ALTER TABLE activity ADD COLUMN district VARCHAR(64) NOT NULL DEFAULT ''`)
   } catch (_) {}
+  try {
+    await run(`ALTER TABLE activity ADD COLUMN pinned TINYINT NOT NULL DEFAULT 0`)
+  } catch (_) {}
   schemaReady = true
 }
+
+const BADGE_NEW_DAYS = 5
+const BADGE_HOT_REGS = 30
+
+/** 列表/详情角标：报名>30「最热」优先，否则发布 5 天内「最新」；色调固定橙色 */
+function computeAutoBadge(row, registerCount) {
+  const regs = Number(registerCount) || 0
+  if (regs > BADGE_HOT_REGS) {
+    return { badge: '最热', badgeTone: 'hot' }
+  }
+  const created = Date.parse(row && row.created_at)
+  if (Number.isFinite(created) && Date.now() - created <= BADGE_NEW_DAYS * 24 * 3600 * 1000) {
+    return { badge: '最新', badgeTone: 'hot' }
+  }
+  return { badge: '', badgeTone: 'hot' }
+}
+
+function computeStatusLabel(row) {
+  const deadline = String((row && row.register_deadline) || '')
+  if (!deadline) return ''
+  const t = Date.parse(deadline)
+  if (Number.isFinite(t) && t - Date.now() < 3 * 24 * 3600 * 1000 && t > Date.now()) {
+    return '即将截止'
+  }
+  return ''
+}
+
+const LIST_ORDER_SQL = `pinned DESC, sort_order ASC, created_at DESC, id DESC`
 
 const FORM_FIELD_TYPES = new Set(['text', 'phone', 'textarea', 'radio', 'checkbox'])
 
@@ -407,28 +443,24 @@ function fieldsOf(activityId) {
 
 function mapActivityListItem(row) {
   const tickets = ticketsOf(row.id)
-  const deadline = String(row.register_deadline || '')
-  let statusLabel = row.status_label || ''
-  if (!statusLabel && deadline) {
-    const t = Date.parse(deadline)
-    if (Number.isFinite(t) && t - Date.now() < 3 * 24 * 3600 * 1000 && t > Date.now()) {
-      statusLabel = '即将截止'
-    }
-  }
+  const registerCount = regCount(row.id)
+  const auto = computeAutoBadge(row, registerCount)
   return {
     id: row.id,
     title: row.title || '',
     coverUrl: absMedia(row.cover_url),
-    badge: row.badge || '',
-    badgeTone: row.badge_tone || 'hot',
-    verified: !!Number(row.verified),
-    statusLabel,
+    badge: auto.badge,
+    badgeTone: auto.badgeTone,
+    verified: false,
+    statusLabel: computeStatusLabel(row),
     dateText: fmtListDate(row.start_at, row.end_at),
     regionText: [row.province, row.city, row.district].filter(Boolean).join(' '),
     priceText: listPriceLabel(row, tickets),
     status: row.status || 'on',
+    pinned: !!Number(row.pinned),
     sortOrder: Number(row.sort_order) || 0,
-    registerCount: regCount(row.id),
+    registerCount,
+    createdAt: row.created_at || '',
   }
 }
 
@@ -436,15 +468,16 @@ function mapActivityDetail(row) {
   const tickets = ticketsOf(row.id).filter((t) => t.status === 'on')
   const fields = fieldsOf(row.id)
   const n = regCount(row.id)
+  const auto = computeAutoBadge(row, n)
   return {
     id: row.id,
     title: row.title || '',
     coverUrl: absMedia(row.cover_url),
-    badge: row.badge || '',
-    badgeTone: row.badge_tone || 'hot',
-    verified: !!Number(row.verified),
-    statusLabel: row.status_label || '',
-    topicTag: row.topic_tag || '',
+    badge: auto.badge,
+    badgeTone: auto.badgeTone,
+    verified: false,
+    statusLabel: computeStatusLabel(row),
+    topicTag: '',
     startAt: row.start_at || '',
     endAt: row.end_at || '',
     timeText: fmtDetailTime(row.start_at, row.end_at),
@@ -480,6 +513,7 @@ function mapActivityDetail(row) {
     favCount: Number(row.fav_count) || 0,
     registerCount: n,
     status: row.status || 'on',
+    pinned: !!Number(row.pinned),
     sortOrder: Number(row.sort_order) || 0,
     tickets,
     formFields: fields,
@@ -501,7 +535,7 @@ function listPublic({ page = 1, pageSize = 20 } = {}) {
   const rows = db()
     .prepare(
       `SELECT * FROM activity WHERE status='on'
-       ORDER BY sort_order ASC, id DESC LIMIT ? OFFSET ?`
+       ORDER BY ${LIST_ORDER_SQL} LIMIT ? OFFSET ?`
     )
     .all(ps, (pg - 1) * ps)
   return { total, page: pg, pageSize: ps, list: rows.map(mapActivityListItem) }
@@ -524,7 +558,7 @@ function listRecommend(excludeId, limit = 6) {
   const rows = db()
     .prepare(
       `SELECT * FROM activity WHERE status='on' AND id<>?
-       ORDER BY sort_order ASC, id DESC LIMIT ?`
+       ORDER BY ${LIST_ORDER_SQL} LIMIT ?`
     )
     .all(Number(excludeId) || 0, lim)
   return rows.map(mapActivityListItem)
@@ -546,7 +580,7 @@ function listAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
   const total = db().prepare(`SELECT COUNT(*) AS n FROM activity ${w}`).get(...args).n
   const rows = db()
     .prepare(
-      `SELECT * FROM activity ${w} ORDER BY sort_order ASC, id DESC LIMIT ? OFFSET ?`
+      `SELECT * FROM activity ${w} ORDER BY ${LIST_ORDER_SQL} LIMIT ? OFFSET ?`
     )
     .all(...args, ps, (pg - 1) * ps)
   return {
@@ -578,11 +612,12 @@ function upsertActivity(body = {}) {
   const fields = {
     title: String(body.title || '').trim(),
     cover_url: String(body.coverUrl || body.cover_url || '').trim(),
-    badge: String(body.badge || '').trim(),
-    badge_tone: String(body.badgeTone || body.badge_tone || 'hot').trim() || 'hot',
-    verified: body.verified === false || body.verified === 0 ? 0 : 1,
-    status_label: String(body.statusLabel || body.status_label || '').trim(),
-    topic_tag: String(body.topicTag || body.topic_tag || '').trim(),
+    // 角标/认证/主题标签改由服务端自动计算，后台不再手填
+    badge: '',
+    badge_tone: 'hot',
+    verified: 0,
+    status_label: '',
+    topic_tag: '',
     start_at: String(body.startAt || body.start_at || '').trim(),
     end_at: String(body.endAt || body.end_at || '').trim(),
     province: String(body.province || '').trim(),
@@ -618,6 +653,7 @@ function upsertActivity(body = {}) {
     need_audit: body.needAudit || body.need_audit ? 1 : 0,
     register_deadline: String(body.registerDeadline || body.register_deadline || '').trim(),
     status: String(body.status || 'on') === 'off' ? 'off' : 'on',
+    pinned: body.pinned === true || body.pinned === 1 || body.pinned === '1' ? 1 : 0,
     sort_order: Number(body.sortOrder ?? body.sort_order) || 0,
   }
   if (!fields.title) throw new Error('请填写活动标题')
