@@ -3455,7 +3455,11 @@ app.put(
 app.delete(
   '/api/traffic/v1/admin/activities/:id',
   adminSync((req, res) => {
-    ok(res, require('./services/activityService').deleteActivity(Number(req.params.id)))
+    try {
+      ok(res, require('./services/activityService').deleteActivity(Number(req.params.id)))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '删除失败')
+    }
   })
 )
 

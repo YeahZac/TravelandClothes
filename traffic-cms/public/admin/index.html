@@ -780,7 +780,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-form-number-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-regs-list-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1304,7 +1304,7 @@
         <div class="subview active" data-sub="list">
           <div class="card">
             <h2>活动管理</h2>
-            <p class="hint">配置小程序「活动」Tab 的列表/详情/票种/报名表单；可查看报名人数、表单字段与付费状态。验票员在「系统设置 · 验票管理员」按活动绑定。</p>
+            <p class="hint">配置小程序「活动」Tab 的列表/详情/票种/报名表单。列表可进「报名」二级页查看/审核/导出；已有人报名的活动不可删除。验票员在「系统设置 · 验票管理员」按活动绑定。</p>
             <div class="toolbar">
               <input id="actQ" placeholder="标题 / 城市 / 主办 / ID" style="min-width:220px" />
               <button type="button" id="btnActSearch">查询</button>
@@ -1312,6 +1312,23 @@
               <button type="button" class="primary" id="btnActNew">新建活动</button>
             </div>
             <div id="actTable" class="muted" style="margin-top:10px">进入本页后自动加载</div>
+          </div>
+        </div>
+        <div class="subview" data-sub="regs">
+          <div class="card">
+            <div class="edit-head">
+              <button type="button" class="ghost" data-back="activities" id="btnActRegBack">← 返回列表</button>
+              <h2 id="actRegTitle">报名信息</h2>
+            </div>
+            <input type="hidden" id="actRegActivityId" value="" />
+            <p class="hint" id="actRegHint">查看本场报名、审核与导出 CSV。</p>
+            <div class="toolbar">
+              <input id="actRegQ" placeholder="筛姓名/手机/单号" style="min-width:200px" />
+              <button type="button" class="ghost" id="btnActRegReload">刷新</button>
+              <button type="button" class="primary" id="btnActRegExport">导出 CSV</button>
+            </div>
+            <div id="actRegTable" class="muted" style="margin-top:10px">加载中…</div>
+            <p class="muted" id="actRegCount" style="margin-top:8px"></p>
           </div>
         </div>
         <div class="subview" data-sub="edit">
@@ -1406,14 +1423,6 @@
               <button type="button" class="primary" id="btnActSave">保存活动</button>
               <button type="button" class="ghost" data-back="activities">取消</button>
             </div>
-          </div>
-          <div class="card" style="margin-top:14px" id="actRegCard">
-            <h2>报名列表 <span class="muted" id="actRegCount"></span></h2>
-            <div class="toolbar">
-              <input id="actRegQ" placeholder="筛姓名/手机/单号" style="min-width:200px" />
-              <button type="button" class="ghost" id="btnActRegReload">刷新报名</button>
-            </div>
-            <div id="actRegTable" class="muted" style="margin-top:10px">保存活动后可查看报名</div>
           </div>
         </div>
       </section>
@@ -2883,8 +2892,12 @@
         el.classList.toggle('active', el.dataset.sub === sub)
       })
       const base = TITLES[module] || module
-      document.getElementById('viewTitle').textContent =
-        sub === 'list' ? base : (sub === 'upload' ? base + ' · 上传' : base + ' · 编辑')
+      const subLab =
+        sub === 'list' ? '' :
+        sub === 'upload' ? ' · 上传' :
+        sub === 'regs' ? ' · 报名' :
+        ' · 编辑'
+      document.getElementById('viewTitle').textContent = base + subLab
     }
 
     function bindBackButtons() {
@@ -6563,6 +6576,9 @@
       })
     }
 
+    let actRegCache = []
+    let actRegMeta = { id: 0, title: '' }
+
     async function loadActivities() {
       const panel = document.getElementById('view-activities')
       if (panel) panel.querySelectorAll('.subview').forEach((s) => s.classList.toggle('active', s.dataset.sub === 'list'))
@@ -6573,7 +6589,10 @@
       box.innerHTML = `
         <div style="overflow:auto"><table>
           <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody>${(data.list || []).map((a) => `
+          <tbody>${(data.list || []).map((a) => {
+            const regN = Number(a.regTotal != null ? a.regTotal : a.registerCount || 0)
+            const locked = !!(a.hasRegistrations || regN > 0)
+            return `
             <tr>
               <td>${a.id}</td>
               <td>${a.coverUrl ? `<img src="${esc(a.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
@@ -6583,20 +6602,24 @@
               <td>${esc(a.dateText || '')}</td>
               <td>${esc(a.regionText || '')}</td>
               <td>${esc(a.priceText || '')}</td>
-              <td>${Number(a.registerCount || 0)}</td>
+              <td><button type="button" class="ghost" data-regs-act="${a.id}" data-regs-title="${esc(a.title || '')}">报名${regN ? `（${regN}）` : ''}</button></td>
               <td>${esc(a.badge || '—')}</td>
               <td><span class="badge ${a.status === 'on' ? 'on' : 'off'}">${a.status === 'on' ? '上架' : '下架'}</span></td>
               <td>
                 <button type="button" data-edit-act="${a.id}">编辑</button>
                 <button type="button" class="ghost" data-toggle-act="${a.id}" data-st="${a.status === 'on' ? 'off' : 'on'}">${a.status === 'on' ? '下架' : '上架'}</button>
-                <button type="button" class="ghost" data-del-act="${a.id}">删除</button>
+                <button type="button" class="ghost" data-del-act="${a.id}" ${locked ? 'disabled title="已有人报名，不可删除"' : ''}>删除</button>
               </td>
-            </tr>`).join('') || '<tr><td colspan="12">暂无活动</td></tr>'}
+            </tr>`
+          }).join('') || '<tr><td colspan="12">暂无活动</td></tr>'}
           </tbody>
         </table></div>
-        <p class="muted">共 ${Number(data.total || 0)} 场 · 下架后小程序列表/详情不可见</p>`
+        <p class="muted">共 ${Number(data.total || 0)} 场 · 已有人报名不可删除 · 下架后小程序不可见</p>`
       box.querySelectorAll('[data-edit-act]').forEach((b) => {
         b.onclick = () => openActivityEdit(Number(b.dataset.editAct)).catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-regs-act]').forEach((b) => {
+        b.onclick = () => openActivityRegs(Number(b.dataset.regsAct), b.dataset.regsTitle || '').catch((e) => toast(e.message))
       })
       box.querySelectorAll('[data-toggle-act]').forEach((b) => {
         b.onclick = async () => {
@@ -6611,12 +6634,30 @@
       })
       box.querySelectorAll('[data-del-act]').forEach((b) => {
         b.onclick = async () => {
-          if (!confirm('确认删除该活动？')) return
-          await api(`/api/traffic/v1/admin/activities/${b.dataset.delAct}`, { method: 'DELETE' })
-          toast('已删除')
-          loadActivities().catch((e) => toast(e.message))
+          if (b.disabled) return
+          if (!confirm('确认删除该活动？已有人报名的活动不可删除。')) return
+          try {
+            await api(`/api/traffic/v1/admin/activities/${b.dataset.delAct}`, { method: 'DELETE' })
+            toast('已删除')
+            loadActivities().catch((e) => toast(e.message))
+          } catch (e) {
+            toast((e && e.message) || '删除失败')
+          }
         }
       })
+    }
+
+    async function openActivityRegs(id, title) {
+      const aid = Number(id)
+      if (!aid) throw new Error('缺少活动 id')
+      actRegMeta = { id: aid, title: String(title || '') }
+      document.getElementById('actRegActivityId').value = String(aid)
+      const h = document.getElementById('actRegTitle')
+      if (h) h.textContent = actRegMeta.title ? `报名 · ${actRegMeta.title}` : `报名 · #${aid}`
+      const hint = document.getElementById('actRegHint')
+      if (hint) hint.textContent = `活动 #${aid}${actRegMeta.title ? ' · ' + actRegMeta.title : ''} · 可审核待审报名，并导出 CSV`
+      showSub('activities', 'regs')
+      await loadActRegs(aid)
     }
 
     async function openActivityEdit(id) {
@@ -6650,8 +6691,6 @@
         renderActTickets()
         renderActFields()
         renderActDetailImages()
-        document.getElementById('actRegTable').innerHTML = '<p class="muted">新建保存后可查看报名</p>'
-        document.getElementById('actRegCount').textContent = ''
         document.querySelectorAll('#view-activities [data-img-input]').forEach((el) => el._sync && el._sync())
         return
       }
@@ -6691,15 +6730,42 @@
       renderActTickets()
       renderActFields()
       document.querySelectorAll('#view-activities [data-img-input]').forEach((el) => el._sync && el._sync())
-      await loadActRegs(a.id)
+    }
+
+    function formatActFormCell(form) {
+      const f = form && typeof form === 'object' ? form : {}
+      const keys = Object.keys(f)
+      if (!keys.length) return '—'
+      return keys.map((k) => `${k}: ${Array.isArray(f[k]) ? f[k].join('/') : f[k]}`).join('；')
+    }
+
+    async function fetchAllActRegs(activityId, q) {
+      const all = []
+      let page = 1
+      let total = 0
+      do {
+        const data = await api(
+          `/api/traffic/v1/admin/activities/${activityId}/registrations?q=${encodeURIComponent(String(q || '').trim())}&page=${page}&pageSize=100`
+        )
+        total = Number(data.total || 0)
+        all.push(...(data.list || []))
+        if (!(data.list || []).length) break
+        page += 1
+      } while (all.length < total && page <= 50)
+      return { total, list: all }
     }
 
     async function loadActRegs(activityId) {
       if (!activityId) return
       const q = (document.getElementById('actRegQ') || {}).value || ''
-      const data = await api(`/api/traffic/v1/admin/activities/${activityId}/registrations?q=${encodeURIComponent(String(q).trim())}`)
-      document.getElementById('actRegCount').textContent = `（${Number(data.total || 0)}）`
+      const data = await api(
+        `/api/traffic/v1/admin/activities/${activityId}/registrations?q=${encodeURIComponent(String(q).trim())}&page=1&pageSize=100`
+      )
+      actRegCache = data.list || []
+      const countEl = document.getElementById('actRegCount')
+      if (countEl) countEl.textContent = `共 ${Number(data.total || 0)} 条报名`
       const box = document.getElementById('actRegTable')
+      if (!box) return
       const auditLab = (s) => ({ pending: '待审核', approved: '已通过', rejected: '未通过', none: '—' }[s] || s)
       const refundLab = (s) => ({ success: '已退款', processing: '退款中', none: '—', refunded: '已退款' }[s] || s || '—')
       box.innerHTML = `
@@ -6713,7 +6779,7 @@
               <td>${r.id}</td>
               <td>${r.userId}<div class="muted">${esc(r.orderNo || '')}</div></td>
               <td>${esc(r.ticketNames || '')} ×${r.qty}</td>
-              <td style="max-width:240px;font-size:12px">${esc(JSON.stringify(r.form || {}))}</td>
+              <td style="max-width:280px;font-size:12px">${esc(formatActFormCell(r.form))}</td>
               <td>${Number(r.payCashCent) <= 0 ? '免费' : ('¥' + (Number(r.payCashCent) / 100).toFixed(2))}</td>
               <td>${esc(r.payStatus)}</td>
               <td><span class="badge ${r.auditStatus === 'approved' ? 'on' : r.auditStatus === 'rejected' ? 'off' : ''}">${esc(auditLab(r.auditStatus))}</span></td>
@@ -6758,6 +6824,50 @@
       })
     }
 
+    async function exportActRegsCsv() {
+      const aid = Number((document.getElementById('actRegActivityId') || {}).value || actRegMeta.id || 0)
+      if (!aid) {
+        toast('请先从列表进入报名页')
+        return
+      }
+      const q = (document.getElementById('actRegQ') || {}).value || ''
+      const data = await fetchAllActRegs(aid, q)
+      const auditLab = (s) => ({ pending: '待审核', approved: '已通过', rejected: '未通过', none: '—' }[s] || s)
+      const formKeys = []
+      ;(data.list || []).forEach((r) => {
+        Object.keys(r.form || {}).forEach((k) => {
+          if (!formKeys.includes(k)) formKeys.push(k)
+        })
+      })
+      const head = ['报名ID', '用户ID', '订单号', '票种', '数量', '金额元', '支付状态', '审核状态', '退款状态', '报名时间', ...formKeys]
+      const rows = [head]
+      ;(data.list || []).forEach((r) => {
+        const form = r.form || {}
+        rows.push([
+          r.id,
+          r.userId,
+          r.orderNo || '',
+          r.ticketNames || '',
+          r.qty,
+          Number(r.payCashCent) <= 0 ? '0' : (Number(r.payCashCent) / 100).toFixed(2),
+          r.payStatus || '',
+          auditLab(r.auditStatus),
+          r.refundStatus || '',
+          r.createdAt || '',
+          ...formKeys.map((k) => (Array.isArray(form[k]) ? form[k].join('/') : (form[k] == null ? '' : form[k]))),
+        ])
+      })
+      const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      const safe = String(actRegMeta.title || aid).replace(/[\\/:*?"<>|]/g, '_')
+      a.download = `activity-${aid}-${safe}-regs.csv`
+      a.click()
+      URL.revokeObjectURL(a.href)
+      toast(`已导出 ${data.list.length} 条`)
+    }
+
     document.getElementById('btnActSearch') && (document.getElementById('btnActSearch').onclick = () => loadActivities().catch((e) => toast(e.message)))
     document.getElementById('btnActReload') && (document.getElementById('btnActReload').onclick = () => loadActivities().catch((e) => toast(e.message)))
     document.getElementById('btnActNew') && (document.getElementById('btnActNew').onclick = () => openActivityEdit(0).catch((e) => toast(e.message)))
@@ -6776,8 +6886,17 @@
       })
     })
     document.getElementById('btnActRegReload') && (document.getElementById('btnActRegReload').onclick = () => {
-      const id = Number(document.getElementById('actId').value || 0)
+      const id = Number((document.getElementById('actRegActivityId') || {}).value || actRegMeta.id || 0)
       if (id) loadActRegs(id).catch((e) => toast(e.message))
+    })
+    document.getElementById('btnActRegExport') && (document.getElementById('btnActRegExport').onclick = () => {
+      exportActRegsCsv().catch((e) => toast(e.message))
+    })
+    document.getElementById('actRegQ') && (document.getElementById('actRegQ').onkeydown = (ev) => {
+      if (ev.key === 'Enter') {
+        const id = Number((document.getElementById('actRegActivityId') || {}).value || actRegMeta.id || 0)
+        if (id) loadActRegs(id).catch((e) => toast(e.message))
+      }
     })
     document.getElementById('btnActSave') && (document.getElementById('btnActSave').onclick = async () => {
       try {

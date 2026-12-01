@@ -494,6 +494,19 @@ function regCount(activityId) {
   }
 }
 
+/** 全部报名记录数（含未支付/已取消等），运营台删除保护用 */
+function regTotalAll(activityId) {
+  try {
+    return Number(
+      db()
+        .prepare(`SELECT COUNT(*) AS n FROM activity_registration WHERE activity_id=?`)
+        .get(activityId).n || 0
+    )
+  } catch (_) {
+    return 0
+  }
+}
+
 /** 主办方活动场次：同名主办方上架活动数（含本场） */
 function countOrganizerActs(organizerName) {
   const name = String(organizerName || '').trim()
@@ -694,12 +707,17 @@ function listAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
     total,
     page: pg,
     pageSize: ps,
-    list: rows.map((r) => ({
-      ...mapActivityListItem(r, { forAdmin: true }),
-      status: r.status,
-      organizerName: r.organizer_name || '',
-      updatedAt: r.updated_at || '',
-    })),
+    list: rows.map((r) => {
+      const regTotal = regTotalAll(r.id)
+      return {
+        ...mapActivityListItem(r, { forAdmin: true }),
+        status: r.status,
+        organizerName: r.organizer_name || '',
+        updatedAt: r.updated_at || '',
+        regTotal,
+        hasRegistrations: regTotal > 0,
+      }
+    }),
   }
 }
 
@@ -947,34 +965,10 @@ function replaceFormFields(activityId, formFields) {
 function deleteActivity(id) {
   ensureSchema()
   const aid = Number(id)
-  const paid = db()
-    .prepare(
-      `SELECT COUNT(1) AS n FROM activity_registration
-       WHERE activity_id=? AND pay_status IN ('paid','refunded')`
-    )
-    .get(aid)
-  if (Number(paid && paid.n) > 0) {
-    throw new Error('已有付费报名记录，请先下架活动，不可直接删除')
+  const total = regTotalAll(aid)
+  if (total > 0) {
+    throw new Error('已有人报名，不可删除（可先下架）')
   }
-  // 取消未支付报名对应订单
-  const unpaid = db()
-    .prepare(
-      `SELECT order_no FROM activity_registration
-       WHERE activity_id=? AND pay_status IN ('unpaid','prepay','cancelled','free')`
-    )
-    .all(aid)
-  for (const r of unpaid) {
-    if (!r.order_no) continue
-    try {
-      db()
-        .prepare(
-          `UPDATE redeem_order SET status='cancelled', pay_status='cancelled', updated_at=?
-           WHERE order_no=? AND IFNULL(pay_status,'') IN ('unpaid','prepay','none','')`
-        )
-        .run(nowIso(), r.order_no)
-    } catch (_) {}
-  }
-  db().prepare(`DELETE FROM activity_registration WHERE activity_id=?`).run(aid)
   db().prepare(`DELETE FROM activity_ticket WHERE activity_id=?`).run(aid)
   db().prepare(`DELETE FROM activity_form_field WHERE activity_id=?`).run(aid)
   db().prepare(`DELETE FROM activity WHERE id=?`).run(aid)
