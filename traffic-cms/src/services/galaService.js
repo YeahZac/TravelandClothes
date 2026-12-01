@@ -1033,15 +1033,21 @@ function mapPrizeItem(row) {
   }
 }
 
-/** 按数量展开礼品槽（打乱顺序）；单 SKU 无数量时按抽取人数复制 */
-function expandGiftSlots(items, declaredPeople) {
+/**
+ * 按数量展开礼品槽（打乱顺序）。
+ * - 一人一奖：槽位数最终须 = 抽取人数；单 SKU 时按人数展开。
+ * - 一人多奖：按各 SKU 件数展开（可多于入围人数，抽奖时叠发给入围者）。
+ */
+function expandGiftSlots(items, declaredPeople, { onePersonOnePrize = true } = {}) {
   const list = Array.isArray(items) ? items.filter(Boolean) : []
   if (!list.length) return []
   if (list.length === 1) {
-    const q = Math.max(1, Number(list[0].quantity) || declaredPeople || 1)
-    // 单奖品：优先用抽取人数（与历史行为一致）；若显式 quantity>1 且与人数不一致，以人数为准
-    const n = Math.max(1, declaredPeople || q)
-    return Array.from({ length: n }, () => list[0])
+    const q = Math.max(1, Math.min(200, Number(list[0].quantity) || 1))
+    if (onePersonOnePrize) {
+      const n = Math.max(1, declaredPeople || q)
+      return Array.from({ length: n }, () => list[0])
+    }
+    return Array.from({ length: q }, () => list[0])
   }
   const slots = []
   for (const it of list) {
@@ -1319,6 +1325,10 @@ function upsertPrize(accountId, eventId, body = {}) {
   const levelLabel = String(body.levelLabel || body.level || '').trim() || '奖项'
   const items = normalizePrizeItemsInput(body, levelLabel)
   if (!items.length) throw new Error('请至少添加一个奖品')
+  for (let i = 0; i < items.length; i++) {
+    if (!items[i].name) throw new Error(`第 ${i + 1} 件奖品名称未填`)
+    if (!items[i].imageUrl) throw new Error(`第 ${i + 1} 件奖品图片未上传（必填）`)
+  }
   const onePersonOnePrize =
     body.onePersonOnePrize == null ? 1 : body.onePersonOnePrize ? 1 : 0
   // 抽取人数：以主办台填写为准；不再用「奖品种数」顶替人数
@@ -1329,22 +1339,21 @@ function upsertPrize(accountId, eventId, body = {}) {
         ? Math.max(1, Number(items[0].quantity) || 1)
         : items.reduce((s, it) => s + (Number(it.quantity) || 1), 0) || 1
   }
-  if (items.length > 1) {
-    const qtySum = items.reduce((s, it) => s + (Number(it.quantity) || 1), 0)
-    if (onePersonOnePrize) {
-      if (qtySum !== winnerCount) {
-        throw new Error(
-          `一人一奖时，各奖品数量之和必须等于抽取人数（当前合计 ${qtySum} 件，抽取 ${winnerCount} 人）`
-        )
-      }
-    } else if (qtySum < winnerCount) {
+  if (items.length === 1 && onePersonOnePrize) {
+    // 单奖品 + 一人一奖：数量与抽取人数对齐
+    items[0].quantity = winnerCount
+  }
+  const qtySum = items.reduce((s, it) => s + (Number(it.quantity) || 1), 0)
+  if (onePersonOnePrize) {
+    if (qtySum !== winnerCount) {
       throw new Error(
-        `一人多奖时，奖品合计件数不能少于抽取人数（当前合计 ${qtySum} 件，抽取 ${winnerCount} 人）`
+        `一人一奖时，各奖品数量之和必须等于抽取人数（当前合计 ${qtySum} 件，抽取 ${winnerCount} 人）。例：抽 20 人可配 5+15，不可配 5+6`
       )
     }
-  } else if (items.length === 1 && onePersonOnePrize) {
-    // 单奖品：数量与抽取人数对齐，便于展示
-    items[0].quantity = winnerCount
+  } else if (qtySum < winnerCount) {
+    throw new Error(
+      `一人多奖时，奖品合计件数不能少于抽取人数（当前合计 ${qtySum} 件，抽取 ${winnerCount} 人）`
+    )
   }
   const sortOrder = Number(body.sortOrder) || 0
   const cover = items[0]
@@ -1806,7 +1815,7 @@ function drawRound(accountId, eventId, roundId, { redraw = false } = {}) {
     const pool = all.filter((p) => !taken.has(p.id))
     if (!pool.length) throw new Error('没有可抽签到嘉宾（或均已中奖）')
 
-    const giftSlots = expandGiftSlots(items, declaredPeople)
+    const giftSlots = expandGiftSlots(items, declaredPeople, { onePersonOnePrize })
     if (!giftSlots.length) throw new Error('奖品配置无效')
     if (onePersonOnePrize && giftSlots.length !== declaredPeople) {
       throw new Error(

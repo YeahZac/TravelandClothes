@@ -392,8 +392,38 @@
     .modal h3 { margin: 0 0 8px; font-size: 1.05rem; }
     .modal p { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 1.55; }
     .section-title { font-size: 1rem; font-weight: 700; }
-    .item-editor { display: grid; gap: 12px; }
+    .item-editor { display: grid; gap: 14px; }
+    .item-row {
+      display: grid; grid-template-columns: 120px minmax(0, 1fr) auto;
+      gap: 14px; align-items: start; padding: 14px;
+      border: 1px solid var(--line); border-radius: var(--radius);
+      background: #fff;
+    }
+    .item-row .fields { display: grid; gap: 10px; min-width: 0; }
+    .item-cover {
+      width: 120px; height: 120px; border-radius: 12px; overflow: hidden;
+      border: 1px dashed var(--line-strong); background: #f6f7fb;
+      display: grid; place-items: center; position: relative; cursor: pointer;
+    }
+    .item-cover img {
+      width: 100%; height: 100%; object-fit: cover; display: block; background: #f6f7fb;
+    }
+    .item-cover .ph {
+      position: absolute; inset: 0; display: grid; place-content: center; gap: 6px;
+      text-align: center; color: var(--muted); font-size: 12px; padding: 8px;
+      pointer-events: none;
+    }
+    .item-cover.has-img .ph { display: none; }
+    .item-cover input[type=file] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; height: auto; border: 0; padding: 0;
+    }
+    .item-cover-lab { font-size: 12px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+    .item-cover-lab .req { color: var(--danger); margin-left: 2px; }
     .hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
+    @media (max-width: 768px) {
+      .item-row { grid-template-columns: 1fr; }
+      .item-cover { width: 100%; height: 160px; }
+    }
     .next-step {
       display: none; margin-bottom: 14px; padding: 12px 14px; border-radius: var(--radius);
       background: #fff7e8; border: 1px solid #f3dfb5; color: #8a5a10; font-size: 13px;
@@ -770,7 +800,11 @@
       <div class="crumb" id="pfCrumb"></div>
       <div class="panel">
         <h2 id="pfTitle">新增奖项</h2>
-        <p class="callout">先填写奖项名称，再添加奖品。选「一人一奖」时须为每种奖品填写数量，且各数量之和必须等于抽取人数。</p>
+        <p class="callout" id="pfRuleHint">
+          <b>必填：</b>每件奖品的名称与图片。<br/>
+          <b>一人一奖：</b>抽取 N 人，各奖品「数量」之和必须 = N（每人恰好 1 件）。例：抽 20 人 → A 5 件 + B 15 件。<br/>
+          <b>一人多奖：</b>抽取 N 人入围，奖品件数合计须 ≥ N；多出的件数会随机发给已入围的人（可一人多件）。
+        </p>
         <input type="hidden" id="pfPrizeId" />
         <div class="grid grid-2">
           <div><label for="pfLevel">奖项名称</label><input id="pfLevel" placeholder="一等奖 / 幸运奖" /></div>
@@ -779,8 +813,8 @@
           <div>
             <label for="pfOne">本奖项分配规则</label>
             <select id="pfOne">
-              <option value="1">一人一奖（数量之和须等于抽取人数）</option>
-              <option value="0">一人多奖（同一人可中多件）</option>
+              <option value="1">一人一奖（件数合计 = 抽取人数）</option>
+              <option value="0">一人多奖（件数合计 ≥ 抽取人数）</option>
             </select>
           </div>
         </div>
@@ -806,7 +840,7 @@
     </div><!-- .main -->
   </div><!-- .shell -->
   <div class="toast" id="toast" role="status"></div>
-  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-02-crm-console-v1</div>
+  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-02-prize-img-qty-v1</div>
   <div class="modal-mask" id="confirmMask" role="dialog" aria-modal="true">
     <div class="modal">
       <h3 id="confirmTitle">确认操作</h3>
@@ -1308,13 +1342,17 @@
       }
       box.innerHTML = currentPrizes.map((p) => {
         const items = p.items || []
-        const cover = p.imageUrl || (items[0] && items[0].imageUrl) || '/gala-screen/assets/prize-placeholder.svg'
+        const coverRaw = p.imageUrl || (items[0] && items[0].imageUrl) || ''
+        const cover = resolvePrizeImgSrc(coverRaw)
         const names = items.map((it) => it.name).filter(Boolean).join('、') || p.name
+        const qtySum = items.reduce((s, it) => s + Math.max(1, Number(it.quantity) || 1), 0)
         return `<div class="award-card">
-          <img src="${escapeAttr(cover)}" alt="" />
+          ${cover
+            ? `<img src="${escapeAttr(cover)}" alt="" />`
+            : `<div class="item-cover" style="width:72px;height:72px;flex-shrink:0"><div class="ph">无图</div></div>`}
           <div>
             <div style="font-family:var(--font-display);font-weight:700">${escapeHtml(p.levelLabel)}</div>
-            <div class="meta">抽 ${p.winnerCount} 人 · ${p.onePersonOnePrize !== false ? '一人一奖' : '一人多奖'} · ${items.length || 1} 种奖品<br/>${escapeHtml(names)}</div>
+            <div class="meta">抽 ${p.winnerCount} 人 · 奖品 ${qtySum || items.length || 1} 件 · ${p.onePersonOnePrize !== false ? '一人一奖' : '一人多奖'} · ${items.length || 1} 种<br/>${escapeHtml(names)}</div>
           </div>
           <div class="actions" style="margin:0;flex-direction:column">
             <button type="button" class="btn-ghost btn-edit" data-id="${p.id}">编辑</button>
@@ -1405,59 +1443,126 @@
       return draftItems.reduce((s, it) => s + Math.max(1, Number(it.quantity) || 1), 0)
     }
 
+    function resolvePrizeImgSrc(url) {
+      const raw = String(url || '').trim()
+      if (!raw) return ''
+      if (/^https?:\/\//i.test(raw) || raw.startsWith('data:') || raw.startsWith('blob:')) return raw
+      if (raw.startsWith('/')) {
+        try { return new URL(raw, location.origin).href } catch (_) { return raw }
+      }
+      // COS key / 相对 path → 走媒资代理，避免主办台空白或锁图标
+      try {
+        return new URL(
+          `/api/traffic/v1/media/file?key=${encodeURIComponent(raw)}`,
+          location.origin
+        ).href
+      } catch (_) {
+        return `/api/traffic/v1/media/file?key=${encodeURIComponent(raw)}`
+      }
+    }
+
+    function normalizeUploadUrl(data) {
+      const raw = String((data && (data.url || data.path || data.key)) || '').trim()
+      if (!raw) return ''
+      if (/^https?:\/\//i.test(raw) || raw.startsWith('data:') || raw.startsWith('/')) return raw
+      return `/api/traffic/v1/media/file?key=${encodeURIComponent(raw)}`
+    }
+
+    function setItemCoverPreview(row, url) {
+      if (!row) return
+      const cover = row.querySelector('.item-cover')
+      const img = row.querySelector('.item-cover img')
+      const src = resolvePrizeImgSrc(url)
+      if (!img) return
+      if (src) {
+        img.src = src
+        img.style.display = 'block'
+        if (cover) cover.classList.add('has-img')
+      } else {
+        img.removeAttribute('src')
+        img.style.display = 'none'
+        if (cover) cover.classList.remove('has-img')
+      }
+    }
+
     function syncPfQtyHint() {
       const hint = document.getElementById('pfQtyHint')
       if (!hint) return
       const people = Math.max(1, Number(document.getElementById('pfCount').value) || 1)
-      const sum = draftQtySum()
       const one = isOnePersonOnePrize()
+      // 一人一奖 + 仅 1 种奖品：件数自动对齐抽取人数
+      if (one && draftItems.length === 1) {
+        draftItems[0].quantity = people
+        const qtyInp = document.querySelector('#itemEditor [data-k="quantity"]')
+        if (qtyInp && Number(qtyInp.value) !== people) qtyInp.value = String(people)
+      }
+      const sum = draftQtySum()
       if (!draftItems.length) {
         hint.textContent = ''
+        hint.style.color = ''
         return
       }
       if (one) {
         hint.textContent = sum === people
-          ? `数量合计 ${sum} = 抽取 ${people} 人 ✓`
-          : `数量合计 ${sum} ≠ 抽取 ${people} 人（须相等）`
-        hint.style.color = sum === people ? '' : '#b42318'
+          ? `数量合计 ${sum} = 抽取 ${people} 人 ✓（每人恰好 1 件）`
+          : `数量合计 ${sum} ≠ 抽取 ${people} 人（一人一奖须相等；例抽 20 人则件数之和须为 20）`
+        hint.style.color = sum === people ? 'var(--ok)' : 'var(--danger)'
       } else if (sum < people) {
-        hint.textContent = `奖品合计 ${sum} 件 < 抽取 ${people} 人（一人多奖至少要够入围人数）`
-        hint.style.color = '#b42318'
+        hint.textContent = `奖品合计 ${sum} 件 < 入围 ${people} 人（一人多奖件数须 ≥ 人数）`
+        hint.style.color = 'var(--danger)'
+      } else if (sum === people) {
+        hint.textContent = `奖品合计 ${sum} 件 = 入围 ${people} 人（当前每人 1 件；多出件数才会一人多件）`
+        hint.style.color = 'var(--ok)'
       } else {
-        hint.textContent = `奖品合计 ${sum} 件 · 入围 ${people} 人（可一人多件）`
-        hint.style.color = ''
+        hint.textContent = `奖品合计 ${sum} 件 · 入围 ${people} 人（多出 ${sum - people} 件会随机叠发给入围者）`
+        hint.style.color = 'var(--ok)'
       }
     }
 
     function renderItemEditor() {
       const box = document.getElementById('itemEditor')
       if (!draftItems.length) {
-        box.innerHTML = '<p class="muted">还没有奖品，请点「添加奖品」。</p>'
+        box.innerHTML = '<p class="muted">还没有奖品，请点「添加奖品」。每件须填名称并上传图片。</p>'
         syncPfQtyHint()
         return
       }
-      // 多种奖品时显示「数量」；单奖品直接用上方「抽取人数」
-      const showQty = draftItems.length > 1
-      box.innerHTML = draftItems.map((it, idx) => `
+      const one = isOnePersonOnePrize()
+      const lockQty = one && draftItems.length === 1
+      box.innerHTML = draftItems.map((it, idx) => {
+        const src = resolvePrizeImgSrc(it.imageUrl)
+        const hasImg = !!src
+        return `
         <div class="item-row" data-idx="${idx}">
-          <img src="${escapeAttr(it.imageUrl || '/gala-screen/assets/prize-placeholder.svg')}" alt="" />
-          <div class="fields">
-            <input data-k="name" placeholder="奖品名称" value="${escapeAttr(it.name || '')}" />
-            ${showQty ? `<div class="grid grid-2"><label style="display:flex;flex-direction:column;gap:4px;font-size:12px;opacity:.75">数量（件数）<input data-k="quantity" type="number" min="1" max="200" value="${Math.max(1, Number(it.quantity) || 1)}" /></label><span></span></div>` : ''}
-            <div class="grid grid-2">
-              <input data-k="valueText" placeholder="价值文案（选填）" value="${escapeAttr(it.valueText || '')}" />
-              <select data-k="showValue">
-                <option value="0" ${it.showValue ? '' : 'selected'}>不展示价值</option>
-                <option value="1" ${it.showValue ? 'selected' : ''}>展示价值</option>
-              </select>
-            </div>
-            <div class="grid grid-2">
-              <input data-k="imageUrl" placeholder="图片 URL" value="${escapeAttr(it.imageUrl || '')}" />
+          <div>
+            <p class="item-cover-lab">奖品图片<span class="req">*</span></p>
+            <div class="item-cover ${hasImg ? 'has-img' : ''}" title="点击选择图片">
+              <img ${hasImg ? `src="${escapeAttr(src)}"` : ''} alt="" style="${hasImg ? '' : 'display:none'}" />
+              <div class="ph">点击上传<br/>JPG / PNG</div>
               <input type="file" accept="image/*" data-upload="${idx}" />
             </div>
           </div>
+          <div class="fields">
+            <div>
+              <label style="display:block;font-size:12px;color:var(--muted);font-weight:600;margin-bottom:6px">奖品名称<span class="req" style="color:var(--danger)">*</span></label>
+              <input data-k="name" placeholder="如：蓝牙音箱" value="${escapeAttr(it.name || '')}" />
+            </div>
+            <div class="grid grid-2">
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:600">数量（件数）
+                <input data-k="quantity" type="number" min="1" max="200" value="${Math.max(1, Number(it.quantity) || 1)}" ${lockQty ? 'readonly title="一人一奖且仅一种奖品时，数量自动等于抽取人数"' : ''} />
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:600">展示价值
+                <select data-k="showValue">
+                  <option value="0" ${it.showValue ? '' : 'selected'}>不展示价值</option>
+                  <option value="1" ${it.showValue ? 'selected' : ''}>展示价值</option>
+                </select>
+              </label>
+            </div>
+            <input data-k="valueText" placeholder="价值文案（选填，如 ¥99）" value="${escapeAttr(it.valueText || '')}" />
+            <input type="hidden" data-k="imageUrl" value="${escapeAttr(it.imageUrl || '')}" />
+          </div>
           <button type="button" class="btn-danger btn-rm" data-idx="${idx}">删除</button>
-        </div>`).join('')
+        </div>`
+      }).join('')
       box.querySelectorAll('.item-row').forEach((row) => {
         const idx = Number(row.dataset.idx)
         row.querySelectorAll('[data-k]').forEach((inp) => {
@@ -1466,7 +1571,7 @@
             if (k === 'showValue') draftItems[idx].showValue = inp.value === '1'
             else if (k === 'quantity') draftItems[idx].quantity = Math.max(1, Math.min(200, Number(inp.value) || 1))
             else draftItems[idx][k] = inp.value
-            if (k === 'imageUrl') row.querySelector('img').src = inp.value || '/gala-screen/assets/prize-placeholder.svg'
+            if (k === 'imageUrl') setItemCoverPreview(row, inp.value)
             if (k === 'quantity') syncPfQtyHint()
           }
         })
@@ -1474,6 +1579,9 @@
         if (file) file.onchange = async (e) => {
           const f = e.target.files && e.target.files[0]
           if (!f || !currentEvent) return
+          // 本地预览立刻显示，不依赖锁图标占位
+          const localUrl = URL.createObjectURL(f)
+          setItemCoverPreview(row, localUrl)
           const fd = new FormData()
           fd.append('file', f)
           try {
@@ -1484,10 +1592,19 @@
             })
             const json = await res.json()
             if (!res.ok || json.code) throw new Error(json.msg || '上传失败')
-            draftItems[idx].imageUrl = json.data.url || json.data.path
-            renderItemEditor()
+            const url = normalizeUploadUrl(json.data || {})
+            if (!url) throw new Error('上传成功但未返回图片地址')
+            draftItems[idx].imageUrl = url
+            const hidden = row.querySelector('[data-k="imageUrl"]')
+            if (hidden) hidden.value = url
+            setItemCoverPreview(row, url)
+            URL.revokeObjectURL(localUrl)
             toast('图片已上传')
-          } catch (err) { toast(err.message) }
+          } catch (err) {
+            URL.revokeObjectURL(localUrl)
+            setItemCoverPreview(row, draftItems[idx].imageUrl)
+            toast(err.message || '上传失败')
+          }
         }
       })
       box.querySelectorAll('.btn-rm').forEach((btn) => {
@@ -1859,37 +1976,37 @@
     document.getElementById('btnCancelPrizeForm').onclick = () => setHash('event', currentEvent.id, 0, 'prizes')
     document.getElementById('btnSavePrizeForm').onclick = async () => {
       try {
-        const items = draftItems
-          .map((it, i) => ({
-            ...it,
-            sortOrder: i,
-            name: String(it.name || '').trim(),
-            quantity: Math.max(1, Math.min(200, Number(it.quantity) || 1)),
-          }))
-          .filter((it) => it.name)
-        if (!items.length) throw new Error('请至少填写一件奖品名称')
+        const items = draftItems.map((it, i) => ({
+          ...it,
+          sortOrder: i,
+          name: String(it.name || '').trim(),
+          imageUrl: String(it.imageUrl || '').trim(),
+          quantity: Math.max(1, Math.min(200, Number(it.quantity) || 1)),
+        }))
+        if (!items.length) throw new Error('请至少添加一件奖品')
+        const missingName = items.findIndex((it) => !it.name)
+        if (missingName >= 0) throw new Error(`第 ${missingName + 1} 件奖品名称未填（必填）`)
+        const missingImg = items.findIndex((it) => !it.imageUrl)
+        if (missingImg >= 0) throw new Error(`第 ${missingImg + 1} 件奖品图片未上传（必填）`)
         const levelLabel = document.getElementById('pfLevel').value.trim()
         if (!levelLabel) throw new Error('请填写奖项名称')
         const winnerCount = Math.max(1, Number(document.getElementById('pfCount').value) || 1)
         const onePersonOnePrize = document.getElementById('pfOne').value !== '0'
-        if (items.length > 1) {
-          const qtySum = items.reduce((s, it) => s + it.quantity, 0)
-          if (onePersonOnePrize && qtySum !== winnerCount) {
-            window.alert(
-              `一人一奖时，各奖品数量之和必须等于抽取人数。\n\n当前：奖品合计 ${qtySum} 件，抽取人数 ${winnerCount} 人。\n请调整每种奖品的「数量」或「抽取人数」后再保存。`
-            )
-            syncPfQtyHint()
-            return
-          }
-          if (!onePersonOnePrize && qtySum < winnerCount) {
-            window.alert(
-              `一人多奖时，奖品合计件数不能少于抽取人数。\n\n当前：奖品合计 ${qtySum} 件，抽取人数 ${winnerCount} 人。\n请增加奖品数量或降低抽取人数后再保存。`
-            )
-            syncPfQtyHint()
-            return
-          }
-        } else if (onePersonOnePrize && items.length === 1) {
-          items[0].quantity = winnerCount
+        if (onePersonOnePrize && items.length === 1) items[0].quantity = winnerCount
+        const qtySum = items.reduce((s, it) => s + it.quantity, 0)
+        if (onePersonOnePrize && qtySum !== winnerCount) {
+          window.alert(
+            `一人一奖：各奖品「数量」之和必须等于「抽取人数」。\n\n当前合计 ${qtySum} 件 ≠ ${winnerCount} 人。\n例：抽 20 人时可配「奖品A 5 + 奖品B 15」，不能只配 5+6。`
+          )
+          syncPfQtyHint()
+          return
+        }
+        if (!onePersonOnePrize && qtySum < winnerCount) {
+          window.alert(
+            `一人多奖：奖品合计件数须 ≥ 入围人数。\n\n当前合计 ${qtySum} 件 < ${winnerCount} 人。\n多出的件数会随机叠发给已入围的人。`
+          )
+          syncPfQtyHint()
+          return
         }
         const body = {
           id: document.getElementById('pfPrizeId').value ? Number(document.getElementById('pfPrizeId').value) : undefined,
