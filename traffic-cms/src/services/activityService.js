@@ -182,6 +182,33 @@ function ensureSchema() {
   try {
     dbMod.addColumnIfMissing(d, 'activity', 'pinned', `TINYINT NOT NULL DEFAULT 0`, `INTEGER NOT NULL DEFAULT 0`)
   } catch (_) {}
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'activity',
+      'organization_id',
+      'BIGINT NOT NULL DEFAULT 0',
+      'INTEGER NOT NULL DEFAULT 0'
+    )
+  } catch (_) {}
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'activity',
+      'created_by_admin_id',
+      'BIGINT NOT NULL DEFAULT 0',
+      'INTEGER NOT NULL DEFAULT 0'
+    )
+  } catch (_) {}
+  try {
+    const cmsAuth = require('./cmsAuthService')
+    const ops = cmsAuth.ensureOpsOrganization()
+    if (ops && ops.id) {
+      d.prepare(
+        `UPDATE activity SET organization_id=? WHERE IFNULL(organization_id,0)=0`
+      ).run(Number(ops.id))
+    }
+  } catch (_) {}
   ;[
     ['ticket_no', `VARCHAR(40) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
     ['verify_code', `VARCHAR(64) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
@@ -314,6 +341,12 @@ async function ensureSchemaAsync() {
   try {
     await run(`ALTER TABLE activity ADD COLUMN pinned TINYINT NOT NULL DEFAULT 0`)
   } catch (_) {}
+  try {
+    await run(`ALTER TABLE activity ADD COLUMN organization_id BIGINT NOT NULL DEFAULT 0`)
+  } catch (_) {}
+  try {
+    await run(`ALTER TABLE activity ADD COLUMN created_by_admin_id BIGINT NOT NULL DEFAULT 0`)
+  } catch (_) {}
   for (const col of [
     `ticket_no VARCHAR(40) NOT NULL DEFAULT ''`,
     `verify_code VARCHAR(64) NOT NULL DEFAULT ''`,
@@ -326,6 +359,46 @@ async function ensureSchemaAsync() {
     } catch (_) {}
   }
   schemaReady = true
+  try {
+    await dbMod.runSync(() => {
+      const cmsAuth = require('./cmsAuthService')
+      const ops = cmsAuth.ensureOpsOrganization()
+      if (ops && ops.id) {
+        dbMod
+          .open()
+          .prepare(`UPDATE activity SET organization_id=? WHERE IFNULL(organization_id,0)=0`)
+          .run(Number(ops.id))
+      }
+    })
+  } catch (_) {}
+}
+
+function isOpsActor(actor) {
+  try {
+    return require('./cmsAuthService').isOpsAdmin(actor)
+  } catch (_) {
+    return !!(actor && actor.isSuper)
+  }
+}
+
+function assertActivityActorAccess(row, actor) {
+  if (!actor || isOpsActor(actor)) return
+  if (!row) {
+    const e = new Error('活动不存在')
+    e.status = 404
+    throw e
+  }
+  if (Number(row.organization_id || 0) !== Number(actor.organizationId || 0)) {
+    const e = new Error('无权操作其他组织的活动')
+    e.status = 403
+    throw e
+  }
+}
+
+function orgScopeWhere(actor, { alias = '' } = {}) {
+  if (!actor || isOpsActor(actor)) return { sql: '', args: [] }
+  const col = alias ? `${alias}.organization_id` : 'organization_id'
+  return { sql: `${col}=?`, args: [Number(actor.organizationId) || 0] }
 }
 
 const BADGE_NEW_DAYS = 5
@@ -684,10 +757,15 @@ function listRecommend(excludeId, limit = 6) {
   return rows.map((r) => mapActivityListItem(r))
 }
 
-function listAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
+function listAdmin({ q = '', page = 1, pageSize = 30, actor = null } = {}) {
   ensureSchema()
   const where = []
   const args = []
+  const scope = orgScopeWhere(actor)
+  if (scope.sql) {
+    where.push(scope.sql)
+    args.push(...scope.args)
+  }
   const qq = String(q || '').trim()
   if (qq) {
     where.push(`(title LIKE ? OR city LIKE ? OR organizer_name LIKE ? OR CAST(id AS CHAR) LIKE ?)`)
@@ -709,10 +787,18 @@ function listAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
     pageSize: ps,
     list: rows.map((r) => {
       const regTotal = regTotalAll(r.id)
+      let organizationName = ''
+      try {
+        const org = require('./cmsAuthService').getOrganizationById(r.organization_id)
+        organizationName = (org && org.name) || ''
+      } catch (_) {}
       return {
         ...mapActivityListItem(r, { forAdmin: true }),
         status: r.status,
         organizerName: r.organizer_name || '',
+        organizationId: Number(r.organization_id) || 0,
+        organizationName,
+        createdByAdminId: Number(r.created_by_admin_id) || 0,
         updatedAt: r.updated_at || '',
         regTotal,
         hasRegistrations: regTotal > 0,
@@ -721,10 +807,11 @@ function listAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
   }
 }
 
-function getAdmin(id) {
+function getAdmin(id, actor = null) {
   ensureSchema()
   const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
   if (!row) return null
+  assertActivityActorAccess(row, actor)
   const detail = mapActivityDetail(row, { forAdmin: true })
   // 编辑回写用存储路径，避免把代理 URL 再存一次
   detail.coverUrl = mediaUrl.clientMediaPath(row.cover_url) || row.cover_url || ''
@@ -733,7 +820,9 @@ function getAdmin(id) {
   detail.detailImages = normalizeDetailImages(parseJson(row.detail_images_json, [])).map(
     (u) => mediaUrl.clientMediaPath(u) || u
   )
-  const regs = listRegistrationsAdmin(row.id, { page: 1, pageSize: 50 })
+  detail.organizationId = Number(row.organization_id) || 0
+  detail.createdByAdminId = Number(row.created_by_admin_id) || 0
+  const regs = listRegistrationsAdmin(row.id, { page: 1, pageSize: 50, actor })
   return { activity: detail, registrations: regs }
 }
 
@@ -763,10 +852,15 @@ function toggleFavorite(userId, activityId) {
   return { favorited: !hit, favCount }
 }
 
-function upsertActivity(body = {}) {
+function upsertActivity(body = {}, actor = null) {
   ensureSchema()
   const id = Number(body.id) || 0
   const now = nowIso()
+  if (id) {
+    const existing = db().prepare(`SELECT * FROM activity WHERE id=?`).get(id)
+    if (!existing) throw new Error('活动不存在')
+    assertActivityActorAccess(existing, actor)
+  }
   const fields = {
     title: String(body.title || '').trim(),
     cover_url: String(body.coverUrl || body.cover_url || '').trim(),
@@ -839,6 +933,18 @@ function upsertActivity(body = {}) {
       )
       .run(...cols.map((c) => fields[c]), now, id)
   } else {
+    let organizationId = Number(actor && actor.organizationId) || 0
+    if (!organizationId || isOpsActor(actor)) {
+      try {
+        const ops = require('./cmsAuthService').ensureOpsOrganization()
+        if (!organizationId) organizationId = Number(ops && ops.id) || 0
+      } catch (_) {}
+    }
+    if (actor && !isOpsActor(actor)) {
+      organizationId = Number(actor.organizationId) || 0
+    }
+    fields.organization_id = organizationId
+    fields.created_by_admin_id = Number(actor && actor.id) || 0
     const cols = Object.keys(fields)
     const info = db()
       .prepare(
@@ -962,9 +1068,12 @@ function replaceFormFields(activityId, formFields) {
   }
 }
 
-function deleteActivity(id) {
+function deleteActivity(id, actor = null) {
   ensureSchema()
   const aid = Number(id)
+  const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(aid)
+  if (!row) throw new Error('活动不存在')
+  assertActivityActorAccess(row, actor)
   const total = regTotalAll(aid)
   if (total > 0) {
     throw new Error('已有人报名，不可删除（可先下架）')
@@ -975,8 +1084,11 @@ function deleteActivity(id) {
   return { ok: true }
 }
 
-function listRegistrationsAdmin(activityId, { page = 1, pageSize = 50, q = '' } = {}) {
+function listRegistrationsAdmin(activityId, { page = 1, pageSize = 50, q = '', actor = null } = {}) {
   ensureSchema()
+  const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(activityId))
+  if (!act) throw new Error('活动不存在')
+  assertActivityActorAccess(act, actor)
   const where = ['activity_id=?']
   const args = [Number(activityId)]
   const qq = String(q || '').trim()
@@ -1092,12 +1204,14 @@ function restoreTicketStock(regRow) {
   }
 }
 
-function setRegistrationAudit(id, auditStatus, { allowRetryReject = false } = {}) {
+function setRegistrationAudit(id, auditStatus, { allowRetryReject = false, actor = null } = {}) {
   ensureSchema()
   const st = String(auditStatus || '').trim()
   if (!['pending', 'approved', 'rejected', 'none'].includes(st)) throw new Error('审核状态无效')
   const row = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
   if (!row) throw new Error('报名不存在')
+  const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(row.activity_id))
+  assertActivityActorAccess(act, actor)
   const prev = String(row.audit_status || 'none')
   if (st === 'approved' || st === 'rejected') {
     if (prev === st) {
@@ -1141,8 +1255,12 @@ function setRegistrationAudit(id, auditStatus, { allowRetryReject = false } = {}
 async function setRegistrationAuditAsync(id, auditStatus, opts = {}) {
   const retryRefund = !!(opts && opts.retryRefund)
   const st = String(auditStatus || '').trim()
+  const actor = opts && opts.actor
   const updated = await dbMod.runSync(() =>
-    setRegistrationAudit(id, st, { allowRetryReject: retryRefund && st === 'rejected' })
+    setRegistrationAudit(id, st, {
+      allowRetryReject: retryRefund && st === 'rejected',
+      actor,
+    })
   )
   const payCent = Number(updated.pay_cash_cent) || 0
   const paid = updated.pay_status === 'paid' || updated.pay_status === 'refunded'
@@ -1173,15 +1291,16 @@ async function setRegistrationAuditAsync(id, auditStatus, opts = {}) {
   }
 }
 
-function setActivityStatus(id, status) {
+function setActivityStatus(id, status, actor = null) {
   ensureSchema()
   const st = String(status || '') === 'off' ? 'off' : 'on'
-  const row = db().prepare(`SELECT id FROM activity WHERE id=?`).get(Number(id))
+  const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
   if (!row) throw new Error('活动不存在')
+  assertActivityActorAccess(row, actor)
   db()
     .prepare(`UPDATE activity SET status=?, updated_at=? WHERE id=?`)
     .run(st, nowIso(), Number(id))
-  return getAdmin(Number(id))
+  return getAdmin(Number(id), actor)
 }
 
 function validateForm(activityId, form) {
@@ -1693,16 +1812,20 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
   }
 }
 
-function listVerifyStaffAdmin() {
+function listVerifyStaffAdmin(actor = null) {
   ensureSchema()
-  const rows = db()
-    .prepare(
-      `SELECT s.user_id AS user_id, s.activity_id AS activity_id, a.title AS title
+  const scope = orgScopeWhere(actor, { alias: 'a' })
+  const sql = scope.sql
+    ? `SELECT s.user_id AS user_id, s.activity_id AS activity_id, a.title AS title
+       FROM activity_verify_staff s
+       INNER JOIN activity a ON a.id = s.activity_id
+       WHERE ${scope.sql}
+       ORDER BY s.user_id ASC, s.activity_id ASC`
+    : `SELECT s.user_id AS user_id, s.activity_id AS activity_id, a.title AS title
        FROM activity_verify_staff s
        LEFT JOIN activity a ON a.id = s.activity_id
        ORDER BY s.user_id ASC, s.activity_id ASC`
-    )
-    .all()
+  const rows = db().prepare(sql).all(...scope.args)
   const byUser = new Map()
   for (const r of rows) {
     const uid = Number(r.user_id)
@@ -1733,8 +1856,18 @@ function listVerifyStaffAdmin() {
   return list
 }
 
-function saveVerifyStaffAssignments(assignments = []) {
+function saveVerifyStaffAssignments(assignments = [], actor = null) {
   ensureSchema()
+  const scope = orgScopeWhere(actor)
+  let allowed = null
+  if (scope.sql) {
+    allowed = new Set(
+      db()
+        .prepare(`SELECT id FROM activity WHERE ${scope.sql}`)
+        .all(...scope.args)
+        .map((r) => Number(r.id))
+    )
+  }
   const cleaned = []
   for (const a of Array.isArray(assignments) ? assignments : []) {
     const uid = Number(a.userId ?? a.user_id ?? a.id)
@@ -1744,13 +1877,20 @@ function saveVerifyStaffAssignments(assignments = []) {
         (Array.isArray(a.activityIds) ? a.activityIds : Array.isArray(a.activity_ids) ? a.activity_ids : [])
           .map((x) => Number(x))
           .filter((n) => Number.isFinite(n) && n > 0)
+          .filter((n) => !allowed || allowed.has(n))
       ),
     ]
     if (!aids.length) continue
     cleaned.push({ userId: uid, activityIds: aids })
   }
   const tx = db().transaction(() => {
-    db().prepare(`DELETE FROM activity_verify_staff`).run()
+    if (!allowed) {
+      db().prepare(`DELETE FROM activity_verify_staff`).run()
+    } else {
+      for (const aid of allowed) {
+        db().prepare(`DELETE FROM activity_verify_staff WHERE activity_id=?`).run(aid)
+      }
+    }
     const ins = db().prepare(
       `INSERT INTO activity_verify_staff (activity_id, user_id, created_at) VALUES (?,?,?)`
     )
@@ -1760,7 +1900,7 @@ function saveVerifyStaffAssignments(assignments = []) {
     }
   })
   tx()
-  const list = listVerifyStaffAdmin()
+  const list = listVerifyStaffAdmin(actor)
   return { ok: true, list, ids: list.map((x) => x.id) }
 }
 

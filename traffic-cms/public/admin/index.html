@@ -780,7 +780,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-regs-list-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-org-rbac-v1</div>
   </aside>
 
   <div class="workspace">
@@ -2562,6 +2562,7 @@
               <h2 style="margin:0">运营账号</h2>
               <button type="button" class="primary" id="btnStaffCreate">新建账号</button>
             </div>
+            <p class="hint" id="staffOrgHint">默认运营组织「海川众核」可看全部；其它组织仅本组织账号与本组织活动。</p>
             <div id="staffList" class="muted">加载中…</div>
           </div>
           <div class="card">
@@ -2569,6 +2570,7 @@
               <h2 style="margin:0">角色与模块权限</h2>
               <button type="button" class="primary" id="btnRoleCreate">新建角色</button>
             </div>
+            <p class="hint">新建/分配角色的模块权限必须比当前登录账号更小（真子集）。</p>
             <div id="roleList" class="muted">加载中…</div>
           </div>
         </div>
@@ -2594,6 +2596,12 @@
             <div><label>状态</label>
               <select id="staffStatus"><option value="active">启用</option><option value="disabled">禁用</option></select>
             </div>
+            <div id="staffOrgSelectWrap"><label>所属组织</label><select id="staffOrganizationId"></select></div>
+            <div id="staffOrgNameWrap" class="full" style="display:none">
+              <label>或新建组织名称（运营公司可用）</label>
+              <input id="staffOrganizationName" placeholder="如：某某文化公司" />
+            </div>
+            <div class="full"><label>当前组织</label><input id="staffOrgReadonly" disabled /></div>
             <div class="full"><label>密码（新建必填；编辑留空不改）</label><input id="staffPassword" type="password" autocomplete="new-password" /></div>
             <div class="full" style="display:flex; gap:8px; flex-wrap:wrap">
               <button type="button" class="primary" id="btnStaffSave">保存账号</button>
@@ -2673,6 +2681,7 @@
     let cmsAdmin = null
     let cmsModulesCatalog = []
     let cmsRolesCache = []
+    let cmsOrgsCache = []
     let cmsStaffEditId = null
     let cmsRoleEditId = null
 
@@ -2718,7 +2727,10 @@
       const sess = document.getElementById('cmsSession')
       if (sess && cmsAdmin) {
         sess.hidden = false
-        sess.innerHTML = `<strong>${esc(cmsAdmin.displayName || cmsAdmin.username)}</strong><span>· ${esc(cmsAdmin.roleName || cmsAdmin.roleCode || '')}</span><button type="button" class="ghost" id="btnCmsLogout">退出</button>`
+        const orgLab = cmsAdmin.organizationName
+          ? `${cmsAdmin.organizationName}${cmsAdmin.isOpsOrg ? '（运营）' : ''}`
+          : ''
+        sess.innerHTML = `<strong>${esc(cmsAdmin.displayName || cmsAdmin.username)}</strong><span>· ${esc(cmsAdmin.roleName || cmsAdmin.roleCode || '')}${orgLab ? ' · ' + esc(orgLab) : ''}</span><button type="button" class="ghost" id="btnCmsLogout">退出</button>`
         const btn = document.getElementById('btnCmsLogout')
         if (btn) btn.onclick = () => logoutCms().catch(() => clearCmsSession())
       }
@@ -6588,7 +6600,7 @@
       if (!box) return
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>组织</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((a) => {
             const regN = Number(a.regTotal != null ? a.regTotal : a.registerCount || 0)
             const locked = !!(a.hasRegistrations || regN > 0)
@@ -6597,6 +6609,7 @@
               <td>${a.id}</td>
               <td>${a.coverUrl ? `<img src="${esc(a.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
               <td><b>${esc(a.title)}</b></td>
+              <td class="muted">${esc(a.organizationName || (a.organizationId ? '#' + a.organizationId : '—'))}</td>
               <td>${a.pinned ? '<span class="badge on">置顶</span>' : '—'}</td>
               <td>${Number(a.sortOrder || 0)}</td>
               <td>${esc(a.dateText || '')}</td>
@@ -6611,7 +6624,7 @@
                 <button type="button" class="ghost" data-del-act="${a.id}" ${locked ? 'disabled title="已有人报名，不可删除"' : ''}>删除</button>
               </td>
             </tr>`
-          }).join('') || '<tr><td colspan="12">暂无活动</td></tr>'}
+          }).join('') || '<tr><td colspan="13">暂无活动</td></tr>'}
           </tbody>
         </table></div>
         <p class="muted">共 ${Number(data.total || 0)} 场 · 已有人报名不可删除 · 下架后小程序不可见</p>`
@@ -10798,22 +10811,59 @@
     function fillRoleSelect(selectedId) {
       const sel = document.getElementById('staffRoleId')
       if (!sel) return
+      // 接口已按「权限更小」过滤；超管列表不含超管角色时由前端再挡一层
       sel.innerHTML = (cmsRolesCache || [])
         .filter((r) => r.code !== 'super_admin')
         .map(
           (r) =>
-            `<option value="${r.id}" ${Number(r.id) === Number(selectedId) ? 'selected' : ''}>${esc(r.name)} (${esc(r.code)})</option>`
+            `<option value="${r.id}" ${Number(r.id) === Number(selectedId) ? 'selected' : ''}>${esc(r.name)} · ${(r.modules || []).length}项 (${esc(r.code)})</option>`
         )
         .join('')
+      if (!sel.innerHTML) {
+        sel.innerHTML = '<option value="">无可分配角色（需比当前权限更小）</option>'
+      }
+    }
+
+    function fillOrgSelect(selectedId) {
+      const sel = document.getElementById('staffOrganizationId')
+      if (!sel) return
+      sel.innerHTML = (cmsOrgsCache || [])
+        .map(
+          (o) =>
+            `<option value="${o.id}" ${Number(o.id) === Number(selectedId) ? 'selected' : ''}>${esc(o.name)}${o.isOps ? '（运营·全量）' : ''}</option>`
+        )
+        .join('')
+    }
+
+    function syncStaffOrgFields(row) {
+      const isOps = !!(cmsAdmin && (cmsAdmin.isOpsOrg || cmsAdmin.isSuper))
+      const selWrap = document.getElementById('staffOrgSelectWrap')
+      const nameWrap = document.getElementById('staffOrgNameWrap')
+      const readonly = document.getElementById('staffOrgReadonly')
+      const orgId = (row && row.organizationId) || (cmsAdmin && cmsAdmin.organizationId) || ''
+      if (readonly) {
+        readonly.value = (row && row.organizationName) || (cmsAdmin && cmsAdmin.organizationName) || '海川众核'
+      }
+      if (selWrap) selWrap.style.display = isOps ? '' : 'none'
+      if (nameWrap) nameWrap.style.display = isOps && !cmsStaffEditId ? '' : 'none'
+      fillOrgSelect(orgId)
+      const nameInput = document.getElementById('staffOrganizationName')
+      if (nameInput) nameInput.value = ''
     }
 
     function renderPermMatrix(selected) {
       const box = document.getElementById('rolePermMatrix')
       if (!box) return
       const set = new Set(selected || [])
+      const actorMods = new Set(
+        cmsAdmin && cmsAdmin.isSuper
+          ? (cmsModulesCatalog || []).map((m) => m.key)
+          : (cmsAdmin && cmsAdmin.permissions) || []
+      )
       const groups = {}
       ;(cmsModulesCatalog || []).forEach((m) => {
         if (m.key === 'staff') return
+        if (cmsAdmin && !cmsAdmin.isSuper && !actorMods.has(m.key)) return
         if (!groups[m.group]) groups[m.group] = []
         groups[m.group].push(m)
       })
@@ -10838,6 +10888,7 @@
       document.getElementById('staffStatus').value = (row && row.status) || 'active'
       document.getElementById('staffPassword').value = ''
       fillRoleSelect(row && row.roleId)
+      syncStaffOrgFields(row)
       const del = document.getElementById('btnStaffDelete')
       if (del) {
         del.style.display = cmsStaffEditId && !(row && row.isSuper) ? '' : 'none'
@@ -10846,9 +10897,13 @@
         document.getElementById('staffStatus').value = 'active'
         document.getElementById('staffStatus').disabled = true
         document.getElementById('staffRoleId').disabled = true
+        const orgSel = document.getElementById('staffOrganizationId')
+        if (orgSel) orgSel.disabled = true
       } else {
         document.getElementById('staffStatus').disabled = false
         document.getElementById('staffRoleId').disabled = false
+        const orgSel = document.getElementById('staffOrganizationId')
+        if (orgSel) orgSel.disabled = !(cmsAdmin && (cmsAdmin.isOpsOrg || cmsAdmin.isSuper))
       }
     }
 
@@ -10873,22 +10928,31 @@
     }
 
     async function loadStaffPage() {
-      const [staff, roles, modules] = await Promise.all([
+      const [staff, roles, modules, orgs] = await Promise.all([
         api('/api/traffic/v1/admin/staff'),
         api('/api/traffic/v1/admin/roles'),
         api('/api/traffic/v1/admin/modules').catch(() => cmsModulesCatalog),
+        api('/api/traffic/v1/admin/organizations').catch(() => []),
       ])
       cmsRolesCache = roles || []
+      cmsOrgsCache = orgs || []
       if (modules && modules.length) cmsModulesCatalog = modules
+      const hint = document.getElementById('staffOrgHint')
+      if (hint && cmsAdmin) {
+        hint.textContent = cmsAdmin.isOpsOrg || cmsAdmin.isSuper
+          ? `当前：${cmsAdmin.organizationName || '海川众核'}（运营公司，可看全部组织账号与活动）`
+          : `当前组织：${cmsAdmin.organizationName || '—'}（仅本组织账号与本组织创建的活动）`
+      }
       const list = document.getElementById('staffList')
       if (list) {
         if (!(staff || []).length) list.innerHTML = '<span class="muted">暂无账号</span>'
         else {
-          list.innerHTML = `<table><thead><tr><th>用户名</th><th>显示名</th><th>角色</th><th>状态</th><th>最近登录</th><th></th></tr></thead><tbody>${(staff || [])
+          list.innerHTML = `<table><thead><tr><th>用户名</th><th>显示名</th><th>组织</th><th>角色</th><th>状态</th><th>最近登录</th><th></th></tr></thead><tbody>${(staff || [])
             .map(
               (u) => `<tr>
               <td>${esc(u.username)}${u.isSuper ? ' <span class="muted">超管</span>' : ''}</td>
               <td>${esc(u.displayName)}</td>
+              <td>${esc(u.organizationName || '—')}${u.isOpsOrg ? ' <span class="muted">运营</span>' : ''}</td>
               <td>${esc(u.roleName || u.roleCode)}</td>
               <td>${u.status === 'active' ? '启用' : '禁用'}</td>
               <td class="muted">${esc(u.lastLoginAt || '—')}</td>
@@ -10953,8 +11017,18 @@
               status: document.getElementById('staffStatus').value,
               password: document.getElementById('staffPassword').value,
             }
+            const isOps = !!(cmsAdmin && (cmsAdmin.isOpsOrg || cmsAdmin.isSuper))
+            if (isOps) {
+              const newOrgName = (document.getElementById('staffOrganizationName') || {}).value
+              if (!cmsStaffEditId && String(newOrgName || '').trim()) {
+                body.organizationName = String(newOrgName).trim()
+              } else {
+                body.organizationId = Number((document.getElementById('staffOrganizationId') || {}).value) || 0
+              }
+            }
             if (!cmsStaffEditId && !body.password) throw new Error('请设置初始密码')
             if (!body.password) delete body.password
+            if (!body.roleId) throw new Error('请选择比当前账号权限更小的角色')
             if (cmsStaffEditId) {
               await api(`/api/traffic/v1/admin/staff/${cmsStaffEditId}`, {
                 method: 'PATCH',

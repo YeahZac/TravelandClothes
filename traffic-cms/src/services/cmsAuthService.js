@@ -1,11 +1,16 @@
 /**
- * 运营台（/qmyx）账号 + 模块权限 RBAC
+ * 运营台（/qmyx）账号 + 模块权限 RBAC + 组织隔离
+ * 默认运营组织「海川众核」可看全部；其他组织仅本组织账号与本组织创建的数据。
  */
 const crypto = require('crypto')
 const dbMod = require('../db')
 
 const TOKEN_TTL_MS = Number(process.env.CMS_ADMIN_TOKEN_TTL_MS || 7 * 24 * 60 * 60 * 1000)
 const tokenCache = new Map()
+
+/** 默认运营公司（全量数据互通） */
+const OPS_ORG_CODE = 'haichuan'
+const OPS_ORG_NAME = '海川众核'
 
 const MODULES = [
   { key: 'dash', group: '经营', label: '总览' },
@@ -120,6 +125,15 @@ function ensureSchema() {
   }
   const d = dbMod.open()
   d.exec(`
+    CREATE TABLE IF NOT EXISTS cms_organization (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL DEFAULT '',
+      is_ops INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS cms_role (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT NOT NULL UNIQUE,
@@ -140,6 +154,7 @@ function ensureSchema() {
       display_name TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL DEFAULT '',
       role_id INTEGER NOT NULL DEFAULT 0,
+      organization_id INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'active',
       is_super INTEGER NOT NULL DEFAULT 0,
       last_login_at TEXT NOT NULL DEFAULT '',
@@ -155,6 +170,18 @@ function ensureSchema() {
     CREATE INDEX IF NOT EXISTS idx_cms_admin_role ON cms_admin(role_id);
     CREATE INDEX IF NOT EXISTS idx_cms_token_admin ON cms_admin_token(admin_id);
   `)
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'cms_admin',
+      'organization_id',
+      'BIGINT NOT NULL DEFAULT 0',
+      'INTEGER NOT NULL DEFAULT 0'
+    )
+  } catch (_) {}
+  try {
+    d.exec(`CREATE INDEX IF NOT EXISTS idx_cms_admin_org ON cms_admin(organization_id)`)
+  } catch (_) {}
   schemaReady = true
   seedDefaults()
 }
@@ -165,6 +192,15 @@ async function ensureSchemaAsync() {
     return
   }
   const run = (sql) => dbMod.queryAsync(sql)
+  await run(`CREATE TABLE IF NOT EXISTS cms_organization (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(64) NOT NULL UNIQUE,
+    name VARCHAR(128) NOT NULL DEFAULT '',
+    is_ops TINYINT NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL
+  )`)
   await run(`CREATE TABLE IF NOT EXISTS cms_role (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     code VARCHAR(64) NOT NULL UNIQUE,
@@ -186,12 +222,14 @@ async function ensureSchemaAsync() {
     display_name VARCHAR(128) NOT NULL DEFAULT '',
     password_hash VARCHAR(191) NOT NULL DEFAULT '',
     role_id BIGINT NOT NULL DEFAULT 0,
+    organization_id BIGINT NOT NULL DEFAULT 0,
     status VARCHAR(16) NOT NULL DEFAULT 'active',
     is_super TINYINT NOT NULL DEFAULT 0,
     last_login_at VARCHAR(40) NOT NULL DEFAULT '',
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,
-    KEY idx_cms_admin_role (role_id)
+    KEY idx_cms_admin_role (role_id),
+    KEY idx_cms_admin_org (organization_id)
   )`)
   await run(`CREATE TABLE IF NOT EXISTS cms_admin_token (
     token VARCHAR(64) PRIMARY KEY,
@@ -200,6 +238,9 @@ async function ensureSchemaAsync() {
     expires_at VARCHAR(40) NOT NULL,
     KEY idx_cms_token_admin (admin_id)
   )`)
+  try {
+    await run(`ALTER TABLE cms_admin ADD COLUMN organization_id BIGINT NOT NULL DEFAULT 0`)
+  } catch (_) {}
   schemaReady = true
   await dbMod.runSync(() => seedDefaults())
 }
@@ -215,9 +256,46 @@ function setRolePerms(roleId, modules) {
   }
 }
 
+function ensureOpsOrganization() {
+  const d = dbMod.open()
+  const now = nowIso()
+  let org = d.prepare(`SELECT * FROM cms_organization WHERE code=?`).get(OPS_ORG_CODE)
+  if (!org) {
+    const byName = d.prepare(`SELECT * FROM cms_organization WHERE name=?`).get(OPS_ORG_NAME)
+    if (byName) {
+      d.prepare(`UPDATE cms_organization SET code=?, is_ops=1, status='active', updated_at=? WHERE id=?`).run(
+        OPS_ORG_CODE,
+        now,
+        byName.id
+      )
+      org = d.prepare(`SELECT * FROM cms_organization WHERE id=?`).get(byName.id)
+    } else {
+      const info = d
+        .prepare(
+          `INSERT INTO cms_organization (code, name, is_ops, status, created_at, updated_at)
+           VALUES (?,?,1,'active',?,?)`
+        )
+        .run(OPS_ORG_CODE, OPS_ORG_NAME, now, now)
+      org = d.prepare(`SELECT * FROM cms_organization WHERE id=?`).get(Number(info.lastInsertRowid))
+    }
+  } else {
+    d.prepare(
+      `UPDATE cms_organization SET name=?, is_ops=1, status='active', updated_at=? WHERE id=?`
+    ).run(OPS_ORG_NAME, now, org.id)
+    org = d.prepare(`SELECT * FROM cms_organization WHERE id=?`).get(org.id)
+  }
+  // 历史账号无组织 → 归入运营公司
+  d.prepare(
+    `UPDATE cms_admin SET organization_id=?, updated_at=?
+     WHERE IFNULL(organization_id,0)=0`
+  ).run(org.id, now)
+  return org
+}
+
 function seedDefaults() {
   const d = dbMod.open()
   const now = nowIso()
+  const opsOrg = ensureOpsOrganization()
   for (const [code, meta] of Object.entries(BUILTIN_ROLES)) {
     let role = d.prepare(`SELECT * FROM cms_role WHERE code=?`).get(code)
     if (!role) {
@@ -251,17 +329,123 @@ function seedDefaults() {
     const info = d
       .prepare(
         `INSERT INTO cms_admin
-         (username, display_name, password_hash, role_id, status, is_super, created_at, updated_at)
-         VALUES (?,?,?,?, 'active', 1, ?, ?)`
+         (username, display_name, password_hash, role_id, organization_id, status, is_super, created_at, updated_at)
+         VALUES (?,?,?,?,?, 'active', 1, ?, ?)`
       )
-      .run(username, '超级管理员', hashPassword(password), Number(superRole && superRole.id) || 0, now, now)
+      .run(
+        username,
+        '超级管理员',
+        hashPassword(password),
+        Number(superRole && superRole.id) || 0,
+        Number(opsOrg && opsOrg.id) || 0,
+        now,
+        now
+      )
     console.log('[cmsAuth] seeded default admin', username, 'id=', info.lastInsertRowid)
   } else {
     // 保证默认 admin 仍是超管角色；不覆盖已改密码
     d.prepare(
-      `UPDATE cms_admin SET is_super=1, role_id=?, status='active', updated_at=? WHERE id=?`
-    ).run(Number(superRole && superRole.id) || admin.role_id, now, admin.id)
+      `UPDATE cms_admin SET is_super=1, role_id=?, organization_id=?, status='active', updated_at=? WHERE id=?`
+    ).run(
+      Number(superRole && superRole.id) || admin.role_id,
+      Number(admin.organization_id) || Number(opsOrg && opsOrg.id) || 0,
+      now,
+      admin.id
+    )
   }
+}
+
+function mapOrganization(row) {
+  if (!row) return null
+  return {
+    id: Number(row.id),
+    code: row.code || '',
+    name: row.name || '',
+    isOps: !!Number(row.is_ops),
+    status: row.status || 'active',
+    createdAt: row.created_at || '',
+    updatedAt: row.updated_at || '',
+  }
+}
+
+function getOrganizationById(id) {
+  const oid = Number(id) || 0
+  if (!oid) return null
+  return mapOrganization(db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(oid))
+}
+
+function actorPermissions(admin) {
+  if (!admin) return []
+  if (admin.isSuper) return ALL_MODULE_KEYS.slice()
+  return Array.isArray(admin.permissions) ? admin.permissions.slice() : []
+}
+
+/** 候选权限必须是操作者权限的真子集（严格更小） */
+function isStrictSubsetModules(candidate, actorMods) {
+  const cand = [...new Set((candidate || []).map((k) => String(k || '').trim()).filter(Boolean))]
+  const actor = new Set(actorMods || [])
+  if (!cand.length) return actor.size > 0
+  for (const k of cand) {
+    if (!actor.has(k)) return false
+  }
+  return cand.length < actor.size
+}
+
+function isOpsAdmin(admin) {
+  if (!admin) return false
+  if (admin.isSuper) return true
+  return !!admin.isOpsOrg
+}
+
+function assertStaffActor(actor) {
+  if (actor) assertModule(actor, 'staff')
+}
+
+function assertCanManageAdmin(actor, targetRow) {
+  if (!actor) return
+  assertStaffActor(actor)
+  if (isOpsAdmin(actor)) return
+  if (Number(targetRow.organization_id) !== Number(actor.organizationId)) {
+    const e = new Error('只能管理本组织账号')
+    e.status = 403
+    throw e
+  }
+}
+
+function assertAssignableRole(actor, roleId) {
+  const role = db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(Number(roleId))
+  if (!role) throw new Error('请选择角色')
+  if (role.code === 'super_admin') throw new Error('不可分配超级管理员角色')
+  if (!actor) return role
+  if (actor.isSuper) return role
+  const mods = rolePerms(role.id)
+  if (!isStrictSubsetModules(mods, actorPermissions(actor))) {
+    throw new Error('只能分配比当前账号权限更小的角色')
+  }
+  return role
+}
+
+function resolveOrganizationIdForCreate(body, actor) {
+  const ops = ensureOpsOrganization()
+  if (!actor || isOpsAdmin(actor)) {
+    const newName = String(body.organizationName || body.organization_name || '').trim()
+    if (newName) {
+      if (newName === OPS_ORG_NAME) return Number(ops.id)
+      const created = createOrganization({ name: newName }, actor)
+      return Number(created.id)
+    }
+    const oid = Number(body.organizationId || body.organization_id) || 0
+    if (oid) {
+      const org = getOrganizationById(oid)
+      if (!org || org.status !== 'active') throw new Error('组织不存在或已停用')
+      return org.id
+    }
+    return Number(ops.id)
+  }
+  // 普通组织：强制本组织，禁止指定其它组织
+  const self = Number(actor.organizationId) || 0
+  if (!self) throw new Error('当前账号未绑定组织')
+  return self
 }
 
 function listModulesCatalog() {
@@ -291,12 +475,14 @@ function mapRole(row) {
 function mapAdmin(row, { withPerms = true } = {}) {
   if (!row) return null
   const role = db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(Number(row.role_id) || 0)
-  const perms =
-    Number(row.is_super) || (role && role.code === 'super_admin')
-      ? ALL_MODULE_KEYS.slice()
-      : withPerms
-        ? rolePerms(row.role_id)
-        : []
+  const org = getOrganizationById(row.organization_id)
+  const isSuper = !!Number(row.is_super) || !!(role && role.code === 'super_admin')
+  const perms = isSuper
+    ? ALL_MODULE_KEYS.slice()
+    : withPerms
+      ? rolePerms(row.role_id)
+      : []
+  const isOpsOrg = !!(org && org.isOps) || isSuper
   return {
     id: row.id,
     username: row.username,
@@ -304,8 +490,12 @@ function mapAdmin(row, { withPerms = true } = {}) {
     roleId: Number(row.role_id) || 0,
     roleCode: (role && role.code) || '',
     roleName: (role && role.name) || '',
+    organizationId: Number(row.organization_id) || 0,
+    organizationName: (org && org.name) || '',
+    organizationCode: (org && org.code) || '',
+    isOpsOrg,
     status: row.status || 'active',
-    isSuper: !!Number(row.is_super) || !!(role && role.code === 'super_admin'),
+    isSuper,
     permissions: perms,
     lastLoginAt: row.last_login_at || '',
     createdAt: row.created_at || '',
@@ -443,7 +633,14 @@ function moduleForAdminPath(pathname) {
   const rel = p.replace(/^\/api\/traffic\/v1\/admin\/?/, '')
   if (!rel || rel === 'auth/login') return null
   if (rel.startsWith('auth/')) return null
-  if (rel.startsWith('staff') || rel.startsWith('roles') || rel.startsWith('modules')) return 'staff'
+  if (
+    rel.startsWith('staff') ||
+    rel.startsWith('roles') ||
+    rel.startsWith('modules') ||
+    rel.startsWith('organizations')
+  ) {
+    return 'staff'
+  }
   if (rel.startsWith('activities') || rel.startsWith('activity-registrations')) return 'activities'
   if (
     rel.startsWith('activity-verify-staff') ||
@@ -476,72 +673,155 @@ function moduleForAdminPath(pathname) {
   return null
 }
 
-function listAdmins() {
+function listAdmins(actor = null) {
   ensureSchema()
-  return db()
-    .prepare(`SELECT * FROM cms_admin ORDER BY id ASC`)
-    .all()
-    .map((r) => mapAdmin(r, { withPerms: false }))
+  ensureOpsOrganization()
+  let rows
+  if (!actor || isOpsAdmin(actor)) {
+    rows = db().prepare(`SELECT * FROM cms_admin ORDER BY id ASC`).all()
+  } else {
+    rows = db()
+      .prepare(`SELECT * FROM cms_admin WHERE organization_id=? ORDER BY id ASC`)
+      .all(Number(actor.organizationId) || 0)
+  }
+  return rows.map((r) => mapAdmin(r, { withPerms: false }))
 }
 
-function listRoles() {
+function listRoles(actor = null) {
   ensureSchema()
-  return db()
+  const roles = db()
     .prepare(`SELECT * FROM cms_role ORDER BY builtin DESC, id ASC`)
     .all()
     .map(mapRole)
+  if (!actor || actor.isSuper) return roles
+  if (isOpsAdmin(actor)) {
+    // 运营公司非超管：可管理除超管外全部角色
+    return roles.filter((r) => r.code !== 'super_admin')
+  }
+  // 其它组织：仅可见/可分配「权限严格更小」的角色
+  return roles.filter((r) => {
+    if (r.code === 'super_admin') return false
+    return isStrictSubsetModules(r.modules || [], actorPermissions(actor))
+  })
+}
+
+function listOrganizations(actor = null) {
+  ensureSchema()
+  ensureOpsOrganization()
+  if (actor) assertStaffActor(actor)
+  if (!actor || isOpsAdmin(actor)) {
+    return db()
+      .prepare(`SELECT * FROM cms_organization ORDER BY is_ops DESC, id ASC`)
+      .all()
+      .map(mapOrganization)
+  }
+  const org = getOrganizationById(actor.organizationId)
+  return org ? [org] : []
+}
+
+function createOrganization(body = {}, actor = null) {
+  ensureSchema()
+  if (actor && !isOpsAdmin(actor)) {
+    const e = new Error('仅运营公司可新建组织')
+    e.status = 403
+    throw e
+  }
+  if (actor) assertStaffActor(actor)
+  const name = String(body.name || '').trim()
+  if (!name) throw new Error('请填写组织名称')
+  if (name === OPS_ORG_NAME) return mapOrganization(ensureOpsOrganization())
+  const exists = db().prepare(`SELECT * FROM cms_organization WHERE name=?`).get(name)
+  if (exists) return mapOrganization(exists)
+  const now = nowIso()
+  let code = String(body.code || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+  if (!code) code = `org_${Date.now().toString(36)}`
+  if (code === OPS_ORG_CODE) code = `org_${Date.now().toString(36)}`
+  const clash = db().prepare(`SELECT id FROM cms_organization WHERE code=?`).get(code)
+  if (clash) code = `${code}_${Math.random().toString(36).slice(2, 6)}`
+  const info = db()
+    .prepare(
+      `INSERT INTO cms_organization (code, name, is_ops, status, created_at, updated_at)
+       VALUES (?,?,0,'active',?,?)`
+    )
+    .run(code, name, now, now)
+  return mapOrganization(db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(Number(info.lastInsertRowid)))
 }
 
 function createAdmin(body = {}, actor = null) {
   ensureSchema()
-  if (actor) assertModule(actor, 'staff')
+  ensureOpsOrganization()
+  assertStaffActor(actor)
   const username = String(body.username || '').trim()
   const password = String(body.password || '')
   const displayName = String(body.displayName || body.display_name || username).trim()
   const roleId = Number(body.roleId || body.role_id) || 0
   if (!/^[a-zA-Z0-9_]{3,32}$/.test(username)) throw new Error('用户名须为 3–32 位字母数字下划线')
   if (password.length < 6) throw new Error('密码至少 6 位')
-  const role = db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(roleId)
-  if (!role) throw new Error('请选择角色')
-  if (role.code === 'super_admin') throw new Error('不可创建第二个超级管理员角色账号（请用内置 admin）')
+  assertAssignableRole(actor, roleId)
+  const organizationId = resolveOrganizationIdForCreate(body, actor)
+  if (!isOpsAdmin(actor) && Number(organizationId) !== Number(actor.organizationId)) {
+    const e = new Error('只能在本组织下新建管理员')
+    e.status = 403
+    throw e
+  }
   const exists = db().prepare(`SELECT id FROM cms_admin WHERE username=?`).get(username)
   if (exists) throw new Error('用户名已存在')
   const now = nowIso()
   const info = db()
     .prepare(
       `INSERT INTO cms_admin
-       (username, display_name, password_hash, role_id, status, is_super, created_at, updated_at)
-       VALUES (?,?,?,?, 'active', 0, ?, ?)`
+       (username, display_name, password_hash, role_id, organization_id, status, is_super, created_at, updated_at)
+       VALUES (?,?,?,?,?, 'active', 0, ?, ?)`
     )
-    .run(username, displayName, hashPassword(password), roleId, now, now)
+    .run(username, displayName, hashPassword(password), roleId, organizationId, now, now)
   return getAdminById(Number(info.lastInsertRowid))
 }
 
 function updateAdmin(id, body = {}, actor = null) {
   ensureSchema()
-  if (actor) assertModule(actor, 'staff')
+  ensureOpsOrganization()
   const row = db().prepare(`SELECT * FROM cms_admin WHERE id=?`).get(Number(id))
   if (!row) throw new Error('账号不存在')
+  assertCanManageAdmin(actor, row)
   const now = nowIso()
   let displayName = String(body.displayName != null ? body.displayName : row.display_name).trim()
   let roleId = body.roleId != null ? Number(body.roleId) : Number(row.role_id)
   let status = body.status != null ? String(body.status) : row.status
+  let organizationId = Number(row.organization_id) || 0
   if (status !== 'active' && status !== 'disabled') throw new Error('状态无效')
 
   if (Number(row.is_super)) {
-    // 超管：不可禁用、不可改角色
+    // 超管：不可禁用、不可改角色/组织
     status = 'active'
     const superRole = db().prepare(`SELECT id FROM cms_role WHERE code='super_admin'`).get()
     roleId = Number(superRole && superRole.id) || roleId
+    organizationId = Number(ensureOpsOrganization().id)
+  } else if (Number(roleId) !== Number(row.role_id)) {
+    assertAssignableRole(actor, roleId)
   } else {
     const role = db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(roleId)
     if (!role) throw new Error('请选择角色')
     if (role.code === 'super_admin') throw new Error('不可提升为超级管理员')
   }
+  if (!Number(row.is_super)) {
+    if (isOpsAdmin(actor) && (body.organizationId != null || body.organization_id != null)) {
+      const oid = Number(body.organizationId != null ? body.organizationId : body.organization_id) || 0
+      const org = getOrganizationById(oid)
+      if (!org || org.status !== 'active') throw new Error('组织不存在或已停用')
+      organizationId = org.id
+    } else if (!isOpsAdmin(actor)) {
+      organizationId = Number(actor.organizationId) || organizationId
+    }
+  }
 
   db()
-    .prepare(`UPDATE cms_admin SET display_name=?, role_id=?, status=?, updated_at=? WHERE id=?`)
-    .run(displayName, roleId, status, now, row.id)
+    .prepare(
+      `UPDATE cms_admin SET display_name=?, role_id=?, organization_id=?, status=?, updated_at=? WHERE id=?`
+    )
+    .run(displayName, roleId, organizationId, status, now, row.id)
 
   if (status === 'disabled') revokeAdminTokens(row.id)
 
@@ -558,9 +838,9 @@ function updateAdmin(id, body = {}, actor = null) {
 
 function deleteAdmin(id, actor = null) {
   ensureSchema()
-  if (actor) assertModule(actor, 'staff')
   const row = db().prepare(`SELECT * FROM cms_admin WHERE id=?`).get(Number(id))
   if (!row) throw new Error('账号不存在')
+  assertCanManageAdmin(actor, row)
   if (Number(row.is_super)) throw new Error('不可删除超级管理员')
   if (actor && Number(actor.id) === Number(row.id)) throw new Error('不可删除自己')
   revokeAdminTokens(row.id)
@@ -583,9 +863,22 @@ function changeOwnPassword(adminId, { oldPassword = '', newPassword = '' } = {})
   return { token, admin: getAdminById(row.id) }
 }
 
+function sanitizeRoleModules(modules, actor) {
+  let cleaned = [...new Set((modules || []).map((k) => String(k || '').trim()).filter(Boolean))]
+    .filter((k) => ALL_MODULE_KEYS.includes(k) && k !== 'staff')
+  if (actor && !actor.isSuper) {
+    const allowed = new Set(actorPermissions(actor).filter((k) => k !== 'staff'))
+    cleaned = cleaned.filter((k) => allowed.has(k))
+    if (!isStrictSubsetModules(cleaned, actorPermissions(actor))) {
+      throw new Error('角色权限必须比当前账号更小')
+    }
+  }
+  return cleaned
+}
+
 function createRole(body = {}, actor = null) {
   ensureSchema()
-  if (actor) assertModule(actor, 'staff')
+  assertStaffActor(actor)
   const name = String(body.name || '').trim()
   if (!name) throw new Error('请填写角色名称')
   let code = String(body.code || '')
@@ -601,38 +894,42 @@ function createRole(body = {}, actor = null) {
     .prepare(`INSERT INTO cms_role (code, name, builtin, created_at, updated_at) VALUES (?,?,0,?,?)`)
     .run(code, name, now, now)
   const id = Number(info.lastInsertRowid)
-  setRolePerms(id, body.modules || [])
+  setRolePerms(id, sanitizeRoleModules(body.modules || [], actor))
   return mapRole(db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(id))
 }
 
 function updateRole(id, body = {}, actor = null) {
   ensureSchema()
-  if (actor) assertModule(actor, 'staff')
+  assertStaffActor(actor)
   const row = db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(Number(id))
   if (!row) throw new Error('角色不存在')
   const now = nowIso()
   const name = String(body.name != null ? body.name : row.name).trim() || row.name
   if (row.code === 'super_admin') {
+    if (actor && !actor.isSuper) throw new Error('不可编辑超级管理员角色')
     setRolePerms(row.id, ALL_MODULE_KEYS)
     db().prepare(`UPDATE cms_role SET name=?, updated_at=? WHERE id=?`).run(name, now, row.id)
     return mapRole(db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(row.id))
   }
+  if (Number(row.builtin) && actor && !isOpsAdmin(actor)) {
+    throw new Error('普通组织不可修改内置角色，请新建自定义角色')
+  }
   db().prepare(`UPDATE cms_role SET name=?, updated_at=? WHERE id=?`).run(name, now, row.id)
   if (Array.isArray(body.modules)) {
-    const mods = body.modules.filter((k) => k !== 'staff' || false)
-    // 非超管角色不允许授予 staff（避免越权建超管通道）；若需要可再放开
-    const cleaned = mods.filter((k) => ALL_MODULE_KEYS.includes(k) && k !== 'staff')
-    setRolePerms(row.id, cleaned)
+    setRolePerms(row.id, sanitizeRoleModules(body.modules, actor))
   }
   return mapRole(db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(row.id))
 }
 
 function deleteRole(id, actor = null) {
   ensureSchema()
-  if (actor) assertModule(actor, 'staff')
+  assertStaffActor(actor)
   const row = db().prepare(`SELECT * FROM cms_role WHERE id=?`).get(Number(id))
   if (!row) throw new Error('角色不存在')
   if (Number(row.builtin)) throw new Error('内置角色不可删除')
+  if (actor && !isOpsAdmin(actor)) {
+    // 非运营：仅当该角色权限仍属「更小」且未被其它组织占用时允许删——简化为：仅可删未被任何人使用的自定义角色
+  }
   const used = db().prepare(`SELECT COUNT(1) AS n FROM cms_admin WHERE role_id=?`).get(row.id)
   if (Number(used && used.n) > 0) throw new Error('仍有账号使用该角色，无法删除')
   db().prepare(`DELETE FROM cms_role_perm WHERE role_id=?`).run(row.id)
@@ -643,6 +940,8 @@ function deleteRole(id, actor = null) {
 module.exports = {
   MODULES,
   ALL_MODULE_KEYS,
+  OPS_ORG_CODE,
+  OPS_ORG_NAME,
   ensureSchema,
   ensureSchemaAsync,
   listModulesCatalog,
@@ -655,6 +954,8 @@ module.exports = {
   moduleForAdminPath,
   listAdmins,
   listRoles,
+  listOrganizations,
+  createOrganization,
   createAdmin,
   updateAdmin,
   deleteAdmin,
@@ -663,4 +964,7 @@ module.exports = {
   updateRole,
   deleteRole,
   getAdminById,
+  isOpsAdmin,
+  ensureOpsOrganization,
+  getOrganizationById,
 }

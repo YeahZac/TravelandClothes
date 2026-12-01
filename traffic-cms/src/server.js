@@ -267,8 +267,26 @@ app.get(
 
 app.get(
   '/api/traffic/v1/admin/staff',
-  adminSync((_req, res) => {
-    ok(res, cmsAuth.listAdmins())
+  adminSync((req, res) => {
+    ok(res, cmsAuth.listAdmins(req.cmsAdmin))
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/organizations',
+  adminSync((req, res) => {
+    ok(res, cmsAuth.listOrganizations(req.cmsAdmin))
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/organizations',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.createOrganization(req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '创建失败')
+    }
   })
 )
 
@@ -307,8 +325,8 @@ app.delete(
 
 app.get(
   '/api/traffic/v1/admin/roles',
-  adminSync((_req, res) => {
-    ok(res, cmsAuth.listRoles())
+  adminSync((req, res) => {
+    ok(res, cmsAuth.listRoles(req.cmsAdmin))
   })
 )
 
@@ -2445,12 +2463,13 @@ app.post(
 /** 系统设置 · 活动验票管理员（用户 ↔ 活动） */
 app.get(
   '/api/traffic/v1/admin/activity-verify-staff',
-  adminSync((_req, res) => {
+  adminSync((req, res) => {
     const act = require('./services/activityService')
+    const list = act.listVerifyStaffAdmin(req.cmsAdmin)
     ok(res, {
-      list: act.listVerifyStaffAdmin(),
-      ids: act.listVerifyStaffAdmin().map((x) => x.id),
-      activities: act.listAdmin({ page: 1, pageSize: 100 }).list.map((a) => ({
+      list,
+      ids: list.map((x) => x.id),
+      activities: act.listAdmin({ page: 1, pageSize: 100, actor: req.cmsAdmin }).list.map((a) => ({
         id: a.id,
         title: a.title,
         status: a.status,
@@ -2472,7 +2491,7 @@ app.put(
       }))
     }
     if (!assignments) assignments = []
-    const r = act.saveVerifyStaffAssignments(assignments)
+    const r = act.saveVerifyStaffAssignments(assignments, req.cmsAdmin)
     ok(res, r)
   })
 )
@@ -2480,9 +2499,9 @@ app.put(
 /** 旧汉服节验票员接口：改为活动验票员读写，避免运营台旧缓存报错 */
 app.get(
   '/api/traffic/v1/admin/festival/verify-staff',
-  adminSync((_req, res) => {
+  adminSync((req, res) => {
     const act = require('./services/activityService')
-    const list = act.listVerifyStaffAdmin()
+    const list = act.listVerifyStaffAdmin(req.cmsAdmin)
     ok(res, { list, ids: list.map((x) => x.id) })
   })
 )
@@ -2500,7 +2519,7 @@ app.put(
             activityIds: u.activityIds || [],
           }))
         : []
-    ok(res, act.saveVerifyStaffAssignments(assignments))
+    ok(res, act.saveVerifyStaffAssignments(assignments, req.cmsAdmin))
   })
 )
 
@@ -3408,6 +3427,7 @@ app.get(
         q: req.query.q || '',
         page: Number(req.query.page || 1),
         pageSize: Number(req.query.pageSize || 30),
+        actor: req.cmsAdmin,
       })
     )
   })
@@ -3416,9 +3436,13 @@ app.get(
 app.get(
   '/api/traffic/v1/admin/activities/:id',
   adminSync((req, res) => {
-    const detail = require('./services/activityService').getAdmin(Number(req.params.id))
-    if (!detail) return fail(res, 404, '活动不存在')
-    ok(res, detail)
+    try {
+      const detail = require('./services/activityService').getAdmin(Number(req.params.id), req.cmsAdmin)
+      if (!detail) return fail(res, 404, '活动不存在')
+      ok(res, detail)
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
   })
 )
 
@@ -3426,9 +3450,11 @@ app.post(
   '/api/traffic/v1/admin/activities',
   adminSync((req, res) => {
     try {
-      ok(res, { activity: require('./services/activityService').upsertActivity(req.body || {}) })
+      ok(res, {
+        activity: require('./services/activityService').upsertActivity(req.body || {}, req.cmsAdmin),
+      })
     } catch (e) {
-      fail(res, 400, (e && e.message) || '保存失败')
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
     }
   })
 )
@@ -3440,14 +3466,17 @@ app.put(
       ok(
         res,
         {
-          activity: require('./services/activityService').upsertActivity({
-            ...(req.body || {}),
-            id: Number(req.params.id),
-          }),
+          activity: require('./services/activityService').upsertActivity(
+            {
+              ...(req.body || {}),
+              id: Number(req.params.id),
+            },
+            req.cmsAdmin
+          ),
         }
       )
     } catch (e) {
-      fail(res, 400, (e && e.message) || '保存失败')
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
     }
   })
 )
@@ -3456,9 +3485,9 @@ app.delete(
   '/api/traffic/v1/admin/activities/:id',
   adminSync((req, res) => {
     try {
-      ok(res, require('./services/activityService').deleteActivity(Number(req.params.id)))
+      ok(res, require('./services/activityService').deleteActivity(Number(req.params.id), req.cmsAdmin))
     } catch (e) {
-      fail(res, 400, (e && e.message) || '删除失败')
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '删除失败')
     }
   })
 )
@@ -3466,14 +3495,19 @@ app.delete(
 app.get(
   '/api/traffic/v1/admin/activities/:id/registrations',
   adminSync((req, res) => {
-    ok(
-      res,
-      require('./services/activityService').listRegistrationsAdmin(Number(req.params.id), {
-        q: req.query.q || '',
-        page: Number(req.query.page || 1),
-        pageSize: Number(req.query.pageSize || 50),
-      })
-    )
+    try {
+      ok(
+        res,
+        require('./services/activityService').listRegistrationsAdmin(Number(req.params.id), {
+          q: req.query.q || '',
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 50),
+          actor: req.cmsAdmin,
+        })
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
   })
 )
 
@@ -3483,7 +3517,7 @@ app.patch('/api/traffic/v1/admin/activity-registrations/:id', async (req, res) =
     const out = await require('./services/activityService').setRegistrationAuditAsync(
       Number(req.params.id),
       body.auditStatus || '',
-      { retryRefund: !!body.retryRefund }
+      { retryRefund: !!body.retryRefund, actor: req.cmsAdmin }
     )
     if (out.refund && out.refund.ok === false) {
       return ok(res, {
@@ -3494,7 +3528,7 @@ app.patch('/api/traffic/v1/admin/activity-registrations/:id', async (req, res) =
     ok(res, out)
   } catch (e) {
     console.error('[activity audit]', e && e.message)
-    fail(res, 400, (e && e.message) || '更新失败')
+    fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
   }
 })
 
@@ -3506,11 +3540,12 @@ app.patch(
         res,
         require('./services/activityService').setActivityStatus(
           Number(req.params.id),
-          (req.body && req.body.status) || 'on'
+          (req.body && req.body.status) || 'on',
+          req.cmsAdmin
         )
       )
     } catch (e) {
-      fail(res, 400, (e && e.message) || '更新失败')
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
     }
   })
 )
