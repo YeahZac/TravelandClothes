@@ -502,6 +502,32 @@
       color: var(--mute);
       line-height: 1.45;
     }
+    .act-org-logo-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .act-org-logo-row .preview-box {
+      width: 88px;
+      min-width: 88px;
+      min-height: 88px;
+      max-height: 88px;
+      margin-top: 0;
+      padding: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+    .act-org-logo-row .preview-box img {
+      max-width: 72px;
+      max-height: 72px;
+      width: auto;
+      height: auto;
+    }
+    .act-org-logo-ctrl { flex: 1; min-width: 0; }
+    .act-ticket-block h3 { margin: 4px 0 6px; font-size: 15px; }
     .entry-card-fields {
       display: grid;
       grid-template-columns: 1.4fr 1fr 72px 72px;
@@ -755,7 +781,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-pin-badge-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-org-ticket-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1415,16 +1441,25 @@
               <div><label>上架状态</label>
                 <select id="actStatus"><option value="on">上架</option><option value="off">下架</option></select>
               </div>
+              <div class="full act-ticket-block">
+                <h3>票种与价格</h3>
+                <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。多票种时列表价按最低价展示。</p>
+                <div id="actTicketEditor"></div>
+                <button type="button" class="ghost" id="btnActAddTicket" style="margin-top:8px">+ 添加票种</button>
+              </div>
               <div class="full"><label>服务能力（逗号分隔）</label><input id="actServices" placeholder="代售,有条件退,主办方开票" /></div>
               <div><label>主办方名称</label><input id="actOrgName" /></div>
-              <div>
+              <div class="full">
                 <label>主办方 Logo</label>
-                <div data-img-input="actOrgLogo" data-img-folder="activity" data-img-preview="actOrgLogoPreview" data-img-default-mode="file"></div>
-                <input type="hidden" id="actOrgLogo" value="" />
-                <div class="preview-box" id="actOrgLogoPreview"><span class="muted">可选</span></div>
-                <p class="entry-size-hint">详情主办方区约 <b>72×72 rpx</b>；建议上传 <b>216×216</b> 方形 PNG/JPG（≤200KB）。</p>
+                <div class="act-org-logo-row">
+                  <div class="preview-box" id="actOrgLogoPreview"><span class="muted">可选</span></div>
+                  <div class="act-org-logo-ctrl">
+                    <div data-img-input="actOrgLogo" data-img-folder="activity" data-img-preview="actOrgLogoPreview" data-img-default-mode="file"></div>
+                    <input type="hidden" id="actOrgLogo" value="" />
+                    <p class="entry-size-hint">详情主办方区约 <b>72×72 rpx</b>；建议上传 <b>216×216</b> 方形 PNG/JPG（≤200KB）。</p>
+                  </div>
+                </div>
               </div>
-              <div><label>主办活动数</label><input id="actOrgActs" type="number" value="0" /></div>
               <div><label>主办粉丝数</label><input id="actOrgFans" type="number" value="0" /></div>
               <div class="full"><label>详情 HTML</label><textarea id="actDetailHtml" rows="8" placeholder="详情 Tab 正文（可选，可与长图并用）"></textarea></div>
               <div class="full"><label>须知 HTML</label><textarea id="actNoticeHtml" rows="6" placeholder="报名须知"></textarea></div>
@@ -1444,11 +1479,6 @@
               <div><label>联系人昵称</label><input id="actContactName" /></div>
               <div class="full"><label>联系提示</label><input id="actContactHint" placeholder="联系我们咨询更多…" /></div>
             </div>
-
-            <h3 style="margin:18px 0 8px">票种与价格</h3>
-            <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。多票种时列表价按最低价展示。</p>
-            <div id="actTicketEditor"></div>
-            <button type="button" class="ghost" id="btnActAddTicket" style="margin-top:8px">+ 添加票种</button>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
             <p class="hint">默认 1 项，可继续添加。类型含文本 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；单选多选需配置选项（逗号或换行）。</p>
@@ -6660,7 +6690,6 @@
         document.getElementById('actQtyLimit').value = '1'
         document.getElementById('actNeedAudit').value = '0'
         document.getElementById('actStatus').value = 'on'
-        document.getElementById('actOrgActs').value = '0'
         document.getElementById('actOrgFans').value = '0'
         document.getElementById('actServices').value = '代售,有条件退,主办方开票'
         actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999 }]
@@ -6696,7 +6725,6 @@
       document.getElementById('actServices').value = (a.services || []).join(',')
       document.getElementById('actOrgName').value = (a.organizer && a.organizer.name) || ''
       document.getElementById('actOrgLogo').value = (a.organizer && a.organizer.logo) || ''
-      document.getElementById('actOrgActs').value = (a.organizer && a.organizer.acts) || 0
       document.getElementById('actOrgFans').value = (a.organizer && a.organizer.fans) || 0
       document.getElementById('actDetailHtml').value = a.detailHtml || ''
       document.getElementById('actNoticeHtml').value = a.noticeHtml || ''
@@ -6834,7 +6862,6 @@
           services: document.getElementById('actServices').value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
           organizerName: document.getElementById('actOrgName').value.trim(),
           organizerLogo: document.getElementById('actOrgLogo').value.trim(),
-          organizerActs: Number(document.getElementById('actOrgActs').value) || 0,
           organizerFans: Number(document.getElementById('actOrgFans').value) || 0,
           detailHtml: document.getElementById('actDetailHtml').value,
           noticeHtml: document.getElementById('actNoticeHtml').value,

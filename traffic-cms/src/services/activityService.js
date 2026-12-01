@@ -427,6 +427,21 @@ function regCount(activityId) {
   }
 }
 
+/** 主办方活动场次：同名主办方上架活动数（含本场） */
+function countOrganizerActs(organizerName) {
+  const name = String(organizerName || '').trim()
+  if (!name) return 0
+  try {
+    return Number(
+      db()
+        .prepare(`SELECT COUNT(*) AS n FROM activity WHERE organizer_name=? AND status='on'`)
+        .get(name).n || 0
+    )
+  } catch (_) {
+    return 0
+  }
+}
+
 function ticketsOf(activityId) {
   return db()
     .prepare(`SELECT * FROM activity_ticket WHERE activity_id=? ORDER BY sort_order ASC, id ASC`)
@@ -496,7 +511,7 @@ function mapActivityDetail(row) {
       name: row.organizer_name || '',
       logo: absMedia(row.organizer_logo),
       verified: !!Number(row.organizer_verified),
-      acts: Number(row.organizer_acts) || 0,
+      acts: countOrganizerActs(row.organizer_name),
       fans: Number(row.organizer_fans) || 0,
     },
     detailHtml: row.detail_html || '',
@@ -636,7 +651,6 @@ function upsertActivity(body = {}) {
       body.organizer_verified === 0
         ? 0
         : 1,
-    organizer_acts: Number(body.organizerActs ?? (body.organizer && body.organizer.acts) ?? body.organizer_acts) || 0,
     organizer_fans: Number(body.organizerFans ?? (body.organizer && body.organizer.fans) ?? body.organizer_fans) || 0,
     detail_html: String(body.detailHtml || body.detail_html || ''),
     notice_html: String(body.noticeHtml || body.notice_html || ''),
