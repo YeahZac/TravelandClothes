@@ -35,6 +35,7 @@ const DEFAULT_GET_TTL = {
   '/api/traffic/v1/me/orders': 25 * 1000,
   '/api/traffic/v1/lottery/rules': 90 * 1000,
   '/api/traffic/v1/lottery/history': 45 * 1000,
+  '/api/traffic/v1/activity/verify/access': 30 * 1000,
   '/api/traffic/v1/festival/verify/access': 30 * 1000,
   '/api/traffic/v1/flash/current': 3 * 1000,
   '/api/traffic/v1/flash/history': 20 * 1000,

@@ -1,27 +1,39 @@
 <template>
   <view class="yx-page page yx-safe-bottom">
     <view class="card">
-      <text class="h">汉服节验票</text>
-      <text class="sub">扫用户电子票二维码，核对真伪与当日有效性</text>
-      <text class="note">今日（东八区）：{{ today || '—' }} · 通过后可放行；当日同一票可反复进出；「作废」后不可再进。</text>
-      <button class="yx-btn yx-btn-orange scan" @click="scan">扫一扫验票</button>
-      <input class="inp" v-model="code" placeholder="FEST|票号|核销码 或票号" />
-      <button class="yx-btn manual" :loading="busy" @click="submit(false)">确认查验</button>
-      <button class="yx-btn void" :loading="busy" @click="confirmVoid">作废此票</button>
+      <text class="h">活动验票</text>
+      <text class="sub">扫用户报名电子票二维码，核对真伪与有效性</text>
+      <text class="note">今日（东八区）：{{ today || '—' }} · 通过后可放行；作废后为已使用不可再进。</text>
+
+      <view v-if="activities.length > 1" class="pick">
+        <text class="pick-lab">选择活动</text>
+        <picker :range="activityNames" :value="actIndex" @change="onPickAct">
+          <view class="pick-val">{{ currentActivity ? currentActivity.title : '请选择活动' }} ▾</view>
+        </picker>
+      </view>
+      <view v-else-if="currentActivity" class="pick single">
+        <text class="pick-lab">当前活动</text>
+        <text class="pick-val">{{ currentActivity.title }}</text>
+      </view>
+
+      <button class="yx-btn yx-btn-orange scan" :disabled="!currentActivity" @click="scan">扫一扫验票</button>
+      <input class="inp" v-model="code" placeholder="ACT|票号|核销码 或票号" />
+      <button class="yx-btn manual" :loading="busy" :disabled="!currentActivity" @click="submit(false)">确认查验</button>
+      <button class="yx-btn void" :loading="busy" :disabled="!currentActivity" @click="confirmVoid">标记已使用</button>
     </view>
 
     <view v-if="last" class="result" :class="resultClass">
       <text class="rt">{{ last.msg }}</text>
       <view v-if="last.ticket" class="ticket">
-        <text class="rd strong">{{ last.ticket.skuName }}</text>
-        <text class="rd">使用日 · {{ last.ticket.dayLabel || '—' }}</text>
+        <text class="rd strong">{{ last.ticket.activityTitle || last.ticket.ticketNames || '活动票' }}</text>
+        <text class="rd">票种 · {{ last.ticket.ticketNames || '—' }} ×{{ last.ticket.qty || 1 }}</text>
         <text class="rd">状态 · {{ last.ticket.statusLabel }}</text>
         <text class="rd">出行人 · {{ last.ticket.visitor || '—' }} · {{ last.ticket.phone || '—' }}</text>
         <text class="rd mono">票号 {{ last.ticket.ticketNo }}</text>
         <text class="rd mono">订单 {{ last.ticket.orderNo }}</text>
       </view>
       <text v-if="last.ok && !last.invalidated" class="pass-tip">可放行入场</text>
-      <text v-else-if="!last.ok" class="fail-tip">请勿放行，请引导用户出示正确日期的有效票</text>
+      <text v-else-if="!last.ok" class="fail-tip">请勿放行</text>
     </view>
   </view>
 </template>
@@ -31,12 +43,18 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { USE_REMOTE, request } from '../../api/request.js'
 import { requireAuth } from '../../utils/loginGate.js'
+import { usePageShare } from '../../utils/share.js'
+usePageShare({ title: '活动验票' })
 
 const code = ref('')
 const busy = ref(false)
 const last = ref(null)
 const today = ref('')
-const allowed = ref(false)
+const activities = ref([])
+const actIndex = ref(0)
+
+const activityNames = computed(() => activities.value.map((a) => a.title || `活动#${a.id}`))
+const currentActivity = computed(() => activities.value[actIndex.value] || null)
 
 const resultClass = computed(() => {
   if (!last.value) return ''
@@ -45,6 +63,11 @@ const resultClass = computed(() => {
   return 'bad'
 })
 
+function onPickAct(e) {
+  actIndex.value = Number(e.detail.value) || 0
+  last.value = null
+}
+
 async function ensureAccess() {
   if (!requireAuth('/pages/festival/verify')) return false
   if (!USE_REMOTE) {
@@ -52,18 +75,20 @@ async function ensureAccess() {
     return false
   }
   try {
-    const data = await request('/api/traffic/v1/festival/verify/access')
-    allowed.value = !!(data && data.allowed)
+    const data = await request('/api/traffic/v1/activity/verify/access', { noCache: true })
+    const list = (data && data.activities) || []
+    activities.value = list
     today.value = (data && data.today) || ''
-    if (!allowed.value) {
+    if (!(data && data.allowed) || !list.length) {
       uni.showModal({
         title: '无验票权限',
-        content: '仅运营配置的验票管理员可使用本页。请联系后台在「系统设置 · 验票管理员」添加你的账号。',
+        content: '仅运营配置的活动验票管理员可使用本页。请联系后台在「系统设置 · 验票管理员」为你绑定活动。',
         showCancel: false,
         success: () => uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/mine/index' }) }),
       })
       return false
     }
+    if (actIndex.value >= list.length) actIndex.value = 0
     return true
   } catch (e) {
     uni.showToast({ title: (e && e.message) || '权限校验失败', icon: 'none' })
@@ -82,12 +107,17 @@ async function doVerify(raw, invalidate = false) {
     return
   }
   if (!(await ensureAccess())) return
+  const act = currentActivity.value
+  if (!act) {
+    uni.showToast({ title: '请先选择活动', icon: 'none' })
+    return
+  }
   busy.value = true
   last.value = null
   try {
-    const data = await request('/api/traffic/v1/festival/verify', {
+    const data = await request('/api/traffic/v1/activity/verify', {
       method: 'POST',
-      data: { code: c, invalidate: !!invalidate },
+      data: { code: c, activityId: act.id, invalidate: !!invalidate },
     })
     last.value = {
       ok: !!(data && data.ok),
@@ -125,7 +155,7 @@ function scan() {
   })
   // #endif
   // #ifndef MP-WEIXIN
-  uni.showToast({ title: '请在微信小程序内扫码', icon: 'none' })
+  uni.showToast({ title: '请在小程序内扫码', icon: 'none' })
   // #endif
 }
 
@@ -135,8 +165,8 @@ function submit(invalidate) {
 
 function confirmVoid() {
   uni.showModal({
-    title: '确认作废？',
-    content: '作废后该票不可再入场，请谨慎操作。',
+    title: '标记为已使用？',
+    content: '标记后该票状态变为已使用，不能再入场。',
     success: (res) => {
       if (res.confirm) submit(true)
     },
@@ -174,6 +204,23 @@ function confirmVoid() {
   font-size: 22rpx;
   color: #8a4b2e;
   line-height: 1.45;
+}
+.pick {
+  margin-bottom: 20rpx;
+  padding: 16rpx 18rpx;
+  border-radius: 16rpx;
+  background: #f6f1ea;
+}
+.pick-lab {
+  display: block;
+  font-size: 22rpx;
+  color: #8a7b6d;
+  margin-bottom: 6rpx;
+}
+.pick-val {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #1f1814;
 }
 .scan {
   margin-bottom: 24rpx;

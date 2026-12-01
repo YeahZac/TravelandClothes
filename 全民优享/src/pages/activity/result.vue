@@ -21,6 +21,13 @@
       </view>
     </view>
 
+    <view v-if="reg.qrImageUrl && !isRejected && !needPay && reg.auditStatus !== 'pending'" class="qr-box pass-box">
+      <text class="pass-t">入场电子票</text>
+      <image class="qr" :src="reg.qrImageUrl" mode="aspectFit" show-menu-by-longpress />
+      <text class="qn">票号 {{ reg.ticketNo }}</text>
+      <text class="qh">请向验票员出示此码</text>
+    </view>
+
     <view v-if="reg.contactQrUrl && !isRejected && !needPay" class="qr-box">
       <image class="qr" :src="reg.contactQrUrl" mode="aspectFit" show-menu-by-longpress />
       <text class="qn">{{ reg.contactName }}</text>
@@ -221,6 +228,8 @@ onShow(() => {
   background: #fff; border: 1px solid #ddd; font-size: 26rpx; color: #333;
 }
 .qr-box { margin-top: 36rpx; text-align: center; }
+.pass-box { padding: 28rpx 20rpx; background: #f8faf8; border-radius: 20rpx; }
+.pass-t { display: block; font-size: 28rpx; font-weight: 800; color: #1a1a1a; margin-bottom: 12rpx; }
 .qr { width: 280rpx; height: 280rpx; background: #f3f3f3; }
 .qn { display: block; margin-top: 12rpx; font-weight: 700; }
 .qh { display: block; margin-top: 6rpx; color: #999; font-size: 24rpx; }

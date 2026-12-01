@@ -763,7 +763,6 @@
         <button class="nav" data-view="banners">Banner</button>
         <button class="nav" data-view="articles">文章 / 公告</button>
         <button class="nav" data-view="copy">文案合规</button>
-        <button class="nav" data-view="festival">汉服节</button>
         <button class="nav" data-view="activities">活动管理</button>
         <button class="nav" data-view="shell">品牌 / Tab / 模块</button>
         <button class="nav" data-view="icons">图标素材</button>
@@ -781,7 +780,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-org-ticket-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-verify-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1298,96 +1297,14 @@
         </div>
       </section>
 
-      <!-- 汉服节富文本 -->
-      <section class="panel" id="view-festival">
-        <div class="card">
-          <h2>汉服节页模式</h2>
-          <p class="hint">开启「原生报名」：小程序汉服节页底部显示选票 + 微信支付。关闭后只展示下方 HTML 富文本（可换成任意介绍页）。改完点保存即生效，无需发版小程序。</p>
-          <div class="row">
-            <label>原生报名（选票+支付）</label>
-            <select id="festivalRegisterEnabled">
-              <option value="1">开启（HTML + 报名）</option>
-              <option value="0">关闭（仅 HTML）</option>
-            </select>
-          </div>
-          <h3 style="margin:16px 0 8px;font-size:15px">票价（元 · 联动微信支付）</h3>
-          <p class="hint">多选两日合计 = 两日单价相加。改完与页模式一并保存，立即生效（无需改代码）。底栏「汉服节」文案/图标在「内容与壳层 · 底栏 Tab」配置，保存草稿后发布。</p>
-          <div class="form-grid" id="festivalPriceForm">
-            <div><label>成人·28日</label><input id="fp_adult_28" type="number" min="0.01" step="1" /></div>
-            <div><label>成人·29日</label><input id="fp_adult_29" type="number" min="0.01" step="1" /></div>
-            <div><label>儿童·28日</label><input id="fp_child_28" type="number" min="0.01" step="1" /></div>
-            <div><label>儿童·29日</label><input id="fp_child_29" type="number" min="0.01" step="1" /></div>
-          </div>
-          <div class="edit-foot" style="border:none;padding-top:8px">
-            <button type="button" class="primary" id="btnFestivalUiSave">保存页模式与票价</button>
-          </div>
-          <p class="muted" id="festivalUiStatus"></p>
-        </div>
-        <div class="card">
-          <h2>汉服节 · 活动日程 HTML</h2>
-          <p class="hint">本页内容由这里的 HTML 控制；关闭原生报名后小程序只展示这份 HTML。保存草稿后「发布上线」生效。票价请在上方卡片改：保存后会自动同步改写本 HTML 价表（六格 + 两日合计）。</p>
-          <div class="toolbar" style="margin-bottom:10px">
-            <button type="button" class="ghost" id="btnFestivalLoadTemplate">载入2026售票介绍模板</button>
-            <button type="button" class="primary" id="btnFestivalPreview">预览结构</button>
-          </div>
-          <textarea id="festivalHtml" style="min-height:360px" placeholder="<h2>标题</h2><p>正文…</p>"></textarea>
-          <div class="preview-box" id="festivalPreview" style="margin-top:12px;max-height:320px;overflow:auto"></div>
-        </div>
-        <div class="card">
-          <h2>插图上传（COS · festival）</h2>
-          <p class="hint">上传后自动生成可粘贴的图片代码。小程序里请用「绝对地址」那一行。</p>
-          <div class="form-grid">
-            <div class="full"><label>选择图片</label><input type="file" id="festivalImgFile" accept="image/*" /></div>
-          </div>
-          <div class="edit-foot" style="border:none;padding-top:8px">
-            <button type="button" class="sage" id="btnFestivalUpload">上传到 festival</button>
-          </div>
-          <p class="muted" id="festivalUploadStatus"></p>
-          <div id="festivalUploadResult" style="display:none;margin-top:10px">
-            <div class="row"><label>存储路径</label><input id="festivalPath" readonly /></div>
-            <div class="row"><label>绝对地址（推荐粘贴）</label><input id="festivalAbsUrl" readonly /></div>
-            <div class="row"><label>可复制 img 代码</label>
-              <textarea id="festivalImgSnippet" readonly style="min-height:72px;font-family:ui-monospace,monospace;font-size:12px"></textarea>
-            </div>
-            <div class="edit-foot" style="border:none;padding-top:0">
-              <button type="button" class="primary" id="btnFestivalCopyImg">复制 img 代码</button>
-              <button type="button" class="ghost" id="btnFestivalCopyUrl">只复制绝对地址</button>
-              <button type="button" class="ghost" id="btnFestivalInsertHero">替换模板主视觉占位</button>
-            </div>
-            <div id="festivalUploadPreview" style="margin-top:10px"></div>
-          </div>
-        </div>
-        <div class="card">
-          <h2>票务核销</h2>
-          <p class="hint">输入电子票号、核销码，或 <code>FEST|票号|核销码</code>。查验不改状态（当日可反复进出）。作废后状态为<strong>已使用</strong>。活动日都早于今天时，状态为<strong>已过期</strong>。现场页 <code>/pages/festival/verify</code>。</p>
-          <div class="row"><label>票号 / 核销码</label><input id="festivalVerifyCode" placeholder="HT… 或 FEST|…|…" /></div>
-          <div class="edit-foot" style="border:none;padding-top:8px">
-            <button type="button" class="primary" id="btnFestivalVerify">查验通过</button>
-            <button type="button" class="ghost" id="btnFestivalVoid">标记已使用</button>
-          </div>
-          <p class="muted" id="festivalVerifyStatus"></p>
-          <pre id="festivalVerifyResult" style="display:none;margin-top:10px;padding:10px;background:#f6efe8;border-radius:8px;font-size:12px;white-space:pre-wrap"></pre>
-        </div>
-        <div class="card">
-          <h2>验票测试 · 强制今日票</h2>
-          <p class="hint">仅名单内票号临时按「今天」可验/展示，<strong>不改票库日期、不影响其它票</strong>。测完请清空并保存。</p>
-          <div class="row"><label>票号（逗号/换行）</label>
-            <textarea id="festivalTestForceTodayNos" rows="3" placeholder="HTMWIV…"></textarea>
-          </div>
-          <p class="muted" id="festivalTestForceTodayHint"></p>
-          <div class="edit-foot" style="border:none;padding-top:8px">
-            <button type="button" class="primary" id="btnFestivalTestForceTodaySave">保存测试名单</button>
-            <button type="button" class="ghost" id="btnFestivalTestForceTodayClear">清空</button>
-          </div>
-        </div>
-      </section>
+      <!-- 汉服节运营台模块已下线；票务走「活动管理」+「验票管理员」 -->
 
       <!-- 活动管理 -->
       <section class="panel" id="view-activities">
         <div class="subview active" data-sub="list">
           <div class="card">
             <h2>活动管理</h2>
-            <p class="hint">配置小程序「活动」Tab 的列表/详情/票种/报名表单；可查看报名人数、表单字段与付费状态。汉服节旧票务仍在「汉服节」模块。</p>
+            <p class="hint">配置小程序「活动」Tab 的列表/详情/票种/报名表单；可查看报名人数、表单字段与付费状态。验票员在「系统设置 · 验票管理员」按活动绑定。</p>
             <div class="toolbar">
               <input id="actQ" placeholder="标题 / 城市 / 主办 / ID" style="min-width:220px" />
               <button type="button" id="btnActSearch">查询</button>
@@ -2468,13 +2385,13 @@
         </div>
       </section>
 
-      <!-- 系统设置 · 验票管理员 -->
+      <!-- 系统设置 · 验票管理员（按活动绑定） -->
       <section class="panel" id="view-verifyStaff">
         <div class="card">
           <h2>验票管理员</h2>
           <p class="hint">
-            搜索并添加小程序用户。仅名单内用户在小程序「我的」可见<strong>验票入口</strong>，并可扫码验证汉服节电子票真伪与当日有效性。
-            空名单 = 无人可验（CMS「票务核销」仍可用）。购票成功后按日期出票并生成二维码；验票员扫码后可放行或作废。
+            搜索并添加小程序用户，并为每人勾选可验的<strong>活动</strong>。仅绑定用户在小程序「我的」可见验票入口；若绑定多个活动，验票前需先选活动。
+            报名生效后会生成电子票二维码（<code>ACT|票号|核销码</code>）。空名单 = 无人可验。
           </p>
           <div class="toolbar">
             <input id="vsSearchQ" placeholder="昵称 / 用户ID / openid / 邀请码（可留空点「最近用户」）" style="min-width:320px" />
@@ -2710,7 +2627,6 @@
       copy: '文案合规',
       rules: '签到 / 邀请',
       jar: '能量罐 / 步数 / IAA',
-      festival: '汉服节',
       shell: '品牌 / Tab / 模块',
       icons: '图标素材',
       products: '物料中心',
@@ -2740,7 +2656,7 @@
       products: '兑换经营', mall: '兑换经营', gifts: '兑换经营',
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
-      banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', festival: '内容与壳层', activities: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
+      banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', activities: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
       entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', staff: '系统设置',
     }
 
@@ -2836,7 +2752,7 @@
       return cmsAdmin
     }
     // 提前创建，避免后面某个旧入口绑事件失败时，验票页读到未初始化变量
-    const verifyStaffState = { ids: [], list: [] }
+    const verifyStaffState = { ids: [], list: [], activities: [] }
 
     const DEFAULT_QUICK_ITEMS = [
       { id: 'q_lottery', name: '幸运抽奖', iconKey: 'lottery', iconUrl: '', linkKey: 'lottery', path: '', enabled: true, sortOrder: 0, remark: '首页黄金位默认' },
@@ -3131,7 +3047,7 @@
       if (panel && panel.querySelector('.subview')) showSub(v, 'list')
 
       const ha = document.getElementById('headerActions')
-      if (v === 'rules' || v === 'jar' || v === 'shell' || v === 'festival' || v === 'entries') {
+      if (v === 'rules' || v === 'jar' || v === 'shell' || v === 'entries') {
         ha.innerHTML = `
           <button type="button" id="btnReload">重新加载</button>
           <button type="button" id="btnSave">保存草稿</button>
@@ -3195,7 +3111,6 @@
         copy: loadCopy,
         rules: loadShellBundle,
         jar: loadShellBundle,
-        festival: loadShellBundle,
         activities: loadActivities,
         shell: loadShellBundle,
         entries: loadShellBundle,
@@ -5405,8 +5320,10 @@
       renderBrand()
       renderRewardEditors()
       renderJar()
-      renderFestival()
-      loadFestivalUi()
+      try {
+        renderFestival()
+        loadFestivalUi()
+      } catch (_) {}
       renderTabs()
       renderModuleEditors()
       fillHomePopupForm(draft.ops.homePopup)
@@ -5427,26 +5344,16 @@
     }
 
     function renderFestival() {
-      if (!draft.pages) draft.pages = {}
-      if (!draft.pages.festival) draft.pages.festival = { navigationTitle: '汉服节', modules: [] }
-      const mods = draft.pages.festival.modules || []
-      let html = ''
-      const hit =
-        mods.find((m) => m.id === 'fest_schedule' && m.type === 'rich_text') ||
-        mods.find((m) => m.type === 'rich_text')
-      if (hit && hit.payload) html = hit.payload.html || hit.payload.text || ''
-      html = stripFestivalQrBlock(html)
-      document.getElementById('festivalHtml').value = html
-      const kinds = mods.map((m) => m.type).join(' · ') || '空'
-      document.getElementById('festivalPreview').textContent = html
-        ? `已载入日程 HTML；本页模块：${kinds}`
-        : `暂无日程 HTML；本页模块：${kinds}`
+      // 汉服节运营台模块已下线
+      return
     }
 
     function collectFestival() {
+      // 汉服节运营台模块已下线：不再从 DOM 回写
+      return
       if (!draft.pages) draft.pages = {}
       if (!draft.pages.festival) draft.pages.festival = { navigationTitle: '汉服节', modules: [] }
-      const html = stripFestivalQrBlock(document.getElementById('festivalHtml').value)
+      const html = stripFestivalQrBlock((document.getElementById('festivalHtml') || {}).value || '')
       document.getElementById('festivalHtml').value = html
       const page = draft.pages.festival
       page.navigationTitle = page.navigationTitle || '汉服节'
@@ -5498,7 +5405,7 @@
       else page.modules.push(ticketBlock)
     }
 
-    document.getElementById('btnFestivalPreview').onclick = () => {
+    if (document.getElementById('btnFestivalPreview')) document.getElementById('btnFestivalPreview').onclick = () => {
       const html = document.getElementById('festivalHtml').value
       document.getElementById('festivalPreview').innerHTML = html || '<span class="muted">空</span>'
     }
@@ -5533,7 +5440,7 @@
       if (prev) prev.innerHTML = abs ? `<img src="${esc(abs)}" alt="preview" style="max-width:240px;border-radius:8px;border:1px solid #eadfce" />` : ''
     }
 
-    document.getElementById('btnFestivalLoadTemplate').onclick = async () => {
+    if (document.getElementById('btnFestivalLoadTemplate')) document.getElementById('btnFestivalLoadTemplate').onclick = async () => {
       try {
         const ta = document.getElementById('festivalHtml')
         if (ta.value && ta.value.trim() && !confirm('当前已有内容，确定用「2026售票介绍」模板覆盖？')) return
@@ -5547,7 +5454,7 @@
       }
     }
 
-    document.getElementById('btnFestivalUpload').onclick = async () => {
+    if (document.getElementById('btnFestivalUpload')) document.getElementById('btnFestivalUpload').onclick = async () => {
       const fileEl = document.getElementById('festivalImgFile')
       const file = fileEl && fileEl.files && fileEl.files[0]
       if (!file) return toast('请先选择图片')
@@ -5566,7 +5473,7 @@
       }
     }
 
-    document.getElementById('btnFestivalCopyImg').onclick = async () => {
+    if (document.getElementById('btnFestivalCopyImg')) document.getElementById('btnFestivalCopyImg').onclick = async () => {
       const snip = document.getElementById('festivalImgSnippet').value
       if (!snip) return toast('请先上传图片')
       try {
@@ -5578,7 +5485,7 @@
       }
     }
 
-    document.getElementById('btnFestivalCopyUrl').onclick = async () => {
+    if (document.getElementById('btnFestivalCopyUrl')) document.getElementById('btnFestivalCopyUrl').onclick = async () => {
       const url = document.getElementById('festivalAbsUrl').value
       if (!url) return toast('请先上传图片')
       try {
@@ -5590,7 +5497,7 @@
       }
     }
 
-    document.getElementById('btnFestivalInsertHero').onclick = () => {
+    if (document.getElementById('btnFestivalInsertHero')) document.getElementById('btnFestivalInsertHero').onclick = () => {
       const url = document.getElementById('festivalAbsUrl').value
       if (!url) return toast('请先上传图片')
       const ta = document.getElementById('festivalHtml')
@@ -5639,7 +5546,7 @@
       }
     }
 
-    document.getElementById('btnFestivalUiSave').onclick = async () => {
+    if (document.getElementById('btnFestivalUiSave')) document.getElementById('btnFestivalUiSave').onclick = async () => {
       const sel = document.getElementById('festivalRegisterEnabled')
       const st = document.getElementById('festivalUiStatus')
       const on = sel && sel.value !== '0'
@@ -5720,8 +5627,8 @@
         toast(st.textContent)
       }
     }
-    document.getElementById('btnFestivalVerify').onclick = () => runFestivalVerify(false)
-    document.getElementById('btnFestivalVoid').onclick = () => runFestivalVerify(true)
+    if (document.getElementById('btnFestivalVerify')) document.getElementById('btnFestivalVerify').onclick = () => runFestivalVerify(false)
+    if (document.getElementById('btnFestivalVoid')) document.getElementById('btnFestivalVoid').onclick = () => runFestivalVerify(true)
 
     async function loadFestivalTestForceToday() {
       const ta = document.getElementById('festivalTestForceTodayNos')
@@ -10280,8 +10187,34 @@
     document.getElementById('btnPsReload').onclick = () =>
       loadPromoterSettlements().catch((e) => toast(e.message))
 
-    /* —— 系统设置 · 验票管理员 —— */
+    /* —— 系统设置 · 验票管理员（按活动绑定） —— */
     const vsSearchCache = new Map()
+
+    function vsActivityChecksHtml(selectedIds, userId) {
+      const selected = new Set((selectedIds || []).map(Number))
+      const acts = verifyStaffState.activities || []
+      if (!acts.length) return '<span class="muted">暂无活动，请先在「活动管理」创建</span>'
+      return `<div class="vs-act-checks" data-uid="${userId}" style="display:flex;flex-wrap:wrap;gap:8px 14px;max-width:520px">
+        ${acts
+          .map(
+            (a) => `<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap">
+              <input type="checkbox" data-vs-aid="${a.id}" data-vs-uid="${userId}" ${selected.has(Number(a.id)) ? 'checked' : ''} />
+              ${esc(a.title || ('#' + a.id))}${a.status === 'off' ? '（下架）' : ''}
+            </label>`
+          )
+          .join('')}
+      </div>`
+    }
+
+    function syncVsActivityIdsFromDom(uid) {
+      const item = verifyStaffState.list.find((x) => Number(x.id) === Number(uid))
+      if (!item) return
+      const box = document.getElementById('vsStaffList')
+      if (!box) return
+      item.activityIds = [...box.querySelectorAll(`input[data-vs-uid="${uid}"][data-vs-aid]:checked`)].map((el) =>
+        Number(el.dataset.vsAid)
+      )
+    }
 
     function renderVerifyStaffList() {
       const box = document.getElementById('vsStaffList')
@@ -10289,22 +10222,25 @@
       const list = verifyStaffState.list || []
       if (!list.length) {
         box.innerHTML =
-          '<span class="muted">暂无验票员。请用上方搜索 /「最近用户」添加账号，再点「保存名单」。</span>'
+          '<span class="muted">暂无验票员。请用上方搜索 /「最近用户」添加账号，勾选活动后点「保存名单」。</span>'
         return
       }
       box.innerHTML = `<table>
-        <thead><tr><th>ID</th><th>昵称</th><th>状态</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>昵称</th><th>可验活动</th><th></th></tr></thead>
         <tbody>${list
           .map(
             (u) => `<tr>
               <td>${u.id}</td>
               <td>${esc(u.nickName || '')}${u.missing ? ' <span class="muted">缺失账号</span>' : ''}
                 <div class="muted">${esc((u.openid || '').slice(0, 22))}</div></td>
-              <td>${esc(u.status || (u.missing ? '无效' : '—'))}</td>
+              <td>${vsActivityChecksHtml(u.activityIds || [], u.id)}</td>
               <td><button type="button" class="ghost vs-rm" data-id="${u.id}">移除</button></td>
             </tr>`
           )
           .join('')}</tbody></table>`
+      box.querySelectorAll('input[data-vs-aid]').forEach((el) => {
+        el.onchange = () => syncVsActivityIdsFromDom(el.dataset.vsUid)
+      })
       box.querySelectorAll('.vs-rm').forEach((b) => {
         b.onclick = () => {
           const id = Number(b.dataset.id)
@@ -10343,7 +10279,9 @@
           const id = Number(b.dataset.id)
           if (!id) return
           if (verifyStaffState.ids.includes(id)) return toast('已在名单中')
+          if (!(verifyStaffState.activities || []).length) return toast('请先创建活动后再绑定验票员')
           const hit = vsSearchCache.get(id) || {}
+          const defaultAids = verifyStaffState.activities.slice(0, 1).map((a) => Number(a.id))
           verifyStaffState.ids.push(id)
           verifyStaffState.list.push({
             id,
@@ -10351,9 +10289,11 @@
             openid: hit.openid || '',
             status: hit.status || 'active',
             missing: false,
+            activityIds: defaultAids,
+            activities: [],
           })
           renderVerifyStaffList()
-          toast('已加入名单，请点「保存名单」')
+          toast('已加入名单，请勾选活动后点「保存名单」')
         }
       })
     }
@@ -10368,9 +10308,13 @@
         } catch (_) {}
       }, 12000)
       try {
-        const data = await api('/api/traffic/v1/admin/festival/verify-staff', ctrl ? { signal: ctrl.signal } : {})
-        verifyStaffState.ids = (data.ids || []).map(Number).filter((n) => n > 0)
-        verifyStaffState.list = Array.isArray(data.list) ? data.list : []
+        const data = await api('/api/traffic/v1/admin/activity-verify-staff', ctrl ? { signal: ctrl.signal } : {})
+        verifyStaffState.activities = Array.isArray(data.activities) ? data.activities : []
+        verifyStaffState.list = (Array.isArray(data.list) ? data.list : []).map((u) => ({
+          ...u,
+          activityIds: (u.activityIds || []).map(Number),
+        }))
+        verifyStaffState.ids = verifyStaffState.list.map((u) => Number(u.id)).filter((n) => n > 0)
         renderVerifyStaffList()
         const sr = document.getElementById('vsSearchResult')
         if (sr && !sr.dataset.keep) sr.innerHTML = ''
@@ -10378,7 +10322,6 @@
         const aborted = e && (e.name === 'AbortError' || /abort/i.test(String(e.message || '')))
         const msg = aborted ? '名单加载超时，请点「刷新名单」重试' : e.message || '名单加载失败'
         if (box) box.innerHTML = `<span class="muted">${esc(msg)}</span>`
-        // 仍给出可操作的空态，避免永远卡在加载中
         if (!verifyStaffState.list.length) {
           verifyStaffState.ids = []
           verifyStaffState.list = []
@@ -10414,13 +10357,11 @@
       }, 12000)
       let list = []
       try {
-        // 主路径：测试账号搜索（支持空查询=最近用户）
         const data = await api(
           `/api/traffic/v1/admin/test-accounts/search?q=${encodeURIComponent(q)}&limit=30`,
           ctrl ? { signal: ctrl.signal } : {}
         )
         list = data.list || []
-        // 兜底：用户管理搜索
         if (!list.length && q) {
           const alt = await api(`/api/traffic/v1/admin/users?q=${encodeURIComponent(q)}&status=`)
           list = (alt.list || []).map((u) => ({
@@ -10469,12 +10410,24 @@
           btn.disabled = true
           btn.textContent = '保存中…'
         }
-        const data = await api('/api/traffic/v1/admin/festival/verify-staff', {
+        verifyStaffState.list.forEach((u) => syncVsActivityIdsFromDom(u.id))
+        const missing = verifyStaffState.list.filter((u) => !(u.activityIds || []).length)
+        if (missing.length) {
+          throw new Error(`请为 ${missing.map((u) => u.nickName || u.id).join('、')} 至少勾选一个活动`)
+        }
+        const assignments = verifyStaffState.list.map((u) => ({
+          userId: Number(u.id),
+          activityIds: (u.activityIds || []).map(Number),
+        }))
+        const data = await api('/api/traffic/v1/admin/activity-verify-staff', {
           method: 'PUT',
-          body: JSON.stringify({ ids: verifyStaffState.ids }),
+          body: JSON.stringify({ assignments }),
         })
-        verifyStaffState.ids = (data.ids || []).map(Number)
-        verifyStaffState.list = data.list || []
+        verifyStaffState.list = (data.list || []).map((u) => ({
+          ...u,
+          activityIds: (u.activityIds || []).map(Number),
+        }))
+        verifyStaffState.ids = verifyStaffState.list.map((u) => Number(u.id))
         renderVerifyStaffList()
         toast(verifyStaffState.ids.length ? `已保存 ${verifyStaffState.ids.length} 名验票员` : '已保存空名单')
       } catch (e) {

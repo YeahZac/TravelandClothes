@@ -163,7 +163,7 @@
     {
       "path": "pages/festival/verify",
       "style": {
-        "navigationBarTitleText": "票务核销",
+        "navigationBarTitleText": "活动验票",
         "navigationBarBackgroundColor": "#F6F1EA",
         "navigationBarTextStyle": "black"
       }

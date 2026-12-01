@@ -2353,45 +2353,58 @@ app.get(
   })
 )
 
-/** 当前用户是否验票管理员（控制小程序入口） */
+/** 当前用户是否活动验票管理员（控制小程序入口；可返回多活动列表） */
+app.get(
+  '/api/traffic/v1/activity/verify/access',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const act = require('./services/activityService')
+      const data = await dbMod.runSync(() => act.verifyAccess(uid))
+      ok(res, data)
+    } catch (e) {
+      console.warn('[activity/verify/access]', e && e.message)
+      ok(res, { allowed: false, activities: [], today: '', tip: '验票权限暂不可用' })
+    }
+  })
+)
+
+/** 兼容旧路径：转发到活动验票权限 */
 app.get(
   '/api/traffic/v1/festival/verify/access',
   wrap(async (req, res) => {
     const uid = await requireUserAsync(req, res)
     if (!uid) return
     try {
-      const fest = require('./services/festivalTicketService')
-      const allowed = await fest.isFestivalVerifierAsync(uid)
-      ok(res, {
-        allowed,
-        today: fest.shanghaiDayKey(),
-        tip: allowed ? '可扫码验票' : '仅验票管理员可见入口',
-      })
+      const act = require('./services/activityService')
+      const data = await dbMod.runSync(() => act.verifyAccess(uid))
+      ok(res, data)
     } catch (e) {
-      console.warn('[festival/verify/access]', e && e.message)
-      // 我的页每次 onShow 都会打；失败时隐藏入口即可，勿 500
-      ok(res, { allowed: false, today: '', tip: '验票权限暂不可用' })
+      ok(res, { allowed: false, activities: [], today: '', tip: '验票权限暂不可用' })
     }
   })
 )
 
 /**
- * 工作人员扫码验票（需登录且在验票管理员名单）
+ * 工作人员扫码验票（需登录且绑定该活动）
  * 业务失败也返回 200 + data.ok=false，便于前端展示票面信息
  */
 app.post(
-  '/api/traffic/v1/festival/verify',
+  '/api/traffic/v1/activity/verify',
   wrap(async (req, res) => {
     const uid = await requireUserAsync(req, res)
     if (!uid) return
     try {
-      const fest = require('./services/festivalTicketService')
-      const allowed = await fest.isFestivalVerifierAsync(uid)
-      if (!allowed) return fail(res, 403, '无验票权限，请联系运营配置「验票管理员」')
+      const act = require('./services/activityService')
       const body = req.body || {}
+      const activityId = Number(body.activityId || body.activity_id || 0)
+      const allowed = await dbMod.runSync(() => act.isActivityVerifier(uid, activityId))
+      if (!allowed) return fail(res, 403, '无该活动验票权限，请联系运营配置「验票管理员」')
       const code = body.code || body.verifyCode || body.ticketNo || ''
       const r = await dbMod.runSync(() =>
-        fest.verifyPass({
+        act.verifyActivityPass({
+          activityId,
           code,
           by: `user:${uid}`,
           invalidate: !!(body.invalidate || body.void),
@@ -2404,13 +2417,23 @@ app.post(
     }
   })
 )
-/** 运营台核销（不校验验票管理员名单） */
+
 app.post(
-  '/api/traffic/v1/admin/festival/verify',
+  '/api/traffic/v1/festival/verify',
+  wrap(async (_req, res) => {
+    fail(res, 410, '汉服节验票已下线，请使用活动验票')
+  })
+)
+
+/** 运营台核销（不校验验票管理员名单，仍须指定活动） */
+app.post(
+  '/api/traffic/v1/admin/activity/verify',
   adminSync((req, res) => {
     const body = req.body || {}
+    const activityId = Number(body.activityId || body.activity_id || 0)
     const code = body.code || body.verifyCode || body.ticketNo || ''
-    const r = require('./services/festivalTicketService').verifyPass({
+    const r = require('./services/activityService').verifyActivityPass({
+      activityId,
       code,
       by: `admin:${String(body.by || 'ops').slice(0, 40)}`,
       invalidate: !!(body.invalidate || body.void),
@@ -2419,16 +2442,48 @@ app.post(
   })
 )
 
-/** 系统设置 · 验票管理员名单 */
+/** 系统设置 · 活动验票管理员（用户 ↔ 活动） */
+app.get(
+  '/api/traffic/v1/admin/activity-verify-staff',
+  adminSync((_req, res) => {
+    const act = require('./services/activityService')
+    ok(res, {
+      list: act.listVerifyStaffAdmin(),
+      ids: act.listVerifyStaffAdmin().map((x) => x.id),
+      activities: act.listAdmin({ page: 1, pageSize: 100 }).list.map((a) => ({
+        id: a.id,
+        title: a.title,
+        status: a.status,
+      })),
+    })
+  })
+)
+
+app.put(
+  '/api/traffic/v1/admin/activity-verify-staff',
+  adminSync((req, res) => {
+    const body = req.body || {}
+    const act = require('./services/activityService')
+    let assignments = Array.isArray(body.assignments) ? body.assignments : null
+    if (!assignments && Array.isArray(body.list)) {
+      assignments = body.list.map((u) => ({
+        userId: u.id || u.userId,
+        activityIds: u.activityIds || u.activity_ids || [],
+      }))
+    }
+    if (!assignments) assignments = []
+    const r = act.saveVerifyStaffAssignments(assignments)
+    ok(res, r)
+  })
+)
+
+/** 旧汉服节验票员接口：改为活动验票员读写，避免运营台旧缓存报错 */
 app.get(
   '/api/traffic/v1/admin/festival/verify-staff',
   adminSync((_req, res) => {
-    const fest = require('./services/festivalTicketService')
-    ok(res, {
-      list: fest.listVerifyStaff(),
-      ids: fest.readVerifyStaffIds(),
-      eventYear: Number((require('./services/opsService').getOps().festival || {}).eventYear) || 2026,
-    })
+    const act = require('./services/activityService')
+    const list = act.listVerifyStaffAdmin()
+    ok(res, { list, ids: list.map((x) => x.id) })
   })
 )
 
@@ -2436,19 +2491,16 @@ app.put(
   '/api/traffic/v1/admin/festival/verify-staff',
   adminSync((req, res) => {
     const body = req.body || {}
-    const fest = require('./services/festivalTicketService')
-    const ids = Array.isArray(body.ids) ? body.ids : Array.isArray(body.verifyStaffIds) ? body.verifyStaffIds : []
-    const r = fest.setVerifyStaffIds(ids)
-    if (body.eventYear != null) {
-      const y = Number(body.eventYear)
-      if (Number.isFinite(y) && y >= 2024 && y <= 2100) {
-        require('./services/opsService').saveOps({ festival: { eventYear: y } })
-      }
-    }
-    ok(res, {
-      list: r.list,
-      ids: fest.readVerifyStaffIds(),
-    })
+    const act = require('./services/activityService')
+    const assignments = Array.isArray(body.assignments)
+      ? body.assignments
+      : Array.isArray(body.list)
+        ? body.list.map((u) => ({
+            userId: u.id || u.userId,
+            activityIds: u.activityIds || [],
+          }))
+        : []
+    ok(res, act.saveVerifyStaffAssignments(assignments))
   })
 )
 

@@ -28,7 +28,6 @@ const MODULES = [
   { key: 'banners', group: '内容与壳层', label: 'Banner' },
   { key: 'articles', group: '内容与壳层', label: '文章 / 公告' },
   { key: 'copy', group: '内容与壳层', label: '文案合规' },
-  { key: 'festival', group: '内容与壳层', label: '汉服节' },
   { key: 'activities', group: '内容与壳层', label: '活动管理' },
   { key: 'shell', group: '内容与壳层', label: '品牌 / Tab / 模块' },
   { key: 'icons', group: '内容与壳层', label: '图标素材' },
@@ -66,7 +65,6 @@ const BUILTIN_ROLES = {
       'banners',
       'articles',
       'copy',
-      'festival',
       'activities',
       'shell',
       'icons',
@@ -79,7 +77,7 @@ const BUILTIN_ROLES = {
   },
   activity_ops: {
     name: '活动运营',
-    modules: ['dash', 'activities', 'festival', 'articles', 'banners'],
+    modules: ['dash', 'activities', 'articles', 'banners', 'verifyStaff'],
   },
 }
 
@@ -447,8 +445,14 @@ function moduleForAdminPath(pathname) {
   if (rel.startsWith('auth/')) return null
   if (rel.startsWith('staff') || rel.startsWith('roles') || rel.startsWith('modules')) return 'staff'
   if (rel.startsWith('activities') || rel.startsWith('activity-registrations')) return 'activities'
-  if (rel.startsWith('festival/verify-staff') || rel.includes('verify-staff')) return 'verifyStaff'
-  if (rel.startsWith('festival')) return 'festival'
+  if (
+    rel.startsWith('activity-verify-staff') ||
+    rel.startsWith('festival/verify-staff') ||
+    rel.includes('verify-staff') ||
+    rel === 'activity/verify'
+  ) {
+    return 'verifyStaff'
+  }
   if (rel.startsWith('articles')) return 'articles'
   if (rel.startsWith('banners')) return 'banners'
   if (rel.startsWith('copy')) return 'copy'

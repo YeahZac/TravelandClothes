@@ -146,6 +146,14 @@ function ensureSchema() {
     CREATE INDEX IF NOT EXISTS idx_act_reg_aid ON activity_registration(activity_id);
     CREATE INDEX IF NOT EXISTS idx_act_reg_user ON activity_registration(user_id);
     CREATE INDEX IF NOT EXISTS idx_act_reg_order ON activity_registration(order_no);
+    CREATE TABLE IF NOT EXISTS activity_verify_staff (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activity_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(activity_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_act_vs_user ON activity_verify_staff(user_id);
   `)
   try {
     dbMod.addColumnIfMissing(d, 'activity', 'district', `VARCHAR(64) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`)
@@ -153,6 +161,17 @@ function ensureSchema() {
   try {
     dbMod.addColumnIfMissing(d, 'activity', 'pinned', `TINYINT NOT NULL DEFAULT 0`, `INTEGER NOT NULL DEFAULT 0`)
   } catch (_) {}
+  ;[
+    ['ticket_no', `VARCHAR(40) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
+    ['verify_code', `VARCHAR(64) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
+    ['verify_status', `VARCHAR(16) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
+    ['verified_at', `VARCHAR(40) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
+    ['verified_by', `VARCHAR(64) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
+  ].forEach(([col, my, lite]) => {
+    try {
+      dbMod.addColumnIfMissing(d, 'activity_registration', col, my, lite)
+    } catch (_) {}
+  })
   schemaReady = true
 }
 
@@ -252,12 +271,31 @@ async function ensureSchemaAsync() {
     KEY idx_act_reg_user (user_id),
     KEY idx_act_reg_order (order_no)
   )`)
+  await run(`CREATE TABLE IF NOT EXISTS activity_verify_staff (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    activity_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    created_at VARCHAR(40) NOT NULL,
+    UNIQUE KEY uk_act_vs (activity_id, user_id),
+    KEY idx_act_vs_user (user_id)
+  )`)
   try {
     await run(`ALTER TABLE activity ADD COLUMN district VARCHAR(64) NOT NULL DEFAULT ''`)
   } catch (_) {}
   try {
     await run(`ALTER TABLE activity ADD COLUMN pinned TINYINT NOT NULL DEFAULT 0`)
   } catch (_) {}
+  for (const col of [
+    `ticket_no VARCHAR(40) NOT NULL DEFAULT ''`,
+    `verify_code VARCHAR(64) NOT NULL DEFAULT ''`,
+    `verify_status VARCHAR(16) NOT NULL DEFAULT ''`,
+    `verified_at VARCHAR(40) NOT NULL DEFAULT ''`,
+    `verified_by VARCHAR(64) NOT NULL DEFAULT ''`,
+  ]) {
+    try {
+      await run(`ALTER TABLE activity_registration ADD COLUMN ${col}`)
+    } catch (_) {}
+  }
   schemaReady = true
 }
 
@@ -1003,6 +1041,16 @@ function setRegistrationAudit(id, auditStatus, { allowRetryReject = false } = {}
       .prepare(`UPDATE activity_registration SET audit_status=?, updated_at=? WHERE id=?`)
       .run(st, now, Number(id))
   }
+  if (st === 'approved') ensureRegistrationPass(Number(id))
+  if (st === 'rejected') {
+    try {
+      db()
+        .prepare(
+          `UPDATE activity_registration SET verify_status=CASE WHEN ticket_no<>'' THEN 'refunded' ELSE verify_status END, updated_at=? WHERE id=?`
+        )
+        .run(now, Number(id))
+    } catch (_) {}
+  }
   return db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
 }
 
@@ -1158,10 +1206,12 @@ function createRegistration(userId, body = {}) {
     } catch (e) {
       return { ok: false, msg: (e && e.message) || '报名失败' }
     }
+    const regId = Number(info.lastInsertRowid)
+    if (!needAudit) ensureRegistrationPass(regId)
     return {
       ok: true,
       needWxPay: false,
-      registrationId: Number(info.lastInsertRowid),
+      registrationId: regId,
       orderNo: ono,
       payCashCent: 0,
       auditStatus: needAudit ? 'pending' : 'approved',
@@ -1279,7 +1329,10 @@ function fulfillPaidOrder(order) {
   const now = nowIso()
   const reg = db().prepare(`SELECT * FROM activity_registration WHERE order_no=?`).get(order.order_no)
   if (!reg) return { ok: false, msg: '报名不存在' }
-  if (reg.pay_status === 'paid') return { ok: true, already: true }
+  if (reg.pay_status === 'paid') {
+    ensureRegistrationPass(reg.id)
+    return { ok: true, already: true }
+  }
   if (reg.audit_status === 'rejected' || reg.pay_status === 'cancelled') {
     return { ok: false, msg: '报名已取消或审核未通过，无法确认支付' }
   }
@@ -1289,11 +1342,13 @@ function fulfillPaidOrder(order) {
         ? 'pending'
         : 'approved'
       : reg.audit_status
+  const nextAudit = audit === 'none' ? 'approved' : audit
   db()
     .prepare(
       `UPDATE activity_registration SET pay_status='paid', audit_status=?, updated_at=? WHERE id=?`
     )
-    .run(audit === 'none' ? 'approved' : audit, now, reg.id)
+    .run(nextAudit, now, reg.id)
+  ensureRegistrationPass(reg.id)
   return { ok: true }
 }
 
@@ -1308,18 +1363,318 @@ function markRefundedByOrder(orderNo) {
   if (!ono) return { ok: false }
   const info = db()
     .prepare(
-      `UPDATE activity_registration SET pay_status='refunded', updated_at=? WHERE order_no=? AND pay_cash_cent>0`
+      `UPDATE activity_registration SET pay_status='refunded', verify_status=CASE WHEN ticket_no<>'' THEN 'refunded' ELSE verify_status END, updated_at=? WHERE order_no=? AND pay_cash_cent>0`
     )
     .run(nowIso(), ono)
   return { ok: true, changes: Number(info.changes) || 0 }
 }
 
+function shanghaiDayKey(d = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d)
+  } catch (_) {
+    const t = new Date(d.getTime() + 8 * 3600 * 1000)
+    return t.toISOString().slice(0, 10)
+  }
+}
+
+function makeActTicketNo() {
+  return `AT${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`
+}
+
+function makeActVerifyCode() {
+  return crypto.randomBytes(8).toString('hex')
+}
+
+function registrationEligibleForPass(row) {
+  if (!row) return false
+  const pay = String(row.pay_status || '')
+  const audit = String(row.audit_status || '')
+  if (pay === 'refunded' || pay === 'cancelled') return false
+  if (!(pay === 'paid' || pay === 'free')) return false
+  if (audit === 'pending' || audit === 'rejected') return false
+  return true
+}
+
+function ensureRegistrationPass(regId) {
+  ensureSchema()
+  const id = Number(regId)
+  if (!id) return null
+  const row = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(id)
+  if (!row) return null
+  if (row.ticket_no) return row
+  if (!registrationEligibleForPass(row)) return row
+  const ticketNo = makeActTicketNo()
+  const verifyCode = makeActVerifyCode()
+  db()
+    .prepare(
+      `UPDATE activity_registration
+       SET ticket_no=?, verify_code=?, verify_status='valid', updated_at=?
+       WHERE id=? AND (ticket_no IS NULL OR ticket_no='')`
+    )
+    .run(ticketNo, verifyCode, nowIso(), id)
+  return db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(id)
+}
+
+function mapPassFromReg(row, act) {
+  if (!row || !row.ticket_no) return null
+  const form = parseJson(row.form_json, {}) || {}
+  const status = String(row.verify_status || 'valid')
+  const pay = String(row.pay_status || '')
+  let statusLabel = '有效'
+  if (pay === 'refunded' || status === 'refunded') statusLabel = '已退款'
+  else if (status === 'used') statusLabel = '已使用'
+  else if (status === 'valid') statusLabel = '有效'
+  const qrPayload = `ACT|${row.ticket_no}|${row.verify_code}`
+  return {
+    ticketNo: row.ticket_no,
+    verifyCode: row.verify_code,
+    qrPayload,
+    qrImageUrl: `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=10&data=${encodeURIComponent(qrPayload)}`,
+    orderNo: row.order_no || '',
+    activityId: row.activity_id,
+    activityTitle: (act && act.title) || '',
+    ticketNames: row.ticket_names || '',
+    qty: Number(row.qty) || 1,
+    visitor: form.name || form.姓名 || form.realName || '',
+    phone: form.phone || form.mobile || form.手机 || '',
+    status,
+    statusLabel,
+    valid: status === 'valid' && pay !== 'refunded' && pay !== 'cancelled',
+    verifiedAt: row.verified_at || '',
+    verifiedBy: row.verified_by || '',
+  }
+}
+
+function parseActVerifyCode(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return { ticketNo: '', verifyCode: '' }
+  if (/^ACT\|/i.test(s)) {
+    const parts = s.split('|')
+    return { ticketNo: String(parts[1] || '').trim(), verifyCode: String(parts[2] || '').trim() }
+  }
+  if (/^FEST\|/i.test(s)) {
+    return { ticketNo: '', verifyCode: '', festivalLegacy: true }
+  }
+  return { ticketNo: s, verifyCode: '' }
+}
+
+function listVerifierActivities(userId) {
+  ensureSchema()
+  const uid = Number(userId)
+  if (!uid) return []
+  return db()
+    .prepare(
+      `SELECT a.id, a.title, a.start_at, a.end_at, a.status
+       FROM activity_verify_staff s
+       JOIN activity a ON a.id = s.activity_id
+       WHERE s.user_id=?
+       ORDER BY a.pinned DESC, a.sort_order ASC, a.created_at DESC, a.id DESC`
+    )
+    .all(uid)
+    .map((r) => ({
+      id: r.id,
+      title: r.title || '',
+      dateText: fmtListDate(r.start_at, r.end_at),
+      status: r.status || 'on',
+    }))
+}
+
+function isActivityVerifier(userId, activityId) {
+  ensureSchema()
+  const uid = Number(userId)
+  const aid = Number(activityId)
+  if (!uid || !aid) return false
+  const row = db()
+    .prepare(`SELECT 1 AS n FROM activity_verify_staff WHERE user_id=? AND activity_id=? LIMIT 1`)
+    .get(uid, aid)
+  return !!row
+}
+
+function verifyAccess(userId) {
+  const activities = listVerifierActivities(userId)
+  return {
+    allowed: activities.length > 0,
+    activities,
+    today: shanghaiDayKey(),
+    tip: activities.length ? '可扫码验票' : '仅活动验票管理员可见入口',
+  }
+}
+
+function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
+  ensureSchema()
+  const aid = Number(activityId)
+  if (!aid) return { ok: false, code: 'NO_ACTIVITY', msg: '请先选择活动' }
+  const parsed = parseActVerifyCode(code)
+  if (parsed.festivalLegacy) {
+    return { ok: false, code: 'FESTIVAL_REMOVED', msg: '汉服节验票已下线，请核验活动报名电子票' }
+  }
+  if (!parsed.ticketNo && !parsed.verifyCode) {
+    return { ok: false, code: 'EMPTY', msg: '请输入或扫码' }
+  }
+  let row = null
+  if (parsed.ticketNo) {
+    row = db().prepare(`SELECT * FROM activity_registration WHERE ticket_no=?`).get(parsed.ticketNo)
+  }
+  if (!row && parsed.verifyCode) {
+    row = db().prepare(`SELECT * FROM activity_registration WHERE verify_code=?`).get(parsed.verifyCode)
+  }
+  if (!row) return { ok: false, code: 'NOT_FOUND', msg: '票不存在' }
+  if (Number(row.activity_id) !== aid) {
+    const act = db().prepare(`SELECT title FROM activity WHERE id=?`).get(row.activity_id)
+    return {
+      ok: false,
+      code: 'WRONG_ACTIVITY',
+      msg: `该票属于「${(act && act.title) || '其他活动'}」，请切换活动后再验`,
+      ticket: mapPassFromReg(row, act),
+    }
+  }
+  const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(row.activity_id)
+  if (!row.ticket_no) {
+    row = ensureRegistrationPass(row.id) || row
+  }
+  if (parsed.verifyCode && row.verify_code && parsed.verifyCode !== row.verify_code) {
+    return { ok: false, code: 'BAD_CODE', msg: '核销码不匹配', ticket: mapPassFromReg(row, act) }
+  }
+  if (row.pay_status === 'refunded' || row.verify_status === 'refunded') {
+    return { ok: false, code: 'REFUNDED', msg: '该票已退款，不可入场', ticket: mapPassFromReg(row, act) }
+  }
+  if (row.pay_status === 'cancelled' || row.audit_status === 'rejected') {
+    return { ok: false, code: 'INVALID', msg: '报名无效，不可入场', ticket: mapPassFromReg(row, act) }
+  }
+  if (!registrationEligibleForPass(row) && row.verify_status !== 'used') {
+    return { ok: false, code: 'NOT_READY', msg: '报名尚未生效（待支付/待审核）', ticket: mapPassFromReg(row, act) }
+  }
+  const who = String(by || 'staff').slice(0, 64)
+  const t = nowIso()
+  if (invalidate) {
+    if (row.verify_status === 'used') {
+      return {
+        ok: true,
+        code: 'ALREADY_USED',
+        msg: '已是已使用状态',
+        ticket: mapPassFromReg(row, act),
+        invalidated: true,
+      }
+    }
+    db()
+      .prepare(
+        `UPDATE activity_registration SET verify_status='used', verified_at=?, verified_by=?, updated_at=? WHERE id=?`
+      )
+      .run(t, who, t, row.id)
+    const updated = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
+    return {
+      ok: true,
+      code: 'VOID_OK',
+      msg: '已标记为已使用，不可再进',
+      ticket: mapPassFromReg(updated, act),
+      invalidated: true,
+    }
+  }
+  if (row.verify_status === 'used') {
+    return { ok: false, code: 'USED', msg: '该票已使用，不能再次入场', ticket: mapPassFromReg(row, act) }
+  }
+  db()
+    .prepare(
+      `UPDATE activity_registration SET verified_at=?, verified_by=?, updated_at=? WHERE id=? AND verify_status='valid'`
+    )
+    .run(t, who, t, row.id)
+  const updated = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
+  return {
+    ok: true,
+    code: 'PASS',
+    msg: '验票通过，可放行入场（可反复查验；作废后不可再进）',
+    ticket: mapPassFromReg(updated, act),
+    reentryAllowed: true,
+    today: shanghaiDayKey(),
+  }
+}
+
+function listVerifyStaffAdmin() {
+  ensureSchema()
+  const rows = db()
+    .prepare(
+      `SELECT s.user_id AS user_id, s.activity_id AS activity_id, a.title AS title
+       FROM activity_verify_staff s
+       LEFT JOIN activity a ON a.id = s.activity_id
+       ORDER BY s.user_id ASC, s.activity_id ASC`
+    )
+    .all()
+  const byUser = new Map()
+  for (const r of rows) {
+    const uid = Number(r.user_id)
+    if (!byUser.has(uid)) byUser.set(uid, { id: uid, activityIds: [], activities: [] })
+    const item = byUser.get(uid)
+    item.activityIds.push(Number(r.activity_id))
+    item.activities.push({ id: Number(r.activity_id), title: r.title || `活动#${r.activity_id}` })
+  }
+  const list = []
+  for (const item of byUser.values()) {
+    let u = null
+    try {
+      u = db()
+        .prepare(`SELECT id, nick_name, openid, avatar_url, status FROM user_account WHERE id=?`)
+        .get(item.id)
+    } catch (_) {}
+    list.push({
+      id: item.id,
+      nickName: (u && u.nick_name) || `用户${item.id}`,
+      openid: (u && u.openid) || '',
+      avatarUrl: (u && u.avatar_url) || '',
+      status: (u && u.status) || '',
+      missing: !u,
+      activityIds: item.activityIds,
+      activities: item.activities,
+    })
+  }
+  return list
+}
+
+function saveVerifyStaffAssignments(assignments = []) {
+  ensureSchema()
+  const cleaned = []
+  for (const a of Array.isArray(assignments) ? assignments : []) {
+    const uid = Number(a.userId ?? a.user_id ?? a.id)
+    if (!Number.isFinite(uid) || uid <= 0) continue
+    const aids = [
+      ...new Set(
+        (Array.isArray(a.activityIds) ? a.activityIds : Array.isArray(a.activity_ids) ? a.activity_ids : [])
+          .map((x) => Number(x))
+          .filter((n) => Number.isFinite(n) && n > 0)
+      ),
+    ]
+    if (!aids.length) continue
+    cleaned.push({ userId: uid, activityIds: aids })
+  }
+  const tx = db().transaction(() => {
+    db().prepare(`DELETE FROM activity_verify_staff`).run()
+    const ins = db().prepare(
+      `INSERT INTO activity_verify_staff (activity_id, user_id, created_at) VALUES (?,?,?)`
+    )
+    const now = nowIso()
+    for (const row of cleaned) {
+      for (const aid of row.activityIds) ins.run(aid, row.userId, now)
+    }
+  })
+  tx()
+  const list = listVerifyStaffAdmin()
+  return { ok: true, list, ids: list.map((x) => x.id) }
+}
+
 function getRegistration(userId, id) {
   ensureSchema()
-  const row = db()
+  let row = db()
     .prepare(`SELECT * FROM activity_registration WHERE id=? AND user_id=?`)
     .get(Number(id), userId)
   if (!row) return null
+  if (registrationEligibleForPass(row) && !row.ticket_no) {
+    row = ensureRegistrationPass(row.id) || row
+  }
   const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(row.activity_id)
   let refundStatus = row.pay_status === 'refunded' ? 'success' : 'none'
   let refundCent = 0
@@ -1344,6 +1699,7 @@ function getRegistration(userId, id) {
   } else if (audit === 'pending') statusLabel = '待审核'
   else if (audit === 'rejected') statusLabel = refundStatus === 'success' ? '未通过·已退款' : '审核未通过'
   else if (audit === 'approved' || audit === 'none') statusLabel = '报名成功'
+  const pass = mapPassFromReg(row, act)
   return {
     id: row.id,
     activityId: row.activity_id,
@@ -1370,6 +1726,11 @@ function getRegistration(userId, id) {
     priceText:
       Number(row.pay_cash_cent) <= 0 ? '免费' : `¥${(Number(row.pay_cash_cent) / 100).toFixed(2)}`,
     createdAt: row.created_at,
+    ticketNo: pass ? pass.ticketNo : '',
+    verifyStatus: pass ? pass.status : '',
+    qrPayload: pass ? pass.qrPayload : '',
+    qrImageUrl: pass ? pass.qrImageUrl : '',
+    pass,
   }
 }
 
@@ -1393,4 +1754,12 @@ module.exports = {
   fulfillPaidOrderAsync,
   markRefundedByOrder,
   getRegistration,
+  ensureRegistrationPass,
+  shanghaiDayKey,
+  verifyAccess,
+  verifyActivityPass,
+  isActivityVerifier,
+  listVerifierActivities,
+  listVerifyStaffAdmin,
+  saveVerifyStaffAssignments,
 }

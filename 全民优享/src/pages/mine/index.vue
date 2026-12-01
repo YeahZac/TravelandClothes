@@ -40,6 +40,10 @@
           </view>
         </view>
       </view>
+      <view v-if="loggedIn && profileIncomplete" class="profile-nudge" @click="goAuthorizeProfile">
+        <text class="profile-nudge-t">尚未授权微信头像昵称，兑礼与社交展示更完整</text>
+        <text class="profile-nudge-a">去授权</text>
+      </view>
     </view>
 
     <view class="body">
@@ -71,7 +75,7 @@
 
       <ShareEntry />
       <view class="auth-box">
-        <button v-if="!loggedIn" class="login-cta" @click="goLogin">一键登录</button>
+        <button v-if="!loggedIn" class="login-cta" @click="goLogin">微信授权</button>
         <button v-else class="logout-cta" @click="onLogout">退出登录</button>
       </view>
     </view>
@@ -80,7 +84,8 @@
 
     <view v-if="profileShow" class="mask" @click="profileShow = false">
       <view class="sheet" @click.stop>
-        <text class="sheet-t">编辑资料</text>
+        <text class="sheet-t">修改资料</text>
+        <text class="sheet-sub">可重新点选微信头像/昵称，或自行修改展示信息</text>
         <button class="avatar-btn" open-type="chooseAvatar" @chooseavatar="onEditAvatar">
           <image
             v-if="editAvatar && (editAvatar.startsWith('wxfile://') || editAvatar.startsWith('http://tmp') || editAvatar.startsWith('http://usr'))"
@@ -94,7 +99,7 @@
             :src="editAvatar || session.user.avatarUrl || '/static/ui/ico-invite.png'"
             mode="aspectFill"
           />
-          <text class="sheet-hint">点选头像</text>
+          <text class="sheet-hint">更换头像</text>
         </button>
         <view class="sheet-row">
           <text class="sheet-lab">昵称</text>
@@ -102,7 +107,7 @@
             class="sheet-inp"
             type="nickname"
             :value="editNick"
-            placeholder="点此填入昵称"
+            placeholder="点选微信昵称或自行修改"
             @input="onEditNick"
             @blur="onEditNick"
           />
@@ -162,6 +167,13 @@ import { goLogin as openLogin } from '../../utils/loginGate.js'
 import { USE_REMOTE, request } from '../../api/request.js'
 import { usePageShare } from '../../utils/share.js'
 import { goEnergyRules, goLegalDoc } from '../../utils/energyRulesCopy.js'
+import {
+  isPlaceholderNick,
+  needsProfileComplete,
+  wasProfilePromptedToday,
+  markProfilePromptedToday,
+} from '../../utils/profileFields.js'
+import { chinaDayKey } from '../../utils/chinaTime.js'
 
 usePageShare({ channel: 'share_mine' })
 
@@ -187,16 +199,16 @@ const displayEnergy = computed(() =>
 )
 const displayStreak = computed(() => (loggedIn.value ? Number(session.checkin.streak) || 0 : 0))
 
-/** 访客种子曾误用「点击登录」当昵称，登录后残留会看起来像未登录 */
-function isPlaceholderNick(nick) {
-  const n = String(nick || '').trim()
-  return !n || n === '点击登录' || n === '优享用户' || n === '微信用户' || n === '游客'
-}
-
 const displayName = computed(() => {
-  if (!loggedIn.value) return '点击登录'
-  if (isPlaceholderNick(session.user.nickName)) return '完善资料'
+  if (!loggedIn.value) return '点击授权'
+  if (isPlaceholderNick(session.user.nickName)) return '授权头像昵称'
   return session.user.nickName
+})
+const profileIncomplete = computed(() => {
+  void session.authEpoch
+  void session.user.nickName
+  void session.user.avatarUrl
+  return loggedIn.value && needsProfileComplete(session.user)
 })
 const canVerifyTicket = ref(false)
 
@@ -216,7 +228,7 @@ const serviceLinks = computed(() => {
     rows.push({
       key: 'festVerify',
       title: '验票（管理员）',
-      sub: '扫码核验当日电子票',
+      sub: '扫码核验活动电子票',
       icon: 'medal',
       onTap: () => goFestVerify(),
     })
@@ -275,8 +287,6 @@ const metaText = computed(() => {
 
 const profileShow = ref(false)
 const profileBusy = ref(false)
-/** 本会话只自动引导一次完善资料，避免每次 onShow 打断 */
-let profilePromptedOnce = false
 const editNick = ref('')
 const editAvatar = ref('')
 const editGender = ref('')
@@ -285,6 +295,11 @@ const genderOpts = ['男', '女', '保密']
 const regionText = computed(() => (editRegion.value || []).filter(Boolean).join(' '))
 
 function goLogin() {
+  openLogin('/pages/mine/index')
+}
+
+/** 已登录但缺头像昵称：走授权采集（不可自由改）；已完善：走修改资料 */
+function goAuthorizeProfile() {
   openLogin('/pages/mine/index')
 }
 
@@ -301,9 +316,12 @@ function openProfileSheet() {
 }
 
 function onProfileTap() {
-  // 未登录：只走登录；已登录才编辑资料（勿把「点击登录」当昵称误开编辑）
   if (!isLoggedIn()) {
     goLogin()
+    return
+  }
+  if (needsProfileComplete(session.user)) {
+    goAuthorizeProfile()
     return
   }
   openProfileSheet()
@@ -380,11 +398,21 @@ async function saveProfile() {
   }
 }
 
-function needsProfile(data) {
-  const u = (data && data.user) || session.user || {}
-  const nick = u.nickName || ''
-  const av = u.avatarUrl || ''
-  return !av || isPlaceholderNick(nick)
+function maybePromptProfile() {
+  if (!loggedIn.value || !needsProfileComplete(session.user)) return
+  const day = chinaDayKey()
+  if (wasProfilePromptedToday(day)) return
+  if (profileShow.value) return
+  markProfilePromptedToday(day)
+  uni.showModal({
+    title: '授权头像昵称',
+    content: '微信不会因登录自动给出头像昵称，请点选一次微信头像与昵称。',
+    confirmText: '去授权',
+    cancelText: '稍后',
+    success(res) {
+      if (res.confirm) goAuthorizeProfile()
+    },
+  })
 }
 
 function goFriends() {
@@ -451,7 +479,7 @@ async function refreshVerifyAccess() {
   }
   try {
     // 短超时：仅控制验票入口显隐，失败静默隐藏，勿拖慢「我的」页
-    const data = await request('/api/traffic/v1/festival/verify/access', {
+    const data = await request('/api/traffic/v1/activity/verify/access', {
       timeout: 5000,
       cacheTtl: 60 * 1000,
     })
@@ -480,7 +508,7 @@ function goAddress() {
 async function onLogout() {
   uni.showModal({
     title: '退出登录',
-    content: '退出后本地登录态清除，可随时重新一键登录',
+    content: '退出后本地登录态清除；再次进入可重新微信授权',
     success: async (res) => {
       if (!res.confirm) return
       await logout()
@@ -525,7 +553,8 @@ onShow(async () => {
       return
     }
     await refreshVerifyAccess()
-    // 不再登录后自动弹「完善头像昵称」（鸿蒙等机型易感觉重复）；用户可点头像自行完善
+    // 缺资料时每日最多软提示一次（可跳过）；常驻条见 hero 下方
+    maybePromptProfile()
   } catch (e) {
     // 任何异常都不自动退出；仅无 token 时保持访客 UI
     if (!isLoggedIn() && !session.user.loggedIn) {
@@ -548,6 +577,29 @@ bindPullRefresh(reloadMine)
   padding: 0 var(--page-x) 40rpx;
   border-bottom-left-radius: 36rpx;
   border-bottom-right-radius: 36rpx;
+}
+.profile-nudge {
+  margin-top: 8rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 20rpx;
+  background: rgba(47, 107, 255, 0.08);
+  border: 1rpx solid rgba(47, 107, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.profile-nudge-t {
+  flex: 1;
+  font-size: 24rpx;
+  color: #2f3a4a;
+  line-height: 1.4;
+}
+.profile-nudge-a {
+  flex-shrink: 0;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #2f6bff;
 }
 .hero-inner {
   display: flex;
@@ -761,6 +813,14 @@ bindPullRefresh(reloadMine)
   border-radius: 28rpx 28rpx 0 0;
   padding: 36rpx 32rpx calc(36rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
+}
+.sheet-sub {
+  display: block;
+  margin: 8rpx 0 24rpx;
+  font-size: 22rpx;
+  color: #9aa3b2;
+  text-align: center;
+  line-height: 1.4;
 }
 .sheet-t {
   display: block;
