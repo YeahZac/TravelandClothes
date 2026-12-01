@@ -12,7 +12,7 @@
         v-if="f.type === 'textarea'"
         class="inp area"
         v-model="form[f.key]"
-        :placeholder="f.placeholder || ('请输入' + f.label)"
+        :placeholder="fieldPlaceholder(f)"
       />
 
       <radio-group
@@ -48,10 +48,11 @@
         :type="f.type === 'phone' ? 'number' : f.type === 'number' ? 'digit' : 'text'"
         :maxlength="f.type === 'phone' ? 11 : f.type === 'number' ? 16 : 64"
         v-model="form[f.key]"
-        :placeholder="f.placeholder || ('请输入' + f.label)"
+        :placeholder="fieldPlaceholder(f)"
       />
     </view>
     <view class="dock">
+      <view class="dock-spacer" />
       <button class="next" :loading="busy" @click="submit">{{ fields.length ? '下一步' : '提交报名' }}</button>
     </view>
   </view>
@@ -62,8 +63,16 @@
 import { reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { request } from '../../api/request.js'
-import { requireAuth } from '../../utils/loginGate.js'
+import { isAuthed, goLogin, currentPagePath } from '../../utils/loginGate.js'
 import { placeOrder, payOrder } from '../../store/order.js'
+
+function fieldPlaceholder(f) {
+  const p = String((f && f.placeholder) || '').trim()
+  const label = String((f && f.label) || '').trim()
+  if (p) return p.startsWith('请输入') ? p : `请输入${p}`
+  if (label.startsWith('请输入')) return label
+  return `请输入${label}`
+}
 
 const fields = ref([])
 const form = reactive({})
@@ -82,7 +91,11 @@ function onCheckbox(key, e) {
 
 async function submit() {
   if (busy.value) return
-  if (!(await requireAuth({ tip: '登录后继续报名' }))) return
+  // 登录已在「立即报名 / 选票」前置校验；此处仅静默兜底，避免表单页再弹「请先微信授权」
+  if (!isAuthed()) {
+    goLogin(currentPagePath() || `/pages/activity/form`)
+    return
+  }
   busy.value = true
   try {
     for (const f of fields.value) {
@@ -180,12 +193,17 @@ onLoad(async (q) => {
 .choice-group { margin-top: 12rpx; display: flex; flex-direction: column; gap: 16rpx; }
 .choice { display: flex; align-items: center; gap: 12rpx; font-size: 28rpx; color: #333; }
 .dock {
-  position: fixed; left: 0; right: 0; bottom: 0; padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: flex-end; gap: 16rpx;
+  padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
   background: #fff; border-top: 1px solid #eee;
 }
+.dock-spacer { flex: 1; }
 .next {
-  width: 100%; height: 88rpx; line-height: 88rpx; border-radius: 999rpx;
+  width: auto; min-width: 220rpx; margin: 0; padding: 0 40rpx;
+  height: 88rpx; line-height: 88rpx; border-radius: 999rpx;
   background: #00b37a; color: #fff; font-size: 30rpx; font-weight: 700; border: none;
+  flex-shrink: 0;
 }
 .tip { padding: 80rpx; text-align: center; color: #999; }
 </style>

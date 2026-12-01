@@ -41,6 +41,7 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { request } from '../../api/request.js'
+import { requireAuth } from '../../utils/loginGate.js'
 
 const activity = ref(null)
 const selected = ref([])
@@ -87,6 +88,7 @@ function inc() {
 
 function next() {
   if (!selected.value.length) return
+  if (!requireAuth(`/pages/activity/tickets?id=${actId}`, '请先登录后再报名')) return
   const q = encodeURIComponent(JSON.stringify({
     activityId: actId,
     ticketIds: selected.value,
@@ -143,13 +145,16 @@ onLoad(async (q) => {
 .dock {
   position: fixed; left: 0; right: 0; bottom: 0;
   display: flex; align-items: center; justify-content: space-between;
+  gap: 24rpx;
   padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
   background: #fff; border-top: 1px solid #eee;
 }
-.sum { font-size: 34rpx; font-weight: 750; color: #00b37a; }
+.sum { flex: 1; font-size: 34rpx; font-weight: 750; color: #00b37a; }
 .next {
-  min-width: 240rpx; height: 80rpx; line-height: 80rpx; border-radius: 999rpx;
+  width: auto; min-width: 220rpx; margin: 0; padding: 0 40rpx;
+  height: 80rpx; line-height: 80rpx; border-radius: 999rpx;
   background: #00b37a; color: #fff; font-weight: 700; border: none;
+  flex-shrink: 0;
 }
 .next[disabled] { opacity: .45; }
 .tip { padding: 80rpx; text-align: center; color: #999; }

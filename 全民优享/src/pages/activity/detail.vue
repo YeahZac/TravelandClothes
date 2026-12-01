@@ -2,7 +2,7 @@
   <view class="page" v-if="activity">
     <view class="tabs">
       <text
-        v-for="t in tabs"
+        v-for="t in visibleTabs"
         :key="t.key"
         class="tab"
         :class="{ on: tab === t.key }"
@@ -12,7 +12,9 @@
 
     <scroll-view scroll-y class="body" :scroll-into-view="scrollId" scroll-with-animation>
       <view id="sec-act">
-        <image class="cover" :src="activity.coverUrl" mode="widthFix" />
+        <view class="cover-wrap">
+          <CmsImage class="cover" :src="activity.coverUrl" mode="widthFix" :show-placeholder="true" />
+        </view>
         <view class="card">
           <text v-if="activity.topicTag" class="topic">{{ activity.topicTag }}</text>
           <text class="title">{{ activity.title }}</text>
@@ -32,7 +34,14 @@
         </view>
 
         <view class="org" v-if="activity.organizer && activity.organizer.name">
-          <image class="org-logo" :src="activity.organizer.logo || '/static/tab/festival.png'" mode="aspectFill" />
+          <view class="org-logo-wrap">
+            <CmsImage
+              class="org-logo"
+              :src="activity.organizer.logo"
+              mode="aspectFill"
+              :show-placeholder="true"
+            />
+          </view>
           <view class="org-m">
             <view class="org-name-row">
               <text class="org-name">{{ activity.organizer.name }}</text>
@@ -47,34 +56,31 @@
         </view>
       </view>
 
-      <view id="sec-detail" class="sec">
+      <view v-if="hasDetail" id="sec-detail" class="sec">
         <text class="sec-h">活动详情</text>
         <rich-text v-if="activity.detailHtml" :nodes="activity.detailHtml" />
-        <image
-          v-for="(img, i) in (activity.detailImages || [])"
-          :key="'d' + i"
-          class="d-img"
-          :src="img"
-          mode="widthFix"
-        />
-        <view v-if="!activity.detailHtml && !(activity.detailImages || []).length" class="muted">暂无详情</view>
+        <view v-for="(img, i) in (activity.detailImages || [])" :key="'d' + i" class="d-img-wrap">
+          <CmsImage class="d-img" :src="img" mode="widthFix" :show-placeholder="true" />
+        </view>
       </view>
 
-      <view id="sec-notice" class="sec">
+      <view v-if="hasNotice" id="sec-notice" class="sec">
         <text class="sec-h">报名须知</text>
-        <rich-text v-if="activity.noticeHtml" :nodes="activity.noticeHtml" />
-        <view v-else class="muted">暂无须知</view>
+        <rich-text :nodes="activity.noticeHtml" />
       </view>
 
       <view id="sec-rec" class="sec">
         <view class="rec-h"><text class="line" /><text>为你推荐</text><text class="line" /></view>
+        <view v-if="!recommend.length" class="muted">暂无推荐</view>
         <view
           v-for="item in recommend"
           :key="item.id"
           class="rec-row"
           @click="goDetail(item.id)"
         >
-          <image class="rec-thumb" :src="item.coverUrl" mode="aspectFill" />
+          <view class="rec-thumb-wrap">
+            <CmsImage class="rec-thumb" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
+          </view>
           <view class="rec-m">
             <text class="rec-t">{{ item.title }}</text>
             <text class="rec-l">{{ item.dateText }}</text>
@@ -91,9 +97,9 @@
         <text class="dock-ico">主</text>
         <text class="dock-lab">主办方</text>
       </view>
-      <view class="dock-i" @click="toastFav">
-        <text class="dock-ico">♡</text>
-        <text class="dock-lab">收藏</text>
+      <view class="dock-i" @click="toggleFav">
+        <text class="dock-ico" :class="{ on: favorited }">{{ favorited ? '♥' : '♡' }}</text>
+        <text class="dock-lab">{{ favorited ? '已收藏' : '收藏' }}</text>
       </view>
       <button class="cta" @click="goRegister">立即报名</button>
     </view>
@@ -102,23 +108,35 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { request } from '../../api/request.js'
+import { requireAuth } from '../../utils/loginGate.js'
 import { usePageShare } from '../../utils/share.js'
+import CmsImage from '../../components/CmsImage.vue'
 
-const tabs = [
-  { key: 'act', label: '活动' },
-  { key: 'detail', label: '详情' },
-  { key: 'notice', label: '须知' },
-  { key: 'rec', label: '推荐' },
-]
 const tab = ref('act')
 const scrollId = ref('')
 const activity = ref(null)
 const recommend = ref([])
+const favorited = ref(false)
+const favBusy = ref(false)
 const err = ref('')
 let actId = 0
+
+const hasDetail = computed(() => {
+  const a = activity.value
+  if (!a) return false
+  return !!(String(a.detailHtml || '').trim() || (a.detailImages && a.detailImages.length))
+})
+const hasNotice = computed(() => !!(activity.value && String(activity.value.noticeHtml || '').trim()))
+const visibleTabs = computed(() => {
+  const tabs = [{ key: 'act', label: '活动' }]
+  if (hasDetail.value) tabs.push({ key: 'detail', label: '详情' })
+  if (hasNotice.value) tabs.push({ key: 'notice', label: '须知' })
+  tabs.push({ key: 'rec', label: '推荐' })
+  return tabs
+})
 
 usePageShare({
   title: () => (activity.value && activity.value.title) || '活动详情',
@@ -138,6 +156,7 @@ async function load() {
     const data = await request(`/api/traffic/v1/activities/${actId}`, { method: 'GET', noCache: true })
     activity.value = data.activity
     recommend.value = data.recommend || []
+    favorited.value = !!(data.activity && data.activity.favorited)
     uni.setNavigationBarTitle({ title: (data.activity && data.activity.title) || '活动详情' })
   } catch (e) {
     const msg = (e && e.message) || '加载失败'
@@ -148,11 +167,27 @@ async function load() {
 function goDetail(id) {
   uni.redirectTo({ url: `/pages/activity/detail?id=${id}` })
 }
+
 function goRegister() {
+  if (!requireAuth(`/pages/activity/detail?id=${actId}`, '请先登录后再报名')) return
   uni.navigateTo({ url: `/pages/activity/tickets?id=${actId}` })
 }
-function toastFav() {
-  uni.showToast({ title: '收藏功能即将开放', icon: 'none' })
+
+async function toggleFav() {
+  if (!requireAuth(`/pages/activity/detail?id=${actId}`, '请先登录后再收藏')) return
+  if (favBusy.value || !activity.value) return
+  favBusy.value = true
+  try {
+    const data = await request(`/api/traffic/v1/activities/${actId}/favorite`, { method: 'POST' })
+    favorited.value = !!(data && data.favorited)
+    activity.value.favCount = Number((data && data.favCount) || activity.value.favCount || 0)
+    activity.value.favorited = favorited.value
+    uni.showToast({ title: favorited.value ? '已收藏' : '已取消收藏', icon: 'none' })
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '操作失败', icon: 'none' })
+  } finally {
+    favBusy.value = false
+  }
 }
 
 onLoad((q) => {
@@ -171,7 +206,8 @@ onLoad((q) => {
 .tab { padding: 22rpx 8rpx; font-size: 28rpx; color: #666; }
 .tab.on { color: #00b37a; font-weight: 700; border-bottom: 4rpx solid #00b37a; }
 .body { height: calc(100vh - 88rpx); }
-.cover { width: 100%; display: block; background: #eee; }
+.cover-wrap { width: 100%; background: #eee; min-height: 280rpx; }
+.cover { width: 100%; display: block; }
 .card { background: #fff; padding: 24rpx 28rpx 28rpx; }
 .topic {
   display: inline-block; font-size: 22rpx; color: #00b37a; background: rgba(0,179,122,.1);
@@ -188,7 +224,8 @@ onLoad((q) => {
   margin: 16rpx 24rpx; padding: 20rpx; border-radius: 16rpx; background: #1f2430;
   display: flex; gap: 16rpx; align-items: center; color: #fff;
 }
-.org-logo { width: 72rpx; height: 72rpx; border-radius: 12rpx; background: #333; }
+.org-logo-wrap { width: 72rpx; height: 72rpx; border-radius: 12rpx; overflow: hidden; flex-shrink: 0; background: #333; }
+.org-logo { width: 72rpx; height: 72rpx; }
 .org-m { flex: 1; min-width: 0; }
 .org-name-row { display: flex; align-items: center; gap: 8rpx; }
 .org-name { font-size: 28rpx; font-weight: 700; }
@@ -197,12 +234,14 @@ onLoad((q) => {
 .reg-proof { padding: 8rpx 28rpx 18rpx; font-size: 24rpx; color: #666; background: #fff; }
 .sec { margin-top: 16rpx; background: #fff; padding: 24rpx 28rpx; }
 .sec-h { display: block; font-size: 32rpx; font-weight: 750; margin-bottom: 16rpx; }
-.d-img { width: 100%; margin-top: 12rpx; border-radius: 12rpx; }
-.muted { color: #999; font-size: 26rpx; }
+.d-img-wrap { width: 100%; margin-top: 12rpx; border-radius: 12rpx; overflow: hidden; }
+.d-img { width: 100%; display: block; }
+.muted { color: #999; font-size: 26rpx; text-align: center; padding: 24rpx 0; }
 .rec-h { display: flex; align-items: center; gap: 16rpx; justify-content: center; color: #999; font-size: 24rpx; margin-bottom: 16rpx; }
 .rec-h .line { flex: 1; height: 1px; background: #eee; }
 .rec-row { display: flex; gap: 16rpx; padding: 16rpx 0; border-bottom: 1px solid #f2f2f2; }
-.rec-thumb { width: 180rpx; height: 120rpx; border-radius: 10rpx; background: #eee; flex-shrink: 0; }
+.rec-thumb-wrap { width: 180rpx; height: 120rpx; border-radius: 10rpx; overflow: hidden; background: #eee; flex-shrink: 0; }
+.rec-thumb { width: 180rpx; height: 120rpx; }
 .rec-m { flex: 1; min-width: 0; }
 .rec-t { font-size: 28rpx; font-weight: 650; color: #222; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rec-l { display: block; margin-top: 6rpx; font-size: 22rpx; color: #888; }
@@ -216,6 +255,7 @@ onLoad((q) => {
 }
 .dock-i { width: 88rpx; text-align: center; }
 .dock-ico { display: block; font-size: 28rpx; color: #333; }
+.dock-ico.on { color: #e5484d; }
 .dock-lab { font-size: 20rpx; color: #666; }
 .cta {
   flex: 1; height: 84rpx; line-height: 84rpx; border-radius: 999rpx;

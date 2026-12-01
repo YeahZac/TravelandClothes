@@ -85,6 +85,14 @@
       }
     },
     {
+      "path": "pages/activity/my-regs",
+      "style": {
+        "navigationBarTitleText": "我报名的活动",
+        "navigationBarBackgroundColor": "#F7F8FA",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
       "path": "pages/festival/index",
       "style": {
         "navigationStyle": "custom",

@@ -13,12 +13,11 @@
         @click="goDetail(item.id)"
       >
         <view class="thumb-wrap">
-          <image class="thumb" :src="item.coverUrl" mode="aspectFill" />
-          <text v-if="item.verified" class="verified">已认证</text>
+          <CmsImage class="thumb" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
         </view>
         <view class="meta">
           <view class="title-row">
-            <text v-if="item.badge" class="badge" :class="item.badgeTone === 'new' ? 'new' : 'hot'">{{ item.badge }}</text>
+            <text v-if="item.badge" class="badge hot">{{ item.badge }}</text>
             <text class="title">{{ item.title }}</text>
           </view>
           <text class="line">{{ item.dateText }}</text>
@@ -41,6 +40,7 @@ import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import RewardPopup from '../../components/RewardPopup.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
+import CmsImage from '../../components/CmsImage.vue'
 import { request } from '../../api/request.js'
 import { syncTabBar } from '../../utils/tabbar.js'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
@@ -115,11 +115,6 @@ bindPullRefresh(() => fetchList(true))
 }
 .thumb-wrap { position: relative; width: 220rpx; height: 148rpx; flex-shrink: 0; }
 .thumb { width: 100%; height: 100%; border-radius: 12rpx; background: #f3f3f3; }
-.verified {
-  position: absolute; right: 0; bottom: 0;
-  background: rgba(47, 111, 232, 0.92); color: #fff;
-  font-size: 18rpx; padding: 4rpx 10rpx; border-radius: 8rpx 0 12rpx 0;
-}
 .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .title-row { display: flex; align-items: flex-start; gap: 8rpx; }
 .badge {
@@ -127,7 +122,6 @@ bindPullRefresh(() => fetchList(true))
   padding: 2rpx 8rpx; border-radius: 6rpx; font-weight: 600;
 }
 .badge.hot { background: #ff6a3d; }
-.badge.new { background: #12b886; }
 .title {
   flex: 1; font-size: 30rpx; font-weight: 700; color: #1a1a1a; line-height: 1.35;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;

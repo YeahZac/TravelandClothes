@@ -3323,11 +3323,39 @@ app.get(
 )
 
 app.get(
+  '/api/traffic/v1/me/activity-registrations',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(
+        res,
+        require('./services/activityService').listMyRegistrations(uid, {
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 30),
+        })
+      )
+    } catch (e) {
+      fail(res, 500, (e && e.message) || 'list failed')
+    }
+  })
+)
+
+app.get(
   '/api/traffic/v1/activities/:id',
   wrap(async (req, res) => {
     try {
       const act = require('./services/activityService')
-      const detail = act.getPublic(Number(req.params.id))
+      let uid = 0
+      try {
+        uid =
+          (req && req.authResolved ? req.authUserId : null) ||
+          (await authService.userFromTokenAsync(authToken(req))) ||
+          0
+      } catch (_) {
+        uid = 0
+      }
+      const detail = act.getPublic(Number(req.params.id), { userId: uid })
       if (!detail) return fail(res, 404, '活动不存在或已下架')
       ok(res, {
         activity: detail,
@@ -3335,6 +3363,19 @@ app.get(
       })
     } catch (e) {
       fail(res, 500, (e && e.message) || 'activity detail failed')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/activities/:id/favorite',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, require('./services/activityService').toggleFavorite(uid, Number(req.params.id)))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '收藏失败')
     }
   })
 )

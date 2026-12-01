@@ -217,6 +217,13 @@ const serviceLinks = computed(() => {
     { key: 'cart', title: '购物车', sub: '去结算', icon: 'cart', onTap: () => goCart() },
     { key: 'orders', title: '我的订单', sub: '待付 / 物流', icon: 'order', onTap: () => goOrders() },
     {
+      key: 'myActs',
+      title: '我报名的活动',
+      sub: '电子票 / 核销码',
+      icon: 'ticket',
+      onTap: () => goMyActs(),
+    },
+    {
       key: 'festTickets',
       title: '我的汉服节票',
       sub: '电子票 / 核验码',
@@ -458,6 +465,14 @@ function goGalaDanmaku() {
 
 function goCart() {
   uni.navigateTo({ url: '/pages/cart/index' })
+}
+
+function goMyActs() {
+  if (!loggedIn.value) {
+    goLogin()
+    return
+  }
+  uni.navigateTo({ url: '/pages/activity/my-regs' })
 }
 
 function goFestTickets() {

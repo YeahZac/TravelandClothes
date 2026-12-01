@@ -12,11 +12,24 @@ function nowIso() {
   return dbMod.nowIso()
 }
 
-function absMedia(url) {
+/** 小程序端：相对 /uploads/...，由 callContainer 拉图 */
+function clientMedia(url) {
+  const raw = String(url || '').trim()
+  if (!raw) return ''
+  if (/^https?:\/\//i.test(raw) || raw.startsWith('data:')) return raw
+  return mediaUrl.clientMediaPath(raw) || raw
+}
+
+/** 运营台预览：同域 media proxy */
+function adminMedia(url) {
   const raw = String(url || '').trim()
   if (!raw) return ''
   if (/^https?:\/\//i.test(raw) || raw.startsWith('data:')) return raw
   return mediaUrl.adminDisplayUrl(raw) || mediaUrl.adminProxyUrl(raw) || raw
+}
+
+function absMedia(url) {
+  return clientMedia(url)
 }
 
 function orderNo() {
@@ -154,6 +167,14 @@ function ensureSchema() {
       UNIQUE(activity_id, user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_act_vs_user ON activity_verify_staff(user_id);
+    CREATE TABLE IF NOT EXISTS activity_favorite (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activity_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(activity_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_act_fav_user ON activity_favorite(user_id);
   `)
   try {
     dbMod.addColumnIfMissing(d, 'activity', 'district', `VARCHAR(64) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`)
@@ -278,6 +299,14 @@ async function ensureSchemaAsync() {
     created_at VARCHAR(40) NOT NULL,
     UNIQUE KEY uk_act_vs (activity_id, user_id),
     KEY idx_act_vs_user (user_id)
+  )`)
+  await run(`CREATE TABLE IF NOT EXISTS activity_favorite (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    activity_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    created_at VARCHAR(40) NOT NULL,
+    UNIQUE KEY uk_act_fav (activity_id, user_id),
+    KEY idx_act_fav_user (user_id)
   )`)
   try {
     await run(`ALTER TABLE activity ADD COLUMN district VARCHAR(64) NOT NULL DEFAULT ''`)
@@ -494,14 +523,28 @@ function fieldsOf(activityId) {
     .map(mapField)
 }
 
-function mapActivityListItem(row) {
+function isFavorited(userId, activityId) {
+  const uid = Number(userId)
+  const aid = Number(activityId)
+  if (!uid || !aid) return false
+  try {
+    return !!db()
+      .prepare(`SELECT 1 AS n FROM activity_favorite WHERE user_id=? AND activity_id=? LIMIT 1`)
+      .get(uid, aid)
+  } catch (_) {
+    return false
+  }
+}
+
+function mapActivityListItem(row, { forAdmin = false } = {}) {
+  const media = forAdmin ? adminMedia : clientMedia
   const tickets = ticketsOf(row.id)
   const registerCount = regCount(row.id)
   const auto = computeAutoBadge(row, registerCount)
   return {
     id: row.id,
     title: row.title || '',
-    coverUrl: absMedia(row.cover_url),
+    coverUrl: media(row.cover_url),
     badge: auto.badge,
     badgeTone: auto.badgeTone,
     verified: false,
@@ -513,11 +556,13 @@ function mapActivityListItem(row) {
     pinned: !!Number(row.pinned),
     sortOrder: Number(row.sort_order) || 0,
     registerCount,
+    registerDeadline: row.register_deadline || '',
     createdAt: row.created_at || '',
   }
 }
 
-function mapActivityDetail(row) {
+function mapActivityDetail(row, { userId = 0, forAdmin = false } = {}) {
+  const media = forAdmin ? adminMedia : clientMedia
   const tickets = ticketsOf(row.id).filter((t) => t.status === 'on')
   const fields = fieldsOf(row.id)
   const n = regCount(row.id)
@@ -525,7 +570,7 @@ function mapActivityDetail(row) {
   return {
     id: row.id,
     title: row.title || '',
-    coverUrl: absMedia(row.cover_url),
+    coverUrl: media(row.cover_url),
     badge: auto.badge,
     badgeTone: auto.badgeTone,
     verified: false,
@@ -547,15 +592,15 @@ function mapActivityDetail(row) {
     services: parseJson(row.services_json, []),
     organizer: {
       name: row.organizer_name || '',
-      logo: absMedia(row.organizer_logo),
+      logo: media(row.organizer_logo),
       verified: !!Number(row.organizer_verified),
       acts: countOrganizerActs(row.organizer_name),
       fans: Number(row.organizer_fans) || 0,
     },
     detailHtml: row.detail_html || '',
     noticeHtml: row.notice_html || '',
-    detailImages: normalizeDetailImages(parseJson(row.detail_images_json, [])).map(absMedia),
-    contactQrUrl: absMedia(row.contact_qr_url),
+    detailImages: normalizeDetailImages(parseJson(row.detail_images_json, [])).map(media),
+    contactQrUrl: media(row.contact_qr_url),
     contactName: row.contact_name || '',
     contactHint: row.contact_hint || '',
     ticketSelectMode: row.ticket_select_mode === 'multi' ? 'multi' : 'single',
@@ -564,6 +609,7 @@ function mapActivityDetail(row) {
     registerDeadline: row.register_deadline || '',
     viewCount: Number(row.view_count) || 0,
     favCount: Number(row.fav_count) || 0,
+    favorited: isFavorited(userId, row.id),
     registerCount: n,
     status: row.status || 'on',
     pinned: !!Number(row.pinned),
@@ -594,7 +640,7 @@ function listPublic({ page = 1, pageSize = 20 } = {}) {
   return { total, page: pg, pageSize: ps, list: rows.map(mapActivityListItem) }
 }
 
-function getPublic(id) {
+function getPublic(id, { userId = 0 } = {}) {
   ensureSchema()
   const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
   if (!row || row.status === 'off') return null
@@ -602,19 +648,27 @@ function getPublic(id) {
     db().prepare(`UPDATE activity SET view_count=view_count+1 WHERE id=?`).run(row.id)
     row.view_count = Number(row.view_count || 0) + 1
   } catch (_) {}
-  return mapActivityDetail(row)
+  return mapActivityDetail(row, { userId })
 }
 
+/** 推荐：仍在报名截止前（无截止视为可报），按截止时间倒序 */
 function listRecommend(excludeId, limit = 6) {
   ensureSchema()
   const lim = Math.min(12, Math.max(1, Number(limit) || 6))
+  const now = nowIso()
   const rows = db()
     .prepare(
-      `SELECT * FROM activity WHERE status='on' AND id<>?
-       ORDER BY ${LIST_ORDER_SQL} LIMIT ?`
+      `SELECT * FROM activity
+       WHERE status='on' AND id<>?
+         AND (register_deadline IS NULL OR register_deadline='' OR register_deadline >= ?)
+       ORDER BY
+         CASE WHEN register_deadline IS NULL OR register_deadline='' THEN 1 ELSE 0 END ASC,
+         register_deadline DESC,
+         id DESC
+       LIMIT ?`
     )
-    .all(Number(excludeId) || 0, lim)
-  return rows.map(mapActivityListItem)
+    .all(Number(excludeId) || 0, now, lim)
+  return rows.map((r) => mapActivityListItem(r))
 }
 
 function listAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
@@ -641,7 +695,7 @@ function listAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
     page: pg,
     pageSize: ps,
     list: rows.map((r) => ({
-      ...mapActivityListItem(r),
+      ...mapActivityListItem(r, { forAdmin: true }),
       status: r.status,
       organizerName: r.organizer_name || '',
       updatedAt: r.updated_at || '',
@@ -653,9 +707,42 @@ function getAdmin(id) {
   ensureSchema()
   const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
   if (!row) return null
-  const detail = mapActivityDetail(row)
+  const detail = mapActivityDetail(row, { forAdmin: true })
+  // 编辑回写用存储路径，避免把代理 URL 再存一次
+  detail.coverUrl = mediaUrl.clientMediaPath(row.cover_url) || row.cover_url || ''
+  detail.organizer.logo = mediaUrl.clientMediaPath(row.organizer_logo) || row.organizer_logo || ''
+  detail.contactQrUrl = mediaUrl.clientMediaPath(row.contact_qr_url) || row.contact_qr_url || ''
+  detail.detailImages = normalizeDetailImages(parseJson(row.detail_images_json, [])).map(
+    (u) => mediaUrl.clientMediaPath(u) || u
+  )
   const regs = listRegistrationsAdmin(row.id, { page: 1, pageSize: 50 })
   return { activity: detail, registrations: regs }
+}
+
+function toggleFavorite(userId, activityId) {
+  ensureSchema()
+  const uid = Number(userId)
+  const aid = Number(activityId)
+  if (!uid || !aid) throw new Error('参数无效')
+  const act = db().prepare(`SELECT id, fav_count, status FROM activity WHERE id=?`).get(aid)
+  if (!act || act.status === 'off') throw new Error('活动不存在或已下架')
+  const hit = db()
+    .prepare(`SELECT id FROM activity_favorite WHERE user_id=? AND activity_id=?`)
+    .get(uid, aid)
+  const now = nowIso()
+  if (hit) {
+    db().prepare(`DELETE FROM activity_favorite WHERE id=?`).run(hit.id)
+    db()
+      .prepare(`UPDATE activity SET fav_count=CASE WHEN fav_count>0 THEN fav_count-1 ELSE 0 END, updated_at=? WHERE id=?`)
+      .run(now, aid)
+  } else {
+    db()
+      .prepare(`INSERT INTO activity_favorite (activity_id, user_id, created_at) VALUES (?,?,?)`)
+      .run(aid, uid, now)
+    db().prepare(`UPDATE activity SET fav_count=fav_count+1, updated_at=? WHERE id=?`).run(now, aid)
+  }
+  const favCount = Number(db().prepare(`SELECT fav_count FROM activity WHERE id=?`).get(aid).fav_count) || 0
+  return { favorited: !hit, favCount }
 }
 
 function upsertActivity(body = {}) {
@@ -1717,10 +1804,12 @@ function getRegistration(userId, id) {
   else if (audit === 'rejected') statusLabel = refundStatus === 'success' ? '未通过·已退款' : '审核未通过'
   else if (audit === 'approved' || audit === 'none') statusLabel = '报名成功'
   const pass = mapPassFromReg(row, act)
+  const verified = !!(pass && pass.status === 'used')
   return {
     id: row.id,
     activityId: row.activity_id,
     activityTitle: (act && act.title) || '',
+    activityCoverUrl: act ? clientMedia(act.cover_url) : '',
     activityStatus: (act && act.status) || 'off',
     timeText: act ? fmtDetailTime(act.start_at, act.end_at) : '',
     address: act
@@ -1735,9 +1824,9 @@ function getRegistration(userId, id) {
     refundStatus,
     refundCent,
     needWxPay: Number(row.pay_cash_cent) > 0 && (payStatus === 'unpaid' || payStatus === 'prepay'),
-    statusLabel,
+    statusLabel: verified ? '已核销' : statusLabel,
     form: parseJson(row.form_json, {}),
-    contactQrUrl: act ? absMedia(act.contact_qr_url) : '',
+    contactQrUrl: act ? clientMedia(act.contact_qr_url) : '',
     contactName: act ? act.contact_name || '' : '',
     contactHint: act ? act.contact_hint || '' : '',
     priceText:
@@ -1745,9 +1834,33 @@ function getRegistration(userId, id) {
     createdAt: row.created_at,
     ticketNo: pass ? pass.ticketNo : '',
     verifyStatus: pass ? pass.status : '',
+    verified,
+    verifiedAt: pass ? pass.verifiedAt || '' : '',
     qrPayload: pass ? pass.qrPayload : '',
     qrImageUrl: pass ? pass.qrImageUrl : '',
     pass,
+  }
+}
+
+function listMyRegistrations(userId, { page = 1, pageSize = 30 } = {}) {
+  ensureSchema()
+  const uid = Number(userId)
+  if (!uid) return { total: 0, page: 1, pageSize: 30, list: [] }
+  const ps = Math.min(50, Math.max(5, Number(pageSize) || 30))
+  const pg = Math.max(1, Number(page) || 1)
+  const total = Number(
+    db().prepare(`SELECT COUNT(*) AS n FROM activity_registration WHERE user_id=?`).get(uid).n || 0
+  )
+  const rows = db()
+    .prepare(
+      `SELECT * FROM activity_registration WHERE user_id=? ORDER BY id DESC LIMIT ? OFFSET ?`
+    )
+    .all(uid, ps, (pg - 1) * ps)
+  return {
+    total,
+    page: pg,
+    pageSize: ps,
+    list: rows.map((r) => getRegistration(uid, r.id)).filter(Boolean),
   }
 }
 
@@ -1771,6 +1884,8 @@ module.exports = {
   fulfillPaidOrderAsync,
   markRefundedByOrder,
   getRegistration,
+  listMyRegistrations,
+  toggleFavorite,
   ensureRegistrationPass,
   shanghaiDayKey,
   verifyAccess,

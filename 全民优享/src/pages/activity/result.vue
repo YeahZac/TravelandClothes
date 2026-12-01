@@ -21,11 +21,13 @@
       </view>
     </view>
 
-    <view v-if="reg.qrImageUrl && !isRejected && !needPay && reg.auditStatus !== 'pending'" class="qr-box pass-box">
+    <view v-if="reg.qrImageUrl && !isRejected && !needPay && reg.auditStatus !== 'pending'" class="qr-box pass-box" :class="{ used: reg.verified }">
       <text class="pass-t">入场电子票</text>
       <image class="qr" :src="reg.qrImageUrl" mode="aspectFit" show-menu-by-longpress />
       <text class="qn">票号 {{ reg.ticketNo }}</text>
-      <text class="qh">请向验票员出示此码</text>
+      <text v-if="reg.verified" class="verified-tip">已核销</text>
+      <text v-if="reg.verified && reg.verifiedAt" class="verified-tip date">{{ formatVerifiedAt(reg.verifiedAt) }}</text>
+      <text v-else class="qh">请向验票员出示此码</text>
     </view>
 
     <view v-if="reg.contactQrUrl && !isRejected && !needPay" class="qr-box">
@@ -42,7 +44,9 @@
       class="rec-row"
       @click="go(item.id)"
     >
-      <image class="thumb" :src="item.coverUrl" mode="aspectFill" />
+      <view class="thumb-wrap">
+        <CmsImage class="thumb" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
+      </view>
       <view class="m">
         <text class="t">{{ item.title }}</text>
         <text class="l">{{ item.dateText }}</text>
@@ -59,6 +63,16 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { request } from '../../api/request.js'
 import { payOrder } from '../../store/order.js'
 import { usePageShare } from '../../utils/share.js'
+import CmsImage from '../../components/CmsImage.vue'
+
+function formatVerifiedAt(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return s.replace('T', ' ').slice(0, 19)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 const reg = ref(null)
 const recommend = ref([])
@@ -229,7 +243,12 @@ onShow(() => {
 }
 .qr-box { margin-top: 36rpx; text-align: center; }
 .pass-box { padding: 28rpx 20rpx; background: #f8faf8; border-radius: 20rpx; }
+.pass-box.used .qr { opacity: 0.45; filter: grayscale(1); }
 .pass-t { display: block; font-size: 28rpx; font-weight: 800; color: #1a1a1a; margin-bottom: 12rpx; }
+.verified-tip {
+  display: block; margin-top: 16rpx; font-size: 34rpx; font-weight: 800; color: #e5484d;
+}
+.verified-tip.date { margin-top: 8rpx; font-size: 28rpx; }
 .qr { width: 280rpx; height: 280rpx; background: #f3f3f3; }
 .qn { display: block; margin-top: 12rpx; font-weight: 700; }
 .qh { display: block; margin-top: 6rpx; color: #999; font-size: 24rpx; }
@@ -243,7 +262,8 @@ onShow(() => {
 }
 .rec-h .line { flex: 1; height: 1px; background: #eee; margin: 0; }
 .rec-row { display: flex; gap: 16rpx; padding: 16rpx 0; border-bottom: 1px solid #f2f2f2; }
-.thumb { width: 160rpx; height: 108rpx; border-radius: 10rpx; background: #eee; }
+.thumb-wrap { width: 160rpx; height: 108rpx; border-radius: 10rpx; overflow: hidden; background: #eee; flex-shrink: 0; }
+.thumb { width: 160rpx; height: 108rpx; }
 .m { flex: 1; min-width: 0; }
 .t { font-size: 28rpx; font-weight: 700; color: #222; }
 .l, .p { display: block; margin-top: 6rpx; font-size: 24rpx; color: #888; }
