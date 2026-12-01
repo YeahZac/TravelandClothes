@@ -7,10 +7,36 @@ import { requireAuth, currentPagePath } from './loginGate.js'
 const TAB_PATHS = new Set([
   '/pages/home/index',
   '/pages/mall/index',
+  '/pages/activity/list',
   '/pages/festival/index',
   '/pages/energy/index',
   '/pages/mine/index',
 ])
+
+/** 业务子页：进入前必须登录（浏览 Tab 不拦） */
+const AUTH_PAGE_PREFIXES = [
+  '/pages/lottery/',
+  '/pages/gift/',
+  '/pages/steps/',
+  '/pages/flash/',
+  '/pages/invite/',
+  '/pages/friends/',
+  '/pages/order/',
+  '/pages/address/',
+  '/pages/cart/',
+  '/pages/records/',
+  '/pages/checkin/',
+  '/pages/tasks/',
+]
+
+function needsAuthForPath(path) {
+  const bare = normalizePath(String(path || '').split('?')[0])
+  if (!bare || TAB_PATHS.has(bare)) return false
+  return AUTH_PAGE_PREFIXES.some((p) => {
+    const base = p.endsWith('/') ? p.slice(0, -1) : p
+    return bare === base || bare.startsWith(`${base}/`)
+  })
+}
 
 function withQuery(path, params) {
   if (!params || !Object.keys(params).length) return path
@@ -45,7 +71,23 @@ export function openPage(path, params) {
     uni.switchTab({ url: bare })
     return
   }
+  if (needsAuthForPath(bare) && !requireAuth(bare)) return
   uni.navigateTo({ url })
+}
+
+/** 金刚区 / 菜单里的「换步数」进档位页，不进每日任务 Tab */
+export function openEntry(item) {
+  if (item && typeof item === 'object') {
+    const name = String(item.name || item.title || '')
+    const iconKey = String(item.iconKey || '')
+    const id = String(item.id || '')
+    if (iconKey === 'steps' || name === '换步数' || id === 'q_steps') {
+      if (!requireAuth('/pages/steps/exchange')) return
+      uni.navigateTo({ url: '/pages/steps/exchange' })
+      return
+    }
+  }
+  openLink(item && item.path ? item : (item && (item.linkKey || item.link)) || item)
 }
 
 export function openLink(linkOrKey) {
@@ -61,6 +103,7 @@ export function openLink(linkOrKey) {
 
   if (link.type === 'action') {
     if (link.path === 'checkin') {
+      if (!requireAuth(currentPagePath() || '/pages/home/index', '请先登录后再签到')) return
       doCheckin()
     }
     return

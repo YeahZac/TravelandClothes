@@ -44,6 +44,47 @@
       }
     },
     {
+      "path": "pages/activity/list",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "活动",
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/activity/detail",
+      "style": {
+        "navigationBarTitleText": "活动详情",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/activity/tickets",
+      "style": {
+        "navigationBarTitleText": "选择票种",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/activity/form",
+      "style": {
+        "navigationBarTitleText": "填写报名表单",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/activity/result",
+      "style": {
+        "navigationBarTitleText": "报名结果",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
       "path": "pages/festival/index",
       "style": {
         "navigationStyle": "custom",
@@ -318,8 +359,8 @@
         "selectedIconPath": "static/tab/mall-active.png"
       },
       {
-        "pagePath": "pages/festival/index",
-        "text": "汉服节",
+        "pagePath": "pages/activity/list",
+        "text": "活动",
         "iconPath": "static/tab/festival.png",
         "selectedIconPath": "static/tab/festival-active.png"
       },

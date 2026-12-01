@@ -338,7 +338,7 @@ async function onTask(t) {
     return
   }
   if (action === 'browse_festival') {
-    uni.switchTab({ url: '/pages/festival/index' })
+    uni.switchTab({ url: '/pages/activity/list' })
     toast('浏览活动页可累计进度')
     return
   }

@@ -50,6 +50,8 @@ import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
 import { USE_REMOTE, request } from '../../api/request.js'
 import { confirmWxPay, fetchOrder, fetchOrders } from '../../api/commerce.js'
 import { requireAuth } from '../../utils/loginGate.js'
+import { usePageShare } from '../../utils/share.js'
+usePageShare({ channel: 'share_ticket' })
 
 const list = ref([])
 const loading = ref(true)
@@ -168,7 +170,7 @@ function openPass(t) {
 }
 
 function goFest() {
-  uni.switchTab({ url: '/pages/festival/index' })
+  uni.switchTab({ url: '/pages/activity/list' })
 }
 
 onShow(load)

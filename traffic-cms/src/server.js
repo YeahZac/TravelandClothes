@@ -2120,7 +2120,9 @@ app.post(
     const body = req.body || {}
     try {
       let r
-      if (body.orderType === 'festival' || body.ticketId) {
+      if (body.orderType === 'activity' || body.activityId) {
+        r = await require('./services/activityService').createRegistration(uid, body)
+      } else if (body.orderType === 'festival' || body.ticketId) {
         r = await require('./services/festivalTicketService').createOrderAsync(uid, body)
       } else {
         r = await commerceService.placeOrderAsync(uid, body)
@@ -3089,6 +3091,160 @@ app.put(
     ok(res, r.item || { ok: true })
   })
 )
+/** —— 活动（C 端） —— */
+app.get(
+  '/api/traffic/v1/activities',
+  wrap(async (req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/activityService').listPublic({
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 20),
+        })
+      )
+    } catch (e) {
+      fail(res, 500, (e && e.message) || 'activities failed')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/activity-registrations/:id',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    const row = require('./services/activityService').getRegistration(uid, Number(req.params.id))
+    if (!row) return fail(res, 404, '报名不存在')
+    ok(res, { registration: row })
+  })
+)
+
+app.get(
+  '/api/traffic/v1/activities/:id',
+  wrap(async (req, res) => {
+    try {
+      const act = require('./services/activityService')
+      const detail = act.getPublic(Number(req.params.id))
+      if (!detail) return fail(res, 404, '活动不存在')
+      ok(res, {
+        activity: detail,
+        recommend: act.listRecommend(detail.id, 6),
+      })
+    } catch (e) {
+      fail(res, 500, (e && e.message) || 'activity detail failed')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/activities/:id/register',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const r = require('./services/activityService').createRegistration(uid, {
+        ...(req.body || {}),
+        activityId: Number(req.params.id),
+      })
+      if (!r.ok) return fail(res, 400, r.msg)
+      ok(res, r)
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '报名失败')
+    }
+  })
+)
+
+/** —— 运营台 · 活动管理 —— */
+app.get(
+  '/api/traffic/v1/admin/activities',
+  adminSync((req, res) => {
+    ok(
+      res,
+      require('./services/activityService').listAdmin({
+        q: req.query.q || '',
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 30),
+      })
+    )
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/activities/:id',
+  adminSync((req, res) => {
+    const detail = require('./services/activityService').getAdmin(Number(req.params.id))
+    if (!detail) return fail(res, 404, '活动不存在')
+    ok(res, detail)
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/activities',
+  adminSync((req, res) => {
+    try {
+      ok(res, { activity: require('./services/activityService').upsertActivity(req.body || {}) })
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '保存失败')
+    }
+  })
+)
+
+app.put(
+  '/api/traffic/v1/admin/activities/:id',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        {
+          activity: require('./services/activityService').upsertActivity({
+            ...(req.body || {}),
+            id: Number(req.params.id),
+          }),
+        }
+      )
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '保存失败')
+    }
+  })
+)
+
+app.delete(
+  '/api/traffic/v1/admin/activities/:id',
+  adminSync((req, res) => {
+    ok(res, require('./services/activityService').deleteActivity(Number(req.params.id)))
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/activities/:id/registrations',
+  adminSync((req, res) => {
+    ok(
+      res,
+      require('./services/activityService').listRegistrationsAdmin(Number(req.params.id), {
+        q: req.query.q || '',
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 50),
+      })
+    )
+  })
+)
+
+app.patch(
+  '/api/traffic/v1/admin/activity-registrations/:id',
+  adminSync((req, res) => {
+    try {
+      const row = require('./services/activityService').setRegistrationAudit(
+        Number(req.params.id),
+        (req.body && req.body.auditStatus) || ''
+      )
+      ok(res, { registration: row })
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
 /** —— 运营台 · B端抽奖用户（gala 主办账号） —— */
 app.get(
   '/api/traffic/v1/admin/gala-hosts',

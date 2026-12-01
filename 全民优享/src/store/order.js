@@ -242,8 +242,10 @@ export async function loadOrderDetail(id, opts = {}) {
  */
 export async function placeOrder(payload) {
   const isFestival = payload.orderType === 'festival' || !!payload.ticketId
+  const isActivity = payload.orderType === 'activity' || !!payload.activityId
   if (
     !isFestival &&
+    !isActivity &&
     !payload.addressId &&
     !(payload.address && payload.address.detail)
   ) {
@@ -257,6 +259,8 @@ export async function placeOrder(payload) {
         productId: payload.productId,
         ticketId: payload.ticketId || (payload.orderType === 'festival' ? payload.productId : undefined),
         ticketIds: Array.isArray(payload.ticketIds) ? payload.ticketIds : undefined,
+        activityId: payload.activityId,
+        form: payload.form,
         qty: payload.qty || 1,
         addressId: payload.addressId,
         address: payload.address,
@@ -298,11 +302,15 @@ export async function placeOrder(payload) {
       invalidateRequestCache('/api/traffic/v1/gifts')
       invalidateRequestCache('/api/traffic/v1/catalog')
       invalidateRequestCache('/api/traffic/v1/festival/')
+      invalidateRequestCache('/api/traffic/v1/activities')
       return {
         ok: true,
         orderNo,
         order: data.order,
         needWxPay,
+        registrationId: data.registrationId,
+        auditStatus: data.auditStatus,
+        payStatus: data.payStatus,
       }
     } catch (e) {
       const raw = String((e && e.message) || '')

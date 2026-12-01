@@ -619,6 +619,9 @@ function markOrderPaid(outTradeNo, transactionId) {
     try {
       require('./festivalTicketService').issueTicketsForOrder(order)
     } catch (_) {}
+    try {
+      require('./activityService').fulfillPaidOrder(order)
+    } catch (_) {}
     return { ok: true, duplicate: true, order }
   }
 
@@ -653,6 +656,11 @@ function markOrderPaid(outTradeNo, transactionId) {
   } catch (e) {
     console.warn('[wxpay] festival issue', outTradeNo, e && e.message)
   }
+  try {
+    require('./activityService').fulfillPaidOrder(paid || order)
+  } catch (e) {
+    console.warn('[wxpay] activity fulfill', outTradeNo, e && e.message)
+  }
   return { ok: true, order: paid }
 }
 
@@ -676,6 +684,11 @@ async function markOrderPaidAsync(outTradeNo, transactionId) {
       await fest.issueTicketsForOrderAsync(order)
     } catch (e) {
       console.warn('[wxpay] festival issue', outTradeNo, e && e.message)
+    }
+    try {
+      await require('./activityService').fulfillPaidOrderAsync(order)
+    } catch (e) {
+      console.warn('[wxpay] activity fulfill', outTradeNo, e && e.message)
     }
     return { ok: true, duplicate: true, order }
   }
@@ -719,6 +732,11 @@ async function markOrderPaidAsync(outTradeNo, transactionId) {
     await fest.issueTicketsForOrderAsync(paid)
   } catch (e) {
     console.warn('[wxpay] festival issue', outTradeNo, e && e.message)
+  }
+  try {
+    await require('./activityService').fulfillPaidOrderAsync(paid)
+  } catch (e) {
+    console.warn('[wxpay] activity fulfill', outTradeNo, e && e.message)
   }
   return { ok: true, order: paid }
 }

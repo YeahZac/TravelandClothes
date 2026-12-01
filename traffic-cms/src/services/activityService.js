@@ -1,0 +1,1014 @@
+/**
+ * 通用活动：列表/详情配置、票种、报名表单、报名与支付状态
+ * 小程序「活动」Tab；运营台「活动管理」
+ */
+const crypto = require('crypto')
+const dbMod = require('../db')
+const mediaUrl = require('../mediaUrl')
+
+let schemaReady = false
+
+function nowIso() {
+  return dbMod.nowIso()
+}
+
+function absMedia(url) {
+  const raw = String(url || '').trim()
+  if (!raw) return ''
+  if (/^https?:\/\//i.test(raw) || raw.startsWith('data:')) return raw
+  return mediaUrl.adminDisplayUrl(raw) || mediaUrl.adminProxyUrl(raw) || raw
+}
+
+function orderNo() {
+  const t = new Date()
+  const p =
+    String(t.getFullYear()) +
+    String(t.getMonth() + 1).padStart(2, '0') +
+    String(t.getDate()).padStart(2, '0') +
+    String(t.getHours()).padStart(2, '0') +
+    String(t.getMinutes()).padStart(2, '0') +
+    String(t.getSeconds()).padStart(2, '0')
+  return `ACT${p}${crypto.randomBytes(3).toString('hex').toUpperCase()}`
+}
+
+function yuanToCent(yuan) {
+  const n = Number(yuan)
+  if (!Number.isFinite(n) || n < 0) return 0
+  return Math.round(n * 100)
+}
+
+function parseJson(s, fallback) {
+  try {
+    if (s == null || s === '') return fallback
+    if (typeof s === 'object') return s
+    return JSON.parse(String(s))
+  } catch (_) {
+    return fallback
+  }
+}
+
+function ensureSchema() {
+  if (schemaReady) return
+  const d = dbMod.open()
+  if (dbMod.DIALECT === 'mysql') {
+    // sync path only marks; async DDL in ensureSchemaAsync
+    schemaReady = true
+    return
+  }
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS activity (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL DEFAULT '',
+      cover_url TEXT NOT NULL DEFAULT '',
+      badge TEXT NOT NULL DEFAULT '',
+      badge_tone TEXT NOT NULL DEFAULT 'hot',
+      verified INTEGER NOT NULL DEFAULT 1,
+      status_label TEXT NOT NULL DEFAULT '',
+      topic_tag TEXT NOT NULL DEFAULT '',
+      start_at TEXT NOT NULL DEFAULT '',
+      end_at TEXT NOT NULL DEFAULT '',
+      province TEXT NOT NULL DEFAULT '',
+      city TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL DEFAULT '',
+      price_min_yuan REAL NOT NULL DEFAULT 0,
+      price_max_yuan REAL NOT NULL DEFAULT 0,
+      price_display TEXT NOT NULL DEFAULT '',
+      services_json TEXT NOT NULL DEFAULT '[]',
+      organizer_name TEXT NOT NULL DEFAULT '',
+      organizer_logo TEXT NOT NULL DEFAULT '',
+      organizer_verified INTEGER NOT NULL DEFAULT 1,
+      organizer_acts INTEGER NOT NULL DEFAULT 0,
+      organizer_fans INTEGER NOT NULL DEFAULT 0,
+      detail_html TEXT NOT NULL DEFAULT '',
+      notice_html TEXT NOT NULL DEFAULT '',
+      detail_images_json TEXT NOT NULL DEFAULT '[]',
+      contact_qr_url TEXT NOT NULL DEFAULT '',
+      contact_name TEXT NOT NULL DEFAULT '',
+      contact_hint TEXT NOT NULL DEFAULT '',
+      ticket_select_mode TEXT NOT NULL DEFAULT 'single',
+      qty_limit INTEGER NOT NULL DEFAULT 1,
+      need_audit INTEGER NOT NULL DEFAULT 0,
+      register_deadline TEXT NOT NULL DEFAULT '',
+      view_count INTEGER NOT NULL DEFAULT 0,
+      fav_count INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'on',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS activity_ticket (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activity_id INTEGER NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      price_yuan REAL NOT NULL DEFAULT 0,
+      need_audit INTEGER NOT NULL DEFAULT 0,
+      audit_hint TEXT NOT NULL DEFAULT '',
+      stock INTEGER NOT NULL DEFAULT 9999,
+      status TEXT NOT NULL DEFAULT 'on',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS activity_form_field (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activity_id INTEGER NOT NULL,
+      field_key TEXT NOT NULL DEFAULT '',
+      label TEXT NOT NULL DEFAULT '',
+      field_type TEXT NOT NULL DEFAULT 'text',
+      required INTEGER NOT NULL DEFAULT 1,
+      hint TEXT NOT NULL DEFAULT '',
+      placeholder TEXT NOT NULL DEFAULT '',
+      options_json TEXT NOT NULL DEFAULT '[]',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS activity_registration (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activity_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      order_no TEXT NOT NULL DEFAULT '',
+      ticket_ids_json TEXT NOT NULL DEFAULT '[]',
+      ticket_names TEXT NOT NULL DEFAULT '',
+      qty INTEGER NOT NULL DEFAULT 1,
+      pay_cash_cent INTEGER NOT NULL DEFAULT 0,
+      pay_status TEXT NOT NULL DEFAULT 'unpaid',
+      audit_status TEXT NOT NULL DEFAULT 'none',
+      form_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_act_status ON activity(status, sort_order);
+    CREATE INDEX IF NOT EXISTS idx_act_ticket_aid ON activity_ticket(activity_id);
+    CREATE INDEX IF NOT EXISTS idx_act_field_aid ON activity_form_field(activity_id);
+    CREATE INDEX IF NOT EXISTS idx_act_reg_aid ON activity_registration(activity_id);
+    CREATE INDEX IF NOT EXISTS idx_act_reg_user ON activity_registration(user_id);
+    CREATE INDEX IF NOT EXISTS idx_act_reg_order ON activity_registration(order_no);
+  `)
+  schemaReady = true
+}
+
+async function ensureSchemaAsync() {
+  if (dbMod.DIALECT !== 'mysql') {
+    ensureSchema()
+    return
+  }
+  const run = (sql) => dbMod.queryAsync(sql)
+  await run(`CREATE TABLE IF NOT EXISTS activity (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(191) NOT NULL DEFAULT '',
+    cover_url VARCHAR(512) NOT NULL DEFAULT '',
+    badge VARCHAR(32) NOT NULL DEFAULT '',
+    badge_tone VARCHAR(16) NOT NULL DEFAULT 'hot',
+    verified TINYINT NOT NULL DEFAULT 1,
+    status_label VARCHAR(64) NOT NULL DEFAULT '',
+    topic_tag VARCHAR(64) NOT NULL DEFAULT '',
+    start_at VARCHAR(40) NOT NULL DEFAULT '',
+    end_at VARCHAR(40) NOT NULL DEFAULT '',
+    province VARCHAR(32) NOT NULL DEFAULT '',
+    city VARCHAR(32) NOT NULL DEFAULT '',
+    address VARCHAR(255) NOT NULL DEFAULT '',
+    price_min_yuan DECIMAL(12,2) NOT NULL DEFAULT 0,
+    price_max_yuan DECIMAL(12,2) NOT NULL DEFAULT 0,
+    price_display VARCHAR(64) NOT NULL DEFAULT '',
+    services_json TEXT,
+    organizer_name VARCHAR(128) NOT NULL DEFAULT '',
+    organizer_logo VARCHAR(512) NOT NULL DEFAULT '',
+    organizer_verified TINYINT NOT NULL DEFAULT 1,
+    organizer_acts INT NOT NULL DEFAULT 0,
+    organizer_fans INT NOT NULL DEFAULT 0,
+    detail_html MEDIUMTEXT,
+    notice_html MEDIUMTEXT,
+    detail_images_json TEXT,
+    contact_qr_url VARCHAR(512) NOT NULL DEFAULT '',
+    contact_name VARCHAR(64) NOT NULL DEFAULT '',
+    contact_hint VARCHAR(255) NOT NULL DEFAULT '',
+    ticket_select_mode VARCHAR(16) NOT NULL DEFAULT 'single',
+    qty_limit INT NOT NULL DEFAULT 1,
+    need_audit TINYINT NOT NULL DEFAULT 0,
+    register_deadline VARCHAR(40) NOT NULL DEFAULT '',
+    view_count INT NOT NULL DEFAULT 0,
+    fav_count INT NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'on',
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    KEY idx_act_status (status, sort_order)
+  )`)
+  await run(`CREATE TABLE IF NOT EXISTS activity_ticket (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    activity_id BIGINT NOT NULL,
+    name VARCHAR(128) NOT NULL DEFAULT '',
+    price_yuan DECIMAL(12,2) NOT NULL DEFAULT 0,
+    need_audit TINYINT NOT NULL DEFAULT 0,
+    audit_hint VARCHAR(255) NOT NULL DEFAULT '',
+    stock INT NOT NULL DEFAULT 9999,
+    status VARCHAR(16) NOT NULL DEFAULT 'on',
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    KEY idx_act_ticket_aid (activity_id)
+  )`)
+  await run(`CREATE TABLE IF NOT EXISTS activity_form_field (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    activity_id BIGINT NOT NULL,
+    field_key VARCHAR(64) NOT NULL DEFAULT '',
+    label VARCHAR(64) NOT NULL DEFAULT '',
+    field_type VARCHAR(24) NOT NULL DEFAULT 'text',
+    required TINYINT NOT NULL DEFAULT 1,
+    hint VARCHAR(255) NOT NULL DEFAULT '',
+    placeholder VARCHAR(128) NOT NULL DEFAULT '',
+    options_json TEXT,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    KEY idx_act_field_aid (activity_id)
+  )`)
+  await run(`CREATE TABLE IF NOT EXISTS activity_registration (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    activity_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    order_no VARCHAR(64) NOT NULL DEFAULT '',
+    ticket_ids_json TEXT,
+    ticket_names VARCHAR(255) NOT NULL DEFAULT '',
+    qty INT NOT NULL DEFAULT 1,
+    pay_cash_cent INT NOT NULL DEFAULT 0,
+    pay_status VARCHAR(16) NOT NULL DEFAULT 'unpaid',
+    audit_status VARCHAR(16) NOT NULL DEFAULT 'none',
+    form_json TEXT,
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    KEY idx_act_reg_aid (activity_id),
+    KEY idx_act_reg_user (user_id),
+    KEY idx_act_reg_order (order_no)
+  )`)
+  schemaReady = true
+}
+
+function weekdayCn(iso) {
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return ''
+  const w = new Date(t).getDay()
+  return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][w] || ''
+}
+
+function fmtListDate(startAt, endAt) {
+  const s = String(startAt || '')
+  const e = String(endAt || '')
+  const md = (x) => {
+    const d = new Date(Date.parse(x))
+    if (!Number.isFinite(d.getTime())) return ''
+    return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
+  }
+  const a = md(s)
+  const b = md(e)
+  if (!a) return ''
+  if (!b || a === b) return `${a} ${weekdayCn(s)}`.trim()
+  return `${a} ${weekdayCn(s)} - ${b} ${weekdayCn(e)}`.trim()
+}
+
+function fmtDetailTime(startAt, endAt) {
+  const fmt = (x) => {
+    const d = new Date(Date.parse(x))
+    if (!Number.isFinite(d.getTime())) return ''
+    const md = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    return `${md} ${weekdayCn(x)} ${hm}`
+  }
+  const a = fmt(startAt)
+  const b = fmt(endAt)
+  if (!a) return ''
+  if (!b) return a
+  return `${a} ~ ${b}`
+}
+
+function computePriceDisplay(row, tickets) {
+  const custom = String(row.price_display || '').trim()
+  if (custom) return custom
+  const prices = (tickets || [])
+    .filter((t) => t.status !== 'off')
+    .map((t) => Number(t.price_yuan) || 0)
+  if (!prices.length) {
+    const min = Number(row.price_min_yuan) || 0
+    const max = Number(row.price_max_yuan) || 0
+    if (min <= 0 && max <= 0) return '免费'
+    if (min === max) return min <= 0 ? '免费' : `¥${min}`
+    return `¥${min} ~ ${max}`
+  }
+  const min = Math.min(...prices)
+  const max = Math.max(...prices)
+  if (min <= 0 && max <= 0) return '免费'
+  if (min === max) return min <= 0 ? '免费' : `¥${min}`
+  if (min <= 0) return `¥0 起`
+  return `¥${min} ~ ${max}`
+}
+
+function listPriceLabel(row, tickets) {
+  const prices = (tickets || [])
+    .filter((t) => t.status !== 'off')
+    .map((t) => Number(t.price_yuan) || 0)
+  if (!prices.length) {
+    const min = Number(row.price_min_yuan) || 0
+    return min <= 0 ? '免费' : `¥${min} 起`
+  }
+  const min = Math.min(...prices)
+  const max = Math.max(...prices)
+  if (min <= 0 && max <= 0) return '免费'
+  if (min === max) return min <= 0 ? '免费' : `¥${min}`
+  return min <= 0 ? '¥0 起' : `¥${min} 起`
+}
+
+function mapTicket(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    activityId: row.activity_id,
+    name: row.name || '',
+    priceYuan: Number(row.price_yuan) || 0,
+    needAudit: !!Number(row.need_audit),
+    auditHint: row.audit_hint || '订购此票种需要主办方审核',
+    stock: Number(row.stock) || 0,
+    status: row.status || 'on',
+    sortOrder: Number(row.sort_order) || 0,
+  }
+}
+
+function mapField(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    activityId: row.activity_id,
+    key: row.field_key || '',
+    label: row.label || '',
+    type: row.field_type || 'text',
+    required: !!Number(row.required),
+    hint: row.hint || '',
+    placeholder: row.placeholder || '',
+    options: parseJson(row.options_json, []),
+    sortOrder: Number(row.sort_order) || 0,
+  }
+}
+
+function regCount(activityId) {
+  try {
+    return Number(
+      db()
+        .prepare(
+          `SELECT COUNT(*) AS n FROM activity_registration
+           WHERE activity_id=? AND pay_status IN ('paid','free')`
+        )
+        .get(activityId).n || 0
+    )
+  } catch (_) {
+    return 0
+  }
+}
+
+function ticketsOf(activityId) {
+  return db()
+    .prepare(`SELECT * FROM activity_ticket WHERE activity_id=? ORDER BY sort_order ASC, id ASC`)
+    .all(activityId)
+    .map(mapTicket)
+}
+
+function fieldsOf(activityId) {
+  return db()
+    .prepare(`SELECT * FROM activity_form_field WHERE activity_id=? ORDER BY sort_order ASC, id ASC`)
+    .all(activityId)
+    .map(mapField)
+}
+
+function mapActivityListItem(row) {
+  const tickets = ticketsOf(row.id)
+  const deadline = String(row.register_deadline || '')
+  let statusLabel = row.status_label || ''
+  if (!statusLabel && deadline) {
+    const t = Date.parse(deadline)
+    if (Number.isFinite(t) && t - Date.now() < 3 * 24 * 3600 * 1000 && t > Date.now()) {
+      statusLabel = '即将截止'
+    }
+  }
+  return {
+    id: row.id,
+    title: row.title || '',
+    coverUrl: absMedia(row.cover_url),
+    badge: row.badge || '',
+    badgeTone: row.badge_tone || 'hot',
+    verified: !!Number(row.verified),
+    statusLabel,
+    dateText: fmtListDate(row.start_at, row.end_at),
+    regionText: [row.province, row.city].filter(Boolean).join(' '),
+    priceText: listPriceLabel(row, tickets),
+    status: row.status || 'on',
+    sortOrder: Number(row.sort_order) || 0,
+    registerCount: regCount(row.id),
+  }
+}
+
+function mapActivityDetail(row) {
+  const tickets = ticketsOf(row.id).filter((t) => t.status === 'on')
+  const fields = fieldsOf(row.id)
+  const n = regCount(row.id)
+  return {
+    id: row.id,
+    title: row.title || '',
+    coverUrl: absMedia(row.cover_url),
+    badge: row.badge || '',
+    badgeTone: row.badge_tone || 'hot',
+    verified: !!Number(row.verified),
+    statusLabel: row.status_label || '',
+    topicTag: row.topic_tag || '',
+    startAt: row.start_at || '',
+    endAt: row.end_at || '',
+    timeText: fmtDetailTime(row.start_at, row.end_at),
+    dateText: fmtListDate(row.start_at, row.end_at),
+    province: row.province || '',
+    city: row.city || '',
+    address: row.address || '',
+    regionText: [row.province, row.city].filter(Boolean).join(' '),
+    priceMinYuan: Number(row.price_min_yuan) || 0,
+    priceMaxYuan: Number(row.price_max_yuan) || 0,
+    priceDisplay: computePriceDisplay(row, tickets),
+    priceText: listPriceLabel(row, tickets),
+    services: parseJson(row.services_json, []),
+    organizer: {
+      name: row.organizer_name || '',
+      logo: absMedia(row.organizer_logo),
+      verified: !!Number(row.organizer_verified),
+      acts: Number(row.organizer_acts) || 0,
+      fans: Number(row.organizer_fans) || 0,
+    },
+    detailHtml: row.detail_html || '',
+    noticeHtml: row.notice_html || '',
+    detailImages: (parseJson(row.detail_images_json, []) || []).map(absMedia),
+    contactQrUrl: absMedia(row.contact_qr_url),
+    contactName: row.contact_name || '',
+    contactHint: row.contact_hint || '',
+    ticketSelectMode: row.ticket_select_mode === 'multi' ? 'multi' : 'single',
+    qtyLimit: Math.max(1, Number(row.qty_limit) || 1),
+    needAudit: !!Number(row.need_audit),
+    registerDeadline: row.register_deadline || '',
+    viewCount: Number(row.view_count) || 0,
+    favCount: Number(row.fav_count) || 0,
+    registerCount: n,
+    status: row.status || 'on',
+    sortOrder: Number(row.sort_order) || 0,
+    tickets,
+    formFields: fields,
+    createdAt: row.created_at || '',
+    updatedAt: row.updated_at || '',
+  }
+}
+
+function db() {
+  ensureSchema()
+  return dbMod.open()
+}
+
+function listPublic({ page = 1, pageSize = 20 } = {}) {
+  ensureSchema()
+  const ps = Math.min(50, Math.max(5, Number(pageSize) || 20))
+  const pg = Math.max(1, Number(page) || 1)
+  const total = db().prepare(`SELECT COUNT(*) AS n FROM activity WHERE status='on'`).get().n
+  const rows = db()
+    .prepare(
+      `SELECT * FROM activity WHERE status='on'
+       ORDER BY sort_order ASC, id DESC LIMIT ? OFFSET ?`
+    )
+    .all(ps, (pg - 1) * ps)
+  return { total, page: pg, pageSize: ps, list: rows.map(mapActivityListItem) }
+}
+
+function getPublic(id) {
+  ensureSchema()
+  const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
+  if (!row || row.status === 'off') return null
+  try {
+    db().prepare(`UPDATE activity SET view_count=view_count+1 WHERE id=?`).run(row.id)
+    row.view_count = Number(row.view_count || 0) + 1
+  } catch (_) {}
+  return mapActivityDetail(row)
+}
+
+function listRecommend(excludeId, limit = 6) {
+  ensureSchema()
+  const lim = Math.min(12, Math.max(1, Number(limit) || 6))
+  const rows = db()
+    .prepare(
+      `SELECT * FROM activity WHERE status='on' AND id<>?
+       ORDER BY sort_order ASC, id DESC LIMIT ?`
+    )
+    .all(Number(excludeId) || 0, lim)
+  return rows.map(mapActivityListItem)
+}
+
+function listAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
+  ensureSchema()
+  const where = []
+  const args = []
+  const qq = String(q || '').trim()
+  if (qq) {
+    where.push(`(title LIKE ? OR city LIKE ? OR organizer_name LIKE ? OR CAST(id AS CHAR) LIKE ?)`)
+    const like = `%${qq}%`
+    args.push(like, like, like, like)
+  }
+  const w = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const ps = Math.min(100, Math.max(5, Number(pageSize) || 30))
+  const pg = Math.max(1, Number(page) || 1)
+  const total = db().prepare(`SELECT COUNT(*) AS n FROM activity ${w}`).get(...args).n
+  const rows = db()
+    .prepare(
+      `SELECT * FROM activity ${w} ORDER BY sort_order ASC, id DESC LIMIT ? OFFSET ?`
+    )
+    .all(...args, ps, (pg - 1) * ps)
+  return {
+    total,
+    page: pg,
+    pageSize: ps,
+    list: rows.map((r) => ({
+      ...mapActivityListItem(r),
+      status: r.status,
+      organizerName: r.organizer_name || '',
+      updatedAt: r.updated_at || '',
+    })),
+  }
+}
+
+function getAdmin(id) {
+  ensureSchema()
+  const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
+  if (!row) return null
+  const detail = mapActivityDetail(row)
+  const regs = listRegistrationsAdmin(row.id, { page: 1, pageSize: 50 })
+  return { activity: detail, registrations: regs }
+}
+
+function upsertActivity(body = {}) {
+  ensureSchema()
+  const id = Number(body.id) || 0
+  const now = nowIso()
+  const fields = {
+    title: String(body.title || '').trim(),
+    cover_url: String(body.coverUrl || body.cover_url || '').trim(),
+    badge: String(body.badge || '').trim(),
+    badge_tone: String(body.badgeTone || body.badge_tone || 'hot').trim() || 'hot',
+    verified: body.verified === false || body.verified === 0 ? 0 : 1,
+    status_label: String(body.statusLabel || body.status_label || '').trim(),
+    topic_tag: String(body.topicTag || body.topic_tag || '').trim(),
+    start_at: String(body.startAt || body.start_at || '').trim(),
+    end_at: String(body.endAt || body.end_at || '').trim(),
+    province: String(body.province || '').trim(),
+    city: String(body.city || '').trim(),
+    address: String(body.address || '').trim(),
+    price_min_yuan: Number(body.priceMinYuan ?? body.price_min_yuan) || 0,
+    price_max_yuan: Number(body.priceMaxYuan ?? body.price_max_yuan) || 0,
+    price_display: String(body.priceDisplay || body.price_display || '').trim(),
+    services_json: JSON.stringify(Array.isArray(body.services) ? body.services : parseJson(body.services_json, [])),
+    organizer_name: String(body.organizerName || (body.organizer && body.organizer.name) || body.organizer_name || '').trim(),
+    organizer_logo: String(body.organizerLogo || (body.organizer && body.organizer.logo) || body.organizer_logo || '').trim(),
+    organizer_verified:
+      body.organizerVerified === false ||
+      (body.organizer && body.organizer.verified === false) ||
+      body.organizer_verified === 0
+        ? 0
+        : 1,
+    organizer_acts: Number(body.organizerActs ?? (body.organizer && body.organizer.acts) ?? body.organizer_acts) || 0,
+    organizer_fans: Number(body.organizerFans ?? (body.organizer && body.organizer.fans) ?? body.organizer_fans) || 0,
+    detail_html: String(body.detailHtml || body.detail_html || ''),
+    notice_html: String(body.noticeHtml || body.notice_html || ''),
+    detail_images_json: JSON.stringify(
+      Array.isArray(body.detailImages) ? body.detailImages : parseJson(body.detail_images_json, [])
+    ),
+    contact_qr_url: String(body.contactQrUrl || body.contact_qr_url || '').trim(),
+    contact_name: String(body.contactName || body.contact_name || '').trim(),
+    contact_hint: String(body.contactHint || body.contact_hint || '').trim(),
+    ticket_select_mode: String(body.ticketSelectMode || body.ticket_select_mode || 'single') === 'multi' ? 'multi' : 'single',
+    qty_limit: Math.max(1, Number(body.qtyLimit ?? body.qty_limit) || 1),
+    need_audit: body.needAudit || body.need_audit ? 1 : 0,
+    register_deadline: String(body.registerDeadline || body.register_deadline || '').trim(),
+    status: String(body.status || 'on') === 'off' ? 'off' : 'on',
+    sort_order: Number(body.sortOrder ?? body.sort_order) || 0,
+  }
+  if (!fields.title) throw new Error('请填写活动标题')
+  if (!fields.cover_url) throw new Error('请上传封面图')
+
+  let activityId = id
+  if (id) {
+    const cols = Object.keys(fields)
+    db()
+      .prepare(
+        `UPDATE activity SET ${cols.map((c) => `${c}=?`).join(',')}, updated_at=? WHERE id=?`
+      )
+      .run(...cols.map((c) => fields[c]), now, id)
+  } else {
+    const cols = Object.keys(fields)
+    const info = db()
+      .prepare(
+        `INSERT INTO activity (${cols.join(',')}, created_at, updated_at)
+         VALUES (${cols.map(() => '?').join(',')},?,?)`
+      )
+      .run(...cols.map((c) => fields[c]), now, now)
+    activityId = Number(info.lastInsertRowid)
+  }
+
+  if (Array.isArray(body.tickets)) {
+    replaceTickets(activityId, body.tickets)
+  }
+  if (Array.isArray(body.formFields)) {
+    replaceFormFields(activityId, body.formFields)
+  }
+
+  const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(activityId)
+  return mapActivityDetail(row)
+}
+
+function replaceTickets(activityId, tickets) {
+  const now = nowIso()
+  const keep = []
+  for (let i = 0; i < tickets.length; i++) {
+    const t = tickets[i] || {}
+    const tid = Number(t.id) || 0
+    const name = String(t.name || '').trim()
+    if (!name) continue
+    const price = Number(t.priceYuan ?? t.price_yuan) || 0
+    const needAudit = t.needAudit || t.need_audit ? 1 : 0
+    const auditHint = String(t.auditHint || t.audit_hint || '订购此票种需要主办方审核').trim()
+    const stock = Number(t.stock ?? 9999)
+    const status = String(t.status || 'on') === 'off' ? 'off' : 'on'
+    const sort = Number(t.sortOrder ?? t.sort_order ?? i) || i
+    if (tid) {
+      const exist = db().prepare(`SELECT id FROM activity_ticket WHERE id=? AND activity_id=?`).get(tid, activityId)
+      if (exist) {
+        db()
+          .prepare(
+            `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, updated_at=? WHERE id=?`
+          )
+          .run(name, price, needAudit, auditHint, stock, status, sort, now, tid)
+        keep.push(tid)
+        continue
+      }
+    }
+    const info = db()
+      .prepare(
+        `INSERT INTO activity_ticket
+         (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`
+      )
+      .run(activityId, name, price, needAudit, auditHint, stock, status, sort, now, now)
+    keep.push(Number(info.lastInsertRowid))
+  }
+  const all = db().prepare(`SELECT id FROM activity_ticket WHERE activity_id=?`).all(activityId)
+  for (const r of all) {
+    if (!keep.includes(Number(r.id))) {
+      db().prepare(`DELETE FROM activity_ticket WHERE id=?`).run(r.id)
+    }
+  }
+}
+
+function replaceFormFields(activityId, formFields) {
+  const now = nowIso()
+  const keep = []
+  for (let i = 0; i < formFields.length; i++) {
+    const f = formFields[i] || {}
+    const fid = Number(f.id) || 0
+    const key = String(f.key || f.field_key || '').trim() || `f${i + 1}`
+    const label = String(f.label || '').trim()
+    if (!label) continue
+    const fieldType = String(f.type || f.field_type || 'text').trim() || 'text'
+    const required = f.required === false || f.required === 0 ? 0 : 1
+    const hint = String(f.hint || '').trim()
+    const placeholder = String(f.placeholder || '').trim()
+    const options = JSON.stringify(Array.isArray(f.options) ? f.options : [])
+    const sort = Number(f.sortOrder ?? f.sort_order ?? i) || i
+    if (fid) {
+      const exist = db().prepare(`SELECT id FROM activity_form_field WHERE id=? AND activity_id=?`).get(fid, activityId)
+      if (exist) {
+        db()
+          .prepare(
+            `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, sort_order=?, updated_at=? WHERE id=?`
+          )
+          .run(key, label, fieldType, required, hint, placeholder, options, sort, now, fid)
+        keep.push(fid)
+        continue
+      }
+    }
+    const info = db()
+      .prepare(
+        `INSERT INTO activity_form_field
+         (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, sort_order, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+      )
+      .run(activityId, key, label, fieldType, required, hint, placeholder, options, sort, now, now)
+    keep.push(Number(info.lastInsertRowid))
+  }
+  const all = db().prepare(`SELECT id FROM activity_form_field WHERE activity_id=?`).all(activityId)
+  for (const r of all) {
+    if (!keep.includes(Number(r.id))) {
+      db().prepare(`DELETE FROM activity_form_field WHERE id=?`).run(r.id)
+    }
+  }
+}
+
+function deleteActivity(id) {
+  ensureSchema()
+  const aid = Number(id)
+  db().prepare(`DELETE FROM activity_ticket WHERE activity_id=?`).run(aid)
+  db().prepare(`DELETE FROM activity_form_field WHERE activity_id=?`).run(aid)
+  db().prepare(`DELETE FROM activity WHERE id=?`).run(aid)
+  return { ok: true }
+}
+
+function listRegistrationsAdmin(activityId, { page = 1, pageSize = 50, q = '' } = {}) {
+  ensureSchema()
+  const where = ['activity_id=?']
+  const args = [Number(activityId)]
+  const qq = String(q || '').trim()
+  if (qq) {
+    where.push(`(form_json LIKE ? OR ticket_names LIKE ? OR order_no LIKE ?)`)
+    const like = `%${qq}%`
+    args.push(like, like, like)
+  }
+  const w = `WHERE ${where.join(' AND ')}`
+  const ps = Math.min(100, Math.max(5, Number(pageSize) || 50))
+  const pg = Math.max(1, Number(page) || 1)
+  const total = db().prepare(`SELECT COUNT(*) AS n FROM activity_registration ${w}`).get(...args).n
+  const rows = db()
+    .prepare(
+      `SELECT * FROM activity_registration ${w} ORDER BY id DESC LIMIT ? OFFSET ?`
+    )
+    .all(...args, ps, (pg - 1) * ps)
+  return {
+    total,
+    page: pg,
+    pageSize: ps,
+    list: rows.map((r) => ({
+      id: r.id,
+      activityId: r.activity_id,
+      userId: r.user_id,
+      orderNo: r.order_no || '',
+      ticketIds: parseJson(r.ticket_ids_json, []),
+      ticketNames: r.ticket_names || '',
+      qty: Number(r.qty) || 1,
+      payCashCent: Number(r.pay_cash_cent) || 0,
+      payStatus: r.pay_status || 'unpaid',
+      auditStatus: r.audit_status || 'none',
+      form: parseJson(r.form_json, {}),
+      createdAt: r.created_at || '',
+      updatedAt: r.updated_at || '',
+    })),
+  }
+}
+
+function setRegistrationAudit(id, auditStatus) {
+  ensureSchema()
+  const st = String(auditStatus || '').trim()
+  if (!['pending', 'approved', 'rejected', 'none'].includes(st)) throw new Error('审核状态无效')
+  const now = nowIso()
+  db().prepare(`UPDATE activity_registration SET audit_status=?, updated_at=? WHERE id=?`).run(st, now, Number(id))
+  return db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
+}
+
+function validateForm(activityId, form) {
+  const fields = fieldsOf(activityId)
+  const data = form && typeof form === 'object' ? form : {}
+  const out = {}
+  for (const f of fields) {
+    const v = data[f.key]
+    const s = v == null ? '' : String(v).trim()
+    if (f.required && !s) throw new Error(`请填写${f.label}`)
+    if (f.key === 'phone' || f.type === 'phone') {
+      if (s && !/^1\d{10}$/.test(s)) throw new Error('请填写有效手机号')
+    }
+    out[f.key] = s
+  }
+  return out
+}
+
+function createRegistration(userId, body = {}) {
+  ensureSchema()
+  const activityId = Number(body.activityId || body.id)
+  const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(activityId)
+  if (!act || act.status !== 'on') return { ok: false, msg: '活动不存在或已下架' }
+  if (act.register_deadline) {
+    const dl = Date.parse(act.register_deadline)
+    if (Number.isFinite(dl) && Date.now() > dl) return { ok: false, msg: '报名已截止' }
+  }
+  const mode = act.ticket_select_mode === 'multi' ? 'multi' : 'single'
+  let ticketIds = []
+  if (Array.isArray(body.ticketIds)) ticketIds = body.ticketIds.map(Number).filter(Boolean)
+  else if (body.ticketId) ticketIds = [Number(body.ticketId)]
+  if (!ticketIds.length) return { ok: false, msg: '请选择票种' }
+  if (mode === 'single' && ticketIds.length > 1) return { ok: false, msg: '本活动票种仅支持单选' }
+
+  const tickets = ticketIds.map((tid) => {
+    const t = db().prepare(`SELECT * FROM activity_ticket WHERE id=? AND activity_id=?`).get(tid, activityId)
+    if (!t || t.status !== 'on') throw new Error('票种不可用')
+    return t
+  })
+  const qtyLimit = Math.max(1, Number(act.qty_limit) || 1)
+  const qty = Math.max(1, Math.min(qtyLimit, Number(body.qty) || 1))
+  let form
+  try {
+    form = validateForm(activityId, body.form || body)
+  } catch (e) {
+    return { ok: false, msg: (e && e.message) || '表单校验失败' }
+  }
+
+  const unitCent = tickets.reduce((s, t) => s + yuanToCent(t.price_yuan), 0)
+  const payCashCent = unitCent * qty
+  const needAudit =
+    !!Number(act.need_audit) || tickets.some((t) => Number(t.need_audit))
+  const ticketNames = tickets.map((t) => t.name).join('、')
+  const now = nowIso()
+  const ono = orderNo()
+
+  if (payCashCent <= 0) {
+    const info = db()
+      .prepare(
+        `INSERT INTO activity_registration
+         (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+      )
+      .run(
+        activityId,
+        userId,
+        ono,
+        JSON.stringify(ticketIds),
+        ticketNames,
+        qty,
+        0,
+        'free',
+        needAudit ? 'pending' : 'approved',
+        JSON.stringify(form),
+        now,
+        now
+      )
+    return {
+      ok: true,
+      needWxPay: false,
+      registrationId: Number(info.lastInsertRowid),
+      orderNo: ono,
+      payCashCent: 0,
+      auditStatus: needAudit ? 'pending' : 'approved',
+      payStatus: 'free',
+    }
+  }
+
+  const addrJson = JSON.stringify({
+    entryFrom: 'activity',
+    activityId,
+    ticketIds,
+    ticketNames,
+    form,
+    financeCategory: 'activity',
+  })
+  try {
+    db()
+      .prepare(
+        `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,pay_status,address_json,entry_from,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,'unpaid','unpaid',?,?,?,?)`
+      )
+      .run(
+        ono,
+        userId,
+        'activity',
+        `act_${activityId}`,
+        `${act.title}·${ticketNames}`,
+        qty,
+        0,
+        payCashCent,
+        0,
+        addrJson,
+        'activity',
+        now,
+        now
+      )
+  } catch (e) {
+    try {
+      db()
+        .prepare(
+          `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,address_json,created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,'unpaid',?,?,?)`
+        )
+        .run(ono, userId, 'activity', `act_${activityId}`, `${act.title}·${ticketNames}`, qty, 0, payCashCent, 0, addrJson, now, now)
+    } catch (e2) {
+      return { ok: false, msg: (e2 && e2.message) || '下单失败' }
+    }
+  }
+
+  const info = db()
+    .prepare(
+      `INSERT INTO activity_registration
+       (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+    )
+    .run(
+      activityId,
+      userId,
+      ono,
+      JSON.stringify(ticketIds),
+      ticketNames,
+      qty,
+      payCashCent,
+      'unpaid',
+      needAudit ? 'pending' : 'none',
+      JSON.stringify(form),
+      now,
+      now
+    )
+
+  const row = db().prepare(`SELECT * FROM redeem_order WHERE order_no=?`).get(ono)
+  return {
+    ok: true,
+    needWxPay: true,
+    registrationId: Number(info.lastInsertRowid),
+    orderNo: ono,
+    payCashCent,
+    auditStatus: needAudit ? 'pending' : 'none',
+    payStatus: 'unpaid',
+    order: {
+      id: row && row.id,
+      orderNo: ono,
+      orderType: 'activity',
+      productId: `act_${activityId}`,
+      productName: `${act.title}·${ticketNames}`,
+      qty,
+      payCashCent,
+      payStatus: 'unpaid',
+      status: 'unpaid',
+      needWxPay: true,
+    },
+  }
+}
+
+function fulfillPaidOrder(order) {
+  ensureSchema()
+  if (!order || order.order_type !== 'activity') return { ok: false }
+  const now = nowIso()
+  const reg = db().prepare(`SELECT * FROM activity_registration WHERE order_no=?`).get(order.order_no)
+  if (!reg) return { ok: false, msg: '报名不存在' }
+  if (reg.pay_status === 'paid') return { ok: true, already: true }
+  const audit =
+    reg.audit_status === 'pending' || reg.audit_status === 'none'
+      ? reg.audit_status === 'pending'
+        ? 'pending'
+        : 'approved'
+      : reg.audit_status
+  db()
+    .prepare(
+      `UPDATE activity_registration SET pay_status='paid', audit_status=?, updated_at=? WHERE id=?`
+    )
+    .run(audit === 'none' ? 'approved' : audit, now, reg.id)
+  return { ok: true }
+}
+
+async function fulfillPaidOrderAsync(order) {
+  return dbMod.runSync(() => fulfillPaidOrder(order))
+}
+
+function getRegistration(userId, id) {
+  ensureSchema()
+  const row = db()
+    .prepare(`SELECT * FROM activity_registration WHERE id=? AND user_id=?`)
+    .get(Number(id), userId)
+  if (!row) return null
+  const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(row.activity_id)
+  return {
+    id: row.id,
+    activityId: row.activity_id,
+    activityTitle: (act && act.title) || '',
+    timeText: act ? fmtDetailTime(act.start_at, act.end_at) : '',
+    address: act ? act.address || [act.province, act.city].filter(Boolean).join('') : '',
+    orderNo: row.order_no,
+    ticketNames: row.ticket_names,
+    qty: Number(row.qty) || 1,
+    payCashCent: Number(row.pay_cash_cent) || 0,
+    payStatus: row.pay_status,
+    auditStatus: row.audit_status,
+    form: parseJson(row.form_json, {}),
+    contactQrUrl: act ? absMedia(act.contact_qr_url) : '',
+    contactName: act ? act.contact_name || '' : '',
+    contactHint: act ? act.contact_hint || '' : '',
+    priceText:
+      Number(row.pay_cash_cent) <= 0 ? '免费' : `¥${(Number(row.pay_cash_cent) / 100).toFixed(2)}`,
+    createdAt: row.created_at,
+  }
+}
+
+module.exports = {
+  ensureSchema,
+  ensureSchemaAsync,
+  listPublic,
+  getPublic,
+  listRecommend,
+  listAdmin,
+  getAdmin,
+  upsertActivity,
+  deleteActivity,
+  listRegistrationsAdmin,
+  setRegistrationAudit,
+  createRegistration,
+  fulfillPaidOrder,
+  fulfillPaidOrderAsync,
+  getRegistration,
+}

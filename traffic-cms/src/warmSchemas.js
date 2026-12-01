@@ -289,6 +289,7 @@ async function warmAllSchemasAsync() {
     ['flash', () => require('./services/flashRedeemService').ensureSchemaAsync()],
     ['mediaBlob', () => require('./services/mediaBlobService').ensureTableAsync()],
     ['gala', () => require('./services/galaService').ensureSchemaAsync()],
+    ['activity', () => require('./services/activityService').ensureSchemaAsync()],
   ]
   for (const [name, fn] of steps) {
     try {
@@ -313,6 +314,7 @@ async function warmAllSchemasAsync() {
     () => require('./services/checkinService').ensureTables(),
     () => require('./services/stepsService').ensureTables(),
     () => require('./services/galaService').ensureSchema(),
+    () => require('./services/activityService').ensureSchema(),
     () => require('./services/promoterService').ensureSchema(),
     () => require('./services/promoterService').ensureSettlementSchema(),
     () => require('./services/riskService').ensureSchema(),

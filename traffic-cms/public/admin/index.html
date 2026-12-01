@@ -606,6 +606,7 @@
         <button class="nav" data-view="articles">文章 / 公告</button>
         <button class="nav" data-view="copy">文案合规</button>
         <button class="nav" data-view="festival">汉服节</button>
+        <button class="nav" data-view="activities">活动管理</button>
         <button class="nav" data-view="shell">品牌 / Tab / 模块</button>
         <button class="nav" data-view="icons">图标素材</button>
       </div>
@@ -621,7 +622,7 @@
         <button class="nav" data-view="audit">操作审计</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-01-gala-wx-hosts-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-activities-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1215,6 +1216,112 @@
           <div class="edit-foot" style="border:none;padding-top:8px">
             <button type="button" class="primary" id="btnFestivalTestForceTodaySave">保存测试名单</button>
             <button type="button" class="ghost" id="btnFestivalTestForceTodayClear">清空</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 活动管理 -->
+      <section class="panel" id="view-activities">
+        <div class="subview active" data-sub="list">
+          <div class="card">
+            <h2>活动管理</h2>
+            <p class="hint">配置小程序「活动」Tab 的列表/详情/票种/报名表单；可查看报名人数、表单字段与付费状态。汉服节旧票务仍在「汉服节」模块。</p>
+            <div class="toolbar">
+              <input id="actQ" placeholder="标题 / 城市 / 主办 / ID" style="min-width:220px" />
+              <button type="button" id="btnActSearch">查询</button>
+              <button type="button" class="ghost" id="btnActReload">刷新</button>
+              <button type="button" class="primary" id="btnActNew">新建活动</button>
+            </div>
+            <div id="actTable" class="muted" style="margin-top:10px">进入本页后自动加载</div>
+          </div>
+        </div>
+        <div class="subview" data-sub="edit">
+          <div class="card">
+            <div class="edit-head">
+              <button type="button" class="ghost" data-back="activities" id="btnActBack">← 返回列表</button>
+              <h2 id="actEditTitle">编辑活动</h2>
+            </div>
+            <input type="hidden" id="actId" value="" />
+            <div class="form-grid">
+              <div class="full"><label class="req">标题</label><input id="actTitle" maxlength="120" /></div>
+              <div class="full">
+                <label class="req">封面图</label>
+                <div data-img-input="actCover" data-img-folder="activity" data-img-preview="actCoverPreview" data-img-default-mode="file"></div>
+                <input type="hidden" id="actCover" value="" />
+                <div class="preview-box" id="actCoverPreview"><span class="muted">上传封面</span></div>
+              </div>
+              <div><label>角标文案</label><input id="actBadge" placeholder="优选 / 最新" /></div>
+              <div><label>角标色调</label>
+                <select id="actBadgeTone"><option value="hot">优选(橙)</option><option value="new">最新(青绿)</option></select>
+              </div>
+              <div><label>状态角标</label><input id="actStatusLabel" placeholder="新品上架 / 即将截止" /></div>
+              <div><label>已认证角标</label>
+                <select id="actVerified"><option value="1">显示</option><option value="0">隐藏</option></select>
+              </div>
+              <div><label>主题标签</label><input id="actTopic" placeholder="详情页绿色小标签" /></div>
+              <div><label>排序</label><input id="actSort" type="number" value="0" /></div>
+              <div><label>开始时间</label><input id="actStart" type="datetime-local" /></div>
+              <div><label>结束时间</label><input id="actEnd" type="datetime-local" /></div>
+              <div><label>报名截止</label><input id="actDeadline" type="datetime-local" /></div>
+              <div><label>省</label><input id="actProvince" placeholder="广东" /></div>
+              <div><label>市</label><input id="actCity" placeholder="深圳" /></div>
+              <div class="full"><label>详细地址</label><input id="actAddress" placeholder="酒店/场馆全称" /></div>
+              <div><label>价格展示覆盖</label><input id="actPriceDisplay" placeholder="空则按票种自动算" /></div>
+              <div><label>票种选择</label>
+                <select id="actTicketMode"><option value="single">单选</option><option value="multi">多选</option></select>
+              </div>
+              <div><label>每单限购</label><input id="actQtyLimit" type="number" min="1" value="1" /></div>
+              <div><label>整场需审核</label>
+                <select id="actNeedAudit"><option value="0">否</option><option value="1">是</option></select>
+              </div>
+              <div><label>上架状态</label>
+                <select id="actStatus"><option value="on">上架</option><option value="off">下架</option></select>
+              </div>
+              <div class="full"><label>服务能力（逗号分隔）</label><input id="actServices" placeholder="代售,有条件退,主办方开票" /></div>
+              <div><label>主办方名称</label><input id="actOrgName" /></div>
+              <div>
+                <label>主办方 Logo</label>
+                <div data-img-input="actOrgLogo" data-img-folder="activity" data-img-preview="actOrgLogoPreview" data-img-default-mode="file"></div>
+                <input type="hidden" id="actOrgLogo" value="" />
+                <div class="preview-box" id="actOrgLogoPreview"><span class="muted">可选</span></div>
+              </div>
+              <div><label>主办活动数</label><input id="actOrgActs" type="number" value="0" /></div>
+              <div><label>主办粉丝数</label><input id="actOrgFans" type="number" value="0" /></div>
+              <div class="full"><label>详情 HTML</label><textarea id="actDetailHtml" rows="8" placeholder="详情 Tab 正文"></textarea></div>
+              <div class="full"><label>须知 HTML</label><textarea id="actNoticeHtml" rows="6" placeholder="报名须知"></textarea></div>
+              <div class="full"><label>详情长图（每行一个 URL）</label><textarea id="actDetailImages" rows="3"></textarea></div>
+              <div>
+                <label>成功页联系人二维码</label>
+                <div data-img-input="actContactQr" data-img-folder="activity" data-img-preview="actContactQrPreview" data-img-default-mode="file"></div>
+                <input type="hidden" id="actContactQr" value="" />
+                <div class="preview-box" id="actContactQrPreview"><span class="muted">可选</span></div>
+              </div>
+              <div><label>联系人昵称</label><input id="actContactName" /></div>
+              <div class="full"><label>联系提示</label><input id="actContactHint" placeholder="联系我们咨询更多…" /></div>
+            </div>
+
+            <h3 style="margin:18px 0 8px">票种</h3>
+            <p class="hint">价格单位：元。0=免费。可勾选「需审核」。</p>
+            <div id="actTicketEditor"></div>
+            <button type="button" class="ghost" id="btnActAddTicket" style="margin-top:8px">+ 添加票种</button>
+
+            <h3 style="margin:18px 0 8px">报名表单字段</h3>
+            <p class="hint">key 建议英文；必填打勾。类型：text / phone / textarea。</p>
+            <div id="actFieldEditor"></div>
+            <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
+
+            <div class="edit-foot">
+              <button type="button" class="primary" id="btnActSave">保存活动</button>
+              <button type="button" class="ghost" data-back="activities">取消</button>
+            </div>
+          </div>
+          <div class="card" style="margin-top:14px" id="actRegCard">
+            <h2>报名列表 <span class="muted" id="actRegCount"></span></h2>
+            <div class="toolbar">
+              <input id="actRegQ" placeholder="筛姓名/手机/单号" style="min-width:200px" />
+              <button type="button" class="ghost" id="btnActRegReload">刷新报名</button>
+            </div>
+            <div id="actRegTable" class="muted" style="margin-top:10px">保存活动后可查看报名</div>
           </div>
         </div>
       </section>
@@ -2380,6 +2487,7 @@
       testlab: '测试账号',
       audit: '操作审计',
       galaHosts: 'B端抽奖用户',
+      activities: '活动管理',
     }
 
     const VIEW_GROUP = {
@@ -2389,7 +2497,7 @@
       products: '兑换经营', mall: '兑换经营', gifts: '兑换经营',
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
-      banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', festival: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
+      banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', festival: '内容与壳层', activities: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
       entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置',
     }
     // 提前创建，避免后面某个旧入口绑事件失败时，验票页读到未初始化变量
@@ -2730,6 +2838,7 @@
         rules: loadShellBundle,
         jar: loadShellBundle,
         festival: loadShellBundle,
+        activities: loadActivities,
         shell: loadShellBundle,
         entries: loadShellBundle,
         icons: loadIcons,
@@ -5887,6 +5996,322 @@
       const map = { sms: '短信', wx_qr: '微信扫码', wx_oa: '微信内授权' }
       return map[m] || m || '—'
     }
+
+    let actDraftTickets = []
+    let actDraftFields = []
+
+    function toLocalInput(iso) {
+      if (!iso) return ''
+      const d = new Date(Date.parse(iso))
+      if (!Number.isFinite(d.getTime())) return String(iso).slice(0, 16)
+      const p = (n) => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+    }
+    function fromLocalInput(v) {
+      const s = String(v || '').trim()
+      if (!s) return ''
+      const d = new Date(s)
+      return Number.isFinite(d.getTime()) ? d.toISOString() : s
+    }
+
+    function renderActTickets() {
+      const box = document.getElementById('actTicketEditor')
+      if (!box) return
+      box.innerHTML = actDraftTickets.map((t, i) => `
+        <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
+          <div><label>名称</label><input data-at="${i}" data-k="name" value="${esc(t.name || '')}" /></div>
+          <div><label>价格(元)</label><input data-at="${i}" data-k="priceYuan" type="number" step="0.01" value="${Number(t.priceYuan) || 0}" /></div>
+          <div><label>需审核</label>
+            <select data-at="${i}" data-k="needAudit">
+              <option value="0" ${t.needAudit ? '' : 'selected'}>否</option>
+              <option value="1" ${t.needAudit ? 'selected' : ''}>是</option>
+            </select>
+          </div>
+          <div><label>库存</label><input data-at="${i}" data-k="stock" type="number" value="${Number(t.stock) || 9999}" /></div>
+          <div class="full"><label>审核提示</label><input data-at="${i}" data-k="auditHint" value="${esc(t.auditHint || '订购此票种需要主办方审核')}" /></div>
+          <div><button type="button" class="ghost" data-del-at="${i}">删除</button></div>
+        </div>`).join('') || '<p class="muted">暂无票种，请添加</p>'
+      box.querySelectorAll('[data-at]').forEach((el) => {
+        el.onchange = el.oninput = () => {
+          const i = Number(el.dataset.at)
+          const k = el.dataset.k
+          if (!actDraftTickets[i]) return
+          if (k === 'needAudit') actDraftTickets[i].needAudit = el.value === '1'
+          else if (k === 'priceYuan' || k === 'stock') actDraftTickets[i][k] = Number(el.value) || 0
+          else actDraftTickets[i][k] = el.value
+        }
+      })
+      box.querySelectorAll('[data-del-at]').forEach((b) => {
+        b.onclick = () => {
+          actDraftTickets.splice(Number(b.dataset.delAt), 1)
+          renderActTickets()
+        }
+      })
+    }
+
+    function renderActFields() {
+      const box = document.getElementById('actFieldEditor')
+      if (!box) return
+      box.innerHTML = actDraftFields.map((f, i) => `
+        <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
+          <div><label>key</label><input data-af="${i}" data-k="key" value="${esc(f.key || '')}" /></div>
+          <div><label>标签</label><input data-af="${i}" data-k="label" value="${esc(f.label || '')}" /></div>
+          <div><label>类型</label>
+            <select data-af="${i}" data-k="type">
+              <option value="text" ${f.type === 'text' ? 'selected' : ''}>text</option>
+              <option value="phone" ${f.type === 'phone' ? 'selected' : ''}>phone</option>
+              <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>textarea</option>
+            </select>
+          </div>
+          <div><label>必填</label>
+            <select data-af="${i}" data-k="required">
+              <option value="1" ${f.required !== false ? 'selected' : ''}>是</option>
+              <option value="0" ${f.required === false ? 'selected' : ''}>否</option>
+            </select>
+          </div>
+          <div class="full"><label>说明</label><input data-af="${i}" data-k="hint" value="${esc(f.hint || '')}" /></div>
+          <div class="full"><label>占位</label><input data-af="${i}" data-k="placeholder" value="${esc(f.placeholder || '')}" /></div>
+          <div><button type="button" class="ghost" data-del-af="${i}">删除</button></div>
+        </div>`).join('') || '<p class="muted">暂无字段，请添加</p>'
+      box.querySelectorAll('[data-af]').forEach((el) => {
+        el.onchange = el.oninput = () => {
+          const i = Number(el.dataset.af)
+          const k = el.dataset.k
+          if (!actDraftFields[i]) return
+          if (k === 'required') actDraftFields[i].required = el.value === '1'
+          else actDraftFields[i][k] = el.value
+        }
+      })
+      box.querySelectorAll('[data-del-af]').forEach((b) => {
+        b.onclick = () => {
+          actDraftFields.splice(Number(b.dataset.delAf), 1)
+          renderActFields()
+        }
+      })
+    }
+
+    async function loadActivities() {
+      const panel = document.getElementById('view-activities')
+      if (panel) panel.querySelectorAll('.subview').forEach((s) => s.classList.toggle('active', s.dataset.sub === 'list'))
+      const q = (document.getElementById('actQ') || {}).value || ''
+      const data = await api(`/api/traffic/v1/admin/activities?q=${encodeURIComponent(String(q).trim())}&page=1&pageSize=50`)
+      const box = document.getElementById('actTable')
+      if (!box) return
+      box.innerHTML = `
+        <div style="overflow:auto"><table>
+          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>${(data.list || []).map((a) => `
+            <tr>
+              <td>${a.id}</td>
+              <td>${a.coverUrl ? `<img src="${esc(a.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
+              <td><b>${esc(a.title)}</b><div class="muted">${esc(a.badge || '')}</div></td>
+              <td>${esc(a.dateText || '')}</td>
+              <td>${esc(a.regionText || '')}</td>
+              <td>${esc(a.priceText || '')}</td>
+              <td>${Number(a.registerCount || 0)}</td>
+              <td><span class="badge ${a.status === 'on' ? 'on' : 'off'}">${a.status}</span></td>
+              <td>
+                <button type="button" data-edit-act="${a.id}">编辑</button>
+                <button type="button" class="ghost" data-del-act="${a.id}">删除</button>
+              </td>
+            </tr>`).join('') || '<tr><td colspan="9">暂无活动</td></tr>'}
+          </tbody>
+        </table></div>
+        <p class="muted">共 ${Number(data.total || 0)} 场</p>`
+      box.querySelectorAll('[data-edit-act]').forEach((b) => {
+        b.onclick = () => openActivityEdit(Number(b.dataset.editAct)).catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-del-act]').forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm('确认删除该活动？')) return
+          await api(`/api/traffic/v1/admin/activities/${b.dataset.delAct}`, { method: 'DELETE' })
+          toast('已删除')
+          loadActivities().catch((e) => toast(e.message))
+        }
+      })
+    }
+
+    async function openActivityEdit(id) {
+      showSub('activities', 'edit')
+      const title = document.getElementById('actEditTitle')
+      if (!id) {
+        if (title) title.textContent = '新建活动'
+        document.getElementById('actId').value = ''
+        ;['actTitle','actBadge','actStatusLabel','actTopic','actProvince','actCity','actAddress','actPriceDisplay','actOrgName','actDetailHtml','actNoticeHtml','actDetailImages','actContactName','actContactHint','actCover','actOrgLogo','actContactQr'].forEach((x) => {
+          const el = document.getElementById(x)
+          if (el) el.value = ''
+        })
+        document.getElementById('actBadgeTone').value = 'hot'
+        document.getElementById('actVerified').value = '1'
+        document.getElementById('actSort').value = '0'
+        document.getElementById('actStart').value = ''
+        document.getElementById('actEnd').value = ''
+        document.getElementById('actDeadline').value = ''
+        document.getElementById('actTicketMode').value = 'single'
+        document.getElementById('actQtyLimit').value = '1'
+        document.getElementById('actNeedAudit').value = '0'
+        document.getElementById('actStatus').value = 'on'
+        document.getElementById('actOrgActs').value = '0'
+        document.getElementById('actOrgFans').value = '0'
+        document.getElementById('actServices').value = '代售,有条件退,主办方开票'
+        actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: true, auditHint: '订购此票种需要主办方审核', stock: 9999 }]
+        actDraftFields = [
+          { key: 'name', label: '姓名', type: 'text', required: true, hint: '', placeholder: '' },
+          { key: 'phone', label: '手机', type: 'phone', required: true, hint: '', placeholder: '' },
+          { key: 'wechat', label: '微信', type: 'text', required: true, hint: '后续会添加您的微信发送出席邀请函', placeholder: '' },
+          { key: 'company', label: '公司', type: 'text', required: true, hint: '请填写公司全称哦', placeholder: '' },
+          { key: 'business', label: '主营业务', type: 'text', required: true, hint: '请填写大致主营业务', placeholder: '' },
+          { key: 'title', label: '职位', type: 'text', required: true, hint: '', placeholder: '' },
+          { key: 'industry', label: '行业', type: 'text', required: false, hint: '', placeholder: '' },
+        ]
+        renderActTickets()
+        renderActFields()
+        document.getElementById('actRegTable').innerHTML = '<p class="muted">新建保存后可查看报名</p>'
+        document.getElementById('actRegCount').textContent = ''
+        document.querySelectorAll('#view-activities [data-img-input]').forEach((el) => el._sync && el._sync())
+        return
+      }
+      if (title) title.textContent = `编辑活动 #${id}`
+      const data = await api(`/api/traffic/v1/admin/activities/${id}`)
+      const a = data.activity || {}
+      document.getElementById('actId').value = a.id
+      document.getElementById('actTitle').value = a.title || ''
+      document.getElementById('actCover').value = a.coverUrl || ''
+      document.getElementById('actBadge').value = a.badge || ''
+      document.getElementById('actBadgeTone').value = a.badgeTone || 'hot'
+      document.getElementById('actStatusLabel').value = a.statusLabel || ''
+      document.getElementById('actVerified').value = a.verified ? '1' : '0'
+      document.getElementById('actTopic').value = a.topicTag || ''
+      document.getElementById('actSort').value = a.sortOrder || 0
+      document.getElementById('actStart').value = toLocalInput(a.startAt)
+      document.getElementById('actEnd').value = toLocalInput(a.endAt)
+      document.getElementById('actDeadline').value = toLocalInput(a.registerDeadline)
+      document.getElementById('actProvince').value = a.province || ''
+      document.getElementById('actCity').value = a.city || ''
+      document.getElementById('actAddress').value = a.address || ''
+      document.getElementById('actPriceDisplay').value = a.priceDisplay || ''
+      document.getElementById('actTicketMode').value = a.ticketSelectMode || 'single'
+      document.getElementById('actQtyLimit').value = a.qtyLimit || 1
+      document.getElementById('actNeedAudit').value = a.needAudit ? '1' : '0'
+      document.getElementById('actStatus').value = a.status || 'on'
+      document.getElementById('actServices').value = (a.services || []).join(',')
+      document.getElementById('actOrgName').value = (a.organizer && a.organizer.name) || ''
+      document.getElementById('actOrgLogo').value = (a.organizer && a.organizer.logo) || ''
+      document.getElementById('actOrgActs').value = (a.organizer && a.organizer.acts) || 0
+      document.getElementById('actOrgFans').value = (a.organizer && a.organizer.fans) || 0
+      document.getElementById('actDetailHtml').value = a.detailHtml || ''
+      document.getElementById('actNoticeHtml').value = a.noticeHtml || ''
+      document.getElementById('actDetailImages').value = (a.detailImages || []).join('\n')
+      document.getElementById('actContactQr').value = a.contactQrUrl || ''
+      document.getElementById('actContactName').value = a.contactName || ''
+      document.getElementById('actContactHint').value = a.contactHint || ''
+      actDraftTickets = (a.tickets || []).map((t) => ({ ...t }))
+      actDraftFields = (a.formFields || []).map((f) => ({ ...f }))
+      renderActTickets()
+      renderActFields()
+      document.querySelectorAll('#view-activities [data-img-input]').forEach((el) => el._sync && el._sync())
+      await loadActRegs(a.id)
+    }
+
+    async function loadActRegs(activityId) {
+      if (!activityId) return
+      const q = (document.getElementById('actRegQ') || {}).value || ''
+      const data = await api(`/api/traffic/v1/admin/activities/${activityId}/registrations?q=${encodeURIComponent(String(q).trim())}`)
+      document.getElementById('actRegCount').textContent = `（${Number(data.total || 0)}）`
+      const box = document.getElementById('actRegTable')
+      box.innerHTML = `
+        <div style="overflow:auto"><table>
+          <thead><tr><th>ID</th><th>用户</th><th>票种</th><th>表单</th><th>金额</th><th>支付</th><th>审核</th><th>时间</th><th>操作</th></tr></thead>
+          <tbody>${(data.list || []).map((r) => `
+            <tr>
+              <td>${r.id}</td>
+              <td>${r.userId}<div class="muted">${esc(r.orderNo || '')}</div></td>
+              <td>${esc(r.ticketNames || '')} ×${r.qty}</td>
+              <td style="max-width:240px;font-size:12px">${esc(JSON.stringify(r.form || {}))}</td>
+              <td>${Number(r.payCashCent) <= 0 ? '免费' : ('¥' + (Number(r.payCashCent) / 100).toFixed(2))}</td>
+              <td>${esc(r.payStatus)}</td>
+              <td>${esc(r.auditStatus)}</td>
+              <td>${esc(shortTime(r.createdAt))}</td>
+              <td>
+                <button type="button" data-audit="${r.id}" data-st="approved">通过</button>
+                <button type="button" class="ghost" data-audit="${r.id}" data-st="rejected">拒绝</button>
+              </td>
+            </tr>`).join('') || '<tr><td colspan="9">暂无报名</td></tr>'}
+          </tbody></table></div>`
+      box.querySelectorAll('[data-audit]').forEach((b) => {
+        b.onclick = async () => {
+          await api(`/api/traffic/v1/admin/activity-registrations/${b.dataset.audit}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ auditStatus: b.dataset.st }),
+          })
+          toast('已更新审核')
+          loadActRegs(activityId).catch((e) => toast(e.message))
+        }
+      })
+    }
+
+    document.getElementById('btnActSearch') && (document.getElementById('btnActSearch').onclick = () => loadActivities().catch((e) => toast(e.message)))
+    document.getElementById('btnActReload') && (document.getElementById('btnActReload').onclick = () => loadActivities().catch((e) => toast(e.message)))
+    document.getElementById('btnActNew') && (document.getElementById('btnActNew').onclick = () => openActivityEdit(0).catch((e) => toast(e.message)))
+    document.getElementById('btnActAddTicket') && (document.getElementById('btnActAddTicket').onclick = () => {
+      actDraftTickets.push({ name: '', priceYuan: 0, needAudit: false, auditHint: '订购此票种需要主办方审核', stock: 9999 })
+      renderActTickets()
+    })
+    document.getElementById('btnActAddField') && (document.getElementById('btnActAddField').onclick = () => {
+      actDraftFields.push({ key: '', label: '', type: 'text', required: true, hint: '', placeholder: '' })
+      renderActFields()
+    })
+    document.getElementById('btnActRegReload') && (document.getElementById('btnActRegReload').onclick = () => {
+      const id = Number(document.getElementById('actId').value || 0)
+      if (id) loadActRegs(id).catch((e) => toast(e.message))
+    })
+    document.getElementById('btnActSave') && (document.getElementById('btnActSave').onclick = async () => {
+      try {
+        const id = Number(document.getElementById('actId').value || 0)
+        const body = {
+          id: id || undefined,
+          title: document.getElementById('actTitle').value.trim(),
+          coverUrl: document.getElementById('actCover').value.trim(),
+          badge: document.getElementById('actBadge').value.trim(),
+          badgeTone: document.getElementById('actBadgeTone').value,
+          statusLabel: document.getElementById('actStatusLabel').value.trim(),
+          verified: document.getElementById('actVerified').value === '1',
+          topicTag: document.getElementById('actTopic').value.trim(),
+          sortOrder: Number(document.getElementById('actSort').value) || 0,
+          startAt: fromLocalInput(document.getElementById('actStart').value),
+          endAt: fromLocalInput(document.getElementById('actEnd').value),
+          registerDeadline: fromLocalInput(document.getElementById('actDeadline').value),
+          province: document.getElementById('actProvince').value.trim(),
+          city: document.getElementById('actCity').value.trim(),
+          address: document.getElementById('actAddress').value.trim(),
+          priceDisplay: document.getElementById('actPriceDisplay').value.trim(),
+          ticketSelectMode: document.getElementById('actTicketMode').value,
+          qtyLimit: Number(document.getElementById('actQtyLimit').value) || 1,
+          needAudit: document.getElementById('actNeedAudit').value === '1',
+          status: document.getElementById('actStatus').value,
+          services: document.getElementById('actServices').value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+          organizerName: document.getElementById('actOrgName').value.trim(),
+          organizerLogo: document.getElementById('actOrgLogo').value.trim(),
+          organizerActs: Number(document.getElementById('actOrgActs').value) || 0,
+          organizerFans: Number(document.getElementById('actOrgFans').value) || 0,
+          detailHtml: document.getElementById('actDetailHtml').value,
+          noticeHtml: document.getElementById('actNoticeHtml').value,
+          detailImages: document.getElementById('actDetailImages').value.split(/\n+/).map((s) => s.trim()).filter(Boolean),
+          contactQrUrl: document.getElementById('actContactQr').value.trim(),
+          contactName: document.getElementById('actContactName').value.trim(),
+          contactHint: document.getElementById('actContactHint').value.trim(),
+          tickets: actDraftTickets,
+          formFields: actDraftFields,
+        }
+        const r = id
+          ? await api(`/api/traffic/v1/admin/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) })
+          : await api('/api/traffic/v1/admin/activities', { method: 'POST', body: JSON.stringify(body) })
+        toast('活动已保存')
+        await openActivityEdit((r.activity && r.activity.id) || id)
+      } catch (e) {
+        toast(e.message || '保存失败')
+      }
+    })
 
     async function loadGalaHosts() {
       const panel = document.getElementById('view-galaHosts')

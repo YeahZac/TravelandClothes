@@ -1,0 +1,116 @@
+<template>
+  <view class="page" v-if="fields.length">
+    <view v-for="f in fields" :key="f.key" class="field">
+      <view class="lab">
+        <text>{{ f.label }}</text>
+        <text v-if="f.required" class="req">*</text>
+      </view>
+      <text v-if="f.hint" class="hint">({{ f.hint }})</text>
+      <textarea
+        v-if="f.type === 'textarea'"
+        class="inp area"
+        v-model="form[f.key]"
+        :placeholder="f.placeholder || ('请输入' + f.label)"
+      />
+      <input
+        v-else
+        class="inp"
+        :type="f.type === 'phone' ? 'number' : 'text'"
+        :maxlength="f.type === 'phone' ? 11 : 64"
+        v-model="form[f.key]"
+        :placeholder="f.placeholder || ('请输入' + f.label)"
+      />
+    </view>
+    <view class="dock">
+      <button class="next" :loading="busy" @click="submit">下一步</button>
+    </view>
+  </view>
+  <view v-else class="tip">加载中…</view>
+</template>
+
+<script setup>
+import { reactive, ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { request } from '../../api/request.js'
+import { requireAuth } from '../../utils/loginGate.js'
+import { placeOrder, payOrder } from '../../store/order.js'
+
+const fields = ref([])
+const form = reactive({})
+const busy = ref(false)
+let payload = { activityId: 0, ticketIds: [], qty: 1 }
+
+async function submit() {
+  if (busy.value) return
+  if (!(await requireAuth({ tip: '登录后继续报名' }))) return
+  busy.value = true
+  try {
+    for (const f of fields.value) {
+      const v = String(form[f.key] || '').trim()
+      if (f.required && !v) throw new Error(`请填写${f.label}`)
+      if ((f.key === 'phone' || f.type === 'phone') && v && !/^1\d{10}$/.test(v)) {
+        throw new Error('请填写有效手机号')
+      }
+    }
+    const body = {
+      orderType: 'activity',
+      activityId: payload.activityId,
+      ticketIds: payload.ticketIds,
+      qty: payload.qty,
+      form: { ...form },
+    }
+    const r = await placeOrder(body)
+    if (!r || r.ok === false) throw new Error((r && r.msg) || '提交失败')
+    if (r.needWxPay && r.orderNo) {
+      await payOrder(r.orderNo)
+    }
+    const rid = r.registrationId
+    if (!rid) throw new Error('报名已提交，但未返回报名号')
+    uni.redirectTo({ url: `/pages/activity/result?id=${rid}` })
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '提交失败', icon: 'none' })
+  } finally {
+    busy.value = false
+  }
+}
+
+onLoad(async (q) => {
+  uni.setNavigationBarTitle({ title: '填写报名表单' })
+  try {
+    payload = JSON.parse(decodeURIComponent((q && q.payload) || '{}'))
+  } catch (_) {
+    payload = { activityId: Number((q && q.id) || 0), ticketIds: [], qty: 1 }
+  }
+  try {
+    const data = await request({ url: `/api/traffic/v1/activities/${payload.activityId}`, method: 'GET' })
+    fields.value = (data.activity && data.activity.formFields) || []
+    fields.value.forEach((f) => {
+      form[f.key] = ''
+    })
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
+  }
+})
+</script>
+
+<style scoped>
+.page { min-height: 100vh; background: #fff; padding: 24rpx 28rpx 160rpx; }
+.field { margin-bottom: 28rpx; }
+.lab { font-size: 28rpx; font-weight: 700; color: #222; }
+.req { color: #e5484d; margin-left: 4rpx; }
+.hint { display: block; margin-top: 6rpx; font-size: 22rpx; color: #999; }
+.inp {
+  margin-top: 12rpx; width: 100%; min-height: 80rpx; padding: 0 20rpx;
+  border: 1px solid #e6e6e6; border-radius: 12rpx; font-size: 28rpx; box-sizing: border-box;
+}
+.area { min-height: 160rpx; padding: 16rpx 20rpx; }
+.dock {
+  position: fixed; left: 0; right: 0; bottom: 0; padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: #fff; border-top: 1px solid #eee;
+}
+.next {
+  width: 100%; height: 88rpx; line-height: 88rpx; border-radius: 999rpx;
+  background: #00b37a; color: #fff; font-size: 30rpx; font-weight: 700; border: none;
+}
+.tip { padding: 80rpx; text-align: center; color: #999; }
+</style>

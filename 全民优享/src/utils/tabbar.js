@@ -15,7 +15,7 @@ function isOnTabBarPage() {
       .map((t) => String((t && (t.pagePath || t.path)) || '').replace(/^\//, ''))
       .filter(Boolean)
     if (!tabs.length) {
-      return /pages\/(home|festival|mall|energy|mine)\//.test(path)
+      return /pages\/(home|festival|activity|mall|energy|mine)\//.test(path)
     }
     return tabs.some((t) => path === t || path.startsWith(t.replace(/\/index$/, '')))
   } catch (e) {
