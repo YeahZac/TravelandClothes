@@ -195,6 +195,156 @@ function adminSync(handler) {
     await dbMod.runSync(() => handler(req, res))
   })
 }
+
+const cmsAuth = require('./services/cmsAuthService')
+
+/** 运营台鉴权：除 login 外全部要求 CMS Bearer；有映射则校验模块权限 */
+app.use('/api/traffic/v1/admin', (req, res, next) => {
+  const p = String(req.path || '')
+  if (req.method === 'POST' && /^\/auth\/login\/?$/.test(p)) return next()
+  const run = () => {
+    const admin = cmsAuth.requireCmsAdmin(req)
+    const mod = cmsAuth.moduleForAdminPath('/api/traffic/v1/admin' + p)
+    if (mod) cmsAuth.assertModule(admin, mod)
+  }
+  Promise.resolve()
+    .then(() => dbMod.runSync(run))
+    .then(() => next())
+    .catch((e) => {
+      if (res.headersSent) return
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      const st = Number(e && e.status) || 401
+      fail(res, st, (e && e.message) || '未授权')
+    })
+})
+
+app.post(
+  '/api/traffic/v1/admin/auth/login',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.login(req.body || {}))
+    } catch (e) {
+      fail(res, 401, (e && e.message) || '登录失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/auth/logout',
+  adminSync((req, res) => {
+    ok(res, cmsAuth.logout(req.cmsToken || cmsAuth.extractBearer(req)))
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/auth/me',
+  adminSync((req, res) => {
+    ok(res, {
+      admin: req.cmsAdmin || cmsAuth.me(cmsAuth.extractBearer(req)),
+      modules: cmsAuth.listModulesCatalog(),
+    })
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/auth/password',
+  adminSync((req, res) => {
+    try {
+      const admin = req.cmsAdmin
+      ok(res, cmsAuth.changeOwnPassword(admin && admin.id, req.body || {}))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '改密失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/modules',
+  adminSync((_req, res) => {
+    ok(res, cmsAuth.listModulesCatalog())
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/staff',
+  adminSync((_req, res) => {
+    ok(res, cmsAuth.listAdmins())
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/staff',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.createAdmin(req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '创建失败')
+    }
+  })
+)
+
+app.patch(
+  '/api/traffic/v1/admin/staff/:id',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.updateAdmin(req.params.id, req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
+app.delete(
+  '/api/traffic/v1/admin/staff/:id',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.deleteAdmin(req.params.id, req.cmsAdmin))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '删除失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/roles',
+  adminSync((_req, res) => {
+    ok(res, cmsAuth.listRoles())
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/roles',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.createRole(req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '创建失败')
+    }
+  })
+)
+
+app.patch(
+  '/api/traffic/v1/admin/roles/:id',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.updateRole(req.params.id, req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
+app.delete(
+  '/api/traffic/v1/admin/roles/:id',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.deleteRole(req.params.id, req.cmsAdmin))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '删除失败')
+    }
+  })
+)
+
 function authToken(req) {
   const h = req.get('authorization') || ''
   return h.startsWith('Bearer ') ? h.slice(7) : req.query.token || (req.body && req.body.token)

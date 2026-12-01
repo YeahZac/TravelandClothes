@@ -290,6 +290,7 @@ async function warmAllSchemasAsync() {
     ['mediaBlob', () => require('./services/mediaBlobService').ensureTableAsync()],
     ['gala', () => require('./services/galaService').ensureSchemaAsync()],
     ['activity', () => require('./services/activityService').ensureSchemaAsync()],
+    ['cmsAuth', () => require('./services/cmsAuthService').ensureSchemaAsync()],
   ]
   for (const [name, fn] of steps) {
     try {
@@ -318,6 +319,7 @@ async function warmAllSchemasAsync() {
     () => require('./services/promoterService').ensureSchema(),
     () => require('./services/promoterService').ensureSettlementSchema(),
     () => require('./services/riskService').ensureSchema(),
+    () => require('./services/cmsAuthService').ensureSchema(),
   ]
   for (const fn of markers) {
     try {

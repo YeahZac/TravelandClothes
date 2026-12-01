@@ -552,9 +552,111 @@
     @media (prefers-reduced-motion: reduce) {
       * { transition: none !important; }
     }
+    .login-gate {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background:
+        radial-gradient(1200px 600px at 12% -10%, rgba(46, 125, 90, 0.18), transparent 55%),
+        linear-gradient(160deg, #eef2ef 0%, #f7f8f6 45%, #e8ece9 100%);
+    }
+    body.cms-locked .login-gate { display: flex; }
+    body.cms-locked > aside,
+    body.cms-locked > .workspace { visibility: hidden; }
+    .login-card {
+      width: min(420px, 100%);
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 28px 26px 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    .login-card h1 {
+      margin: 0 0 6px;
+      font-family: var(--font-display);
+      font-size: 24px;
+      letter-spacing: -0.03em;
+    }
+    .login-card .login-sub {
+      color: var(--mute);
+      font-size: 13px;
+      margin-bottom: 22px;
+    }
+    .login-card label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--mute);
+      margin: 0 0 6px;
+    }
+    .login-card input {
+      width: 100%;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: var(--font-body);
+    }
+    .login-card .login-err {
+      color: var(--danger);
+      font-size: 13px;
+      min-height: 18px;
+      margin: 0 0 10px;
+    }
+    .login-card .login-actions { display: flex; gap: 8px; }
+    .login-card .login-actions button { flex: 1; }
+    .cms-session {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--mute);
+      margin-right: 4px;
+    }
+    .cms-session strong { color: var(--ink); font-weight: 600; }
+    .perm-matrix {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 8px 12px;
+      margin-top: 8px;
+    }
+    .perm-matrix label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .perm-group-title {
+      grid-column: 1 / -1;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--mute);
+      margin-top: 6px;
+    }
   </style>
 </head>
-<body>
+<body class="cms-locked">
+  <div id="loginGate" class="login-gate" aria-modal="true" role="dialog">
+    <form class="login-card" id="loginForm" autocomplete="on">
+      <h1>全民优享运营台</h1>
+      <div class="login-sub">请使用运营账号登录。默认超管可在「账号与权限」中改密。</div>
+      <label for="loginUser">用户名</label>
+      <input id="loginUser" name="username" autocomplete="username" required placeholder="admin" />
+      <label for="loginPass">密码</label>
+      <input id="loginPass" name="password" type="password" autocomplete="current-password" required placeholder="密码" />
+      <div class="login-err" id="loginErr"></div>
+      <div class="login-actions">
+        <button type="submit" class="primary" id="loginSubmit">登录</button>
+      </div>
+    </form>
+  </div>
   <aside>
     <div class="logo">全民优享<span>运营台 · 白班配置台</span></div>
 
@@ -620,9 +722,10 @@
         <button class="nav" data-view="verifyStaff">验票管理员</button>
         <button class="nav" data-view="testlab">测试账号</button>
         <button class="nav" data-view="audit">操作审计</button>
+        <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-qa-fix-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-rbac-v1</div>
   </aside>
 
   <div class="workspace">
@@ -632,7 +735,10 @@
         <h1 id="viewTitle">总览</h1>
         <div class="muted" id="meta">加载中…</div>
       </div>
-      <div class="actions" id="headerActions"></div>
+      <div class="actions">
+        <div class="cms-session" id="cmsSession" hidden></div>
+        <div id="headerActions"></div>
+      </div>
     </header>
     <main>
       <!-- 总览 -->
@@ -2452,6 +2558,73 @@
           </div>
         </div>
       </section>
+
+      <!-- 系统设置 · 账号与权限 -->
+      <section class="panel" id="view-staff">
+        <div class="grid two">
+          <div class="card">
+            <div class="edit-head" style="margin-bottom:12px">
+              <h2 style="margin:0">运营账号</h2>
+              <button type="button" class="primary" id="btnStaffCreate">新建账号</button>
+            </div>
+            <div id="staffList" class="muted">加载中…</div>
+          </div>
+          <div class="card">
+            <div class="edit-head" style="margin-bottom:12px">
+              <h2 style="margin:0">角色与模块权限</h2>
+              <button type="button" class="primary" id="btnRoleCreate">新建角色</button>
+            </div>
+            <div id="roleList" class="muted">加载中…</div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <h2>修改我的密码</h2>
+          <div class="form-grid">
+            <div><label>原密码</label><input id="ownOldPwd" type="password" autocomplete="current-password" /></div>
+            <div><label>新密码</label><input id="ownNewPwd" type="password" autocomplete="new-password" /></div>
+            <div class="full">
+              <button type="button" class="primary" id="btnOwnPwd">保存新密码</button>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="staffEditCard" style="margin-top:14px; display:none">
+          <div class="edit-head">
+            <h2 id="staffEditTitle">编辑账号</h2>
+            <button type="button" class="ghost" id="btnStaffEditClose">关闭</button>
+          </div>
+          <div class="form-grid">
+            <div><label>用户名</label><input id="staffUsername" /></div>
+            <div><label>显示名</label><input id="staffDisplayName" /></div>
+            <div><label>角色</label><select id="staffRoleId"></select></div>
+            <div><label>状态</label>
+              <select id="staffStatus"><option value="active">启用</option><option value="disabled">禁用</option></select>
+            </div>
+            <div class="full"><label>密码（新建必填；编辑留空不改）</label><input id="staffPassword" type="password" autocomplete="new-password" /></div>
+            <div class="full" style="display:flex; gap:8px; flex-wrap:wrap">
+              <button type="button" class="primary" id="btnStaffSave">保存账号</button>
+              <button type="button" id="btnStaffDelete" style="display:none">删除账号</button>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="roleEditCard" style="margin-top:14px; display:none">
+          <div class="edit-head">
+            <h2 id="roleEditTitle">编辑角色</h2>
+            <button type="button" class="ghost" id="btnRoleEditClose">关闭</button>
+          </div>
+          <div class="form-grid">
+            <div><label>角色名称</label><input id="roleName" /></div>
+            <div><label>编码（可选）</label><input id="roleCode" placeholder="如 activity_custom" /></div>
+            <div class="full">
+              <label>模块权限</label>
+              <div class="perm-matrix" id="rolePermMatrix"></div>
+            </div>
+            <div class="full" style="display:flex; gap:8px; flex-wrap:wrap">
+              <button type="button" class="primary" id="btnRoleSave">保存角色</button>
+              <button type="button" id="btnRoleDelete" style="display:none">删除角色</button>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -2488,6 +2661,7 @@
       audit: '操作审计',
       galaHosts: 'B端抽奖用户',
       activities: '活动管理',
+      staff: '账号与权限',
     }
 
     const VIEW_GROUP = {
@@ -2498,7 +2672,99 @@
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
       banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', festival: '内容与壳层', activities: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
-      entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置',
+      entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', staff: '系统设置',
+    }
+
+    const CMS_TOKEN_KEY = 'qmyx_cms_token'
+    let cmsAdmin = null
+    let cmsModulesCatalog = []
+    let cmsRolesCache = []
+    let cmsStaffEditId = null
+    let cmsRoleEditId = null
+
+    function getCmsToken() {
+      try {
+        return localStorage.getItem(CMS_TOKEN_KEY) || ''
+      } catch (_) {
+        return ''
+      }
+    }
+    function setCmsToken(token) {
+      try {
+        if (token) localStorage.setItem(CMS_TOKEN_KEY, token)
+        else localStorage.removeItem(CMS_TOKEN_KEY)
+      } catch (_) {}
+    }
+    function clearCmsSession() {
+      setCmsToken('')
+      cmsAdmin = null
+      document.body.classList.add('cms-locked')
+      const sess = document.getElementById('cmsSession')
+      if (sess) {
+        sess.hidden = true
+        sess.innerHTML = ''
+      }
+    }
+    function hasModule(key) {
+      if (!cmsAdmin) return false
+      if (cmsAdmin.isSuper) return true
+      return (cmsAdmin.permissions || []).includes(key)
+    }
+    function applyNavPermissions() {
+      document.querySelectorAll('aside .nav[data-view]').forEach((btn) => {
+        const key = btn.dataset.view
+        const ok = hasModule(key)
+        btn.style.display = ok ? '' : 'none'
+        btn.disabled = !ok
+      })
+      document.querySelectorAll('.nav-group').forEach((g) => {
+        const visible = [...g.querySelectorAll('.nav[data-view]')].some((b) => b.style.display !== 'none')
+        g.style.display = visible ? '' : 'none'
+      })
+      const sess = document.getElementById('cmsSession')
+      if (sess && cmsAdmin) {
+        sess.hidden = false
+        sess.innerHTML = `<strong>${esc(cmsAdmin.displayName || cmsAdmin.username)}</strong><span>· ${esc(cmsAdmin.roleName || cmsAdmin.roleCode || '')}</span><button type="button" class="ghost" id="btnCmsLogout">退出</button>`
+        const btn = document.getElementById('btnCmsLogout')
+        if (btn) btn.onclick = () => logoutCms().catch(() => clearCmsSession())
+      }
+    }
+    function firstAllowedView(preferred) {
+      if (preferred && hasModule(preferred)) return preferred
+      const order = Object.keys(TITLES)
+      return order.find((k) => hasModule(k)) || 'dash'
+    }
+    async function logoutCms() {
+      try {
+        await api('/api/traffic/v1/admin/auth/logout', { method: 'POST', body: '{}' })
+      } catch (_) {}
+      clearCmsSession()
+    }
+    async function refreshCmsMe() {
+      const data = await api('/api/traffic/v1/admin/auth/me')
+      cmsAdmin = (data && data.admin) || null
+      cmsModulesCatalog = (data && data.modules) || []
+      if (!cmsAdmin) throw new Error('未登录')
+      document.body.classList.remove('cms-locked')
+      applyNavPermissions()
+      return cmsAdmin
+    }
+    async function loginCms(username, password) {
+      const data = await api('/api/traffic/v1/admin/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+        skipAuth: true,
+      })
+      if (!data || !data.token) throw new Error('登录失败')
+      setCmsToken(data.token)
+      cmsAdmin = data.admin
+      document.body.classList.remove('cms-locked')
+      try {
+        await refreshCmsMe()
+      } catch (_) {
+        applyNavPermissions()
+      }
+      return cmsAdmin
     }
     // 提前创建，避免后面某个旧入口绑事件失败时，验票页读到未初始化变量
     const verifyStaffState = { ids: [], list: [] }
@@ -2568,11 +2834,22 @@
     async function api(path, opts = {}) {
       const method = String(opts.method || 'GET').toUpperCase()
       const maxAttempts = method === 'GET' ? 3 : 1
+      const skipAuth = !!opts.skipAuth
+      const { skipAuth: _skip, ...fetchOpts } = opts
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        const headers = Object.assign(
+          {},
+          fetchOpts.body instanceof FormData ? {} : { 'Content-Type': 'application/json' },
+          fetchOpts.headers || {}
+        )
+        if (!skipAuth) {
+          const token = getCmsToken()
+          if (token) headers.Authorization = `Bearer ${token}`
+        }
         const res = await fetch(path, {
-          headers: opts.body instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
           cache: 'no-store',
-          ...opts,
+          ...fetchOpts,
+          headers,
         })
         const text = await res.text()
         let json
@@ -2580,6 +2857,14 @@
           json = text ? JSON.parse(text) : null
         } catch (_) {
           throw new Error(res.ok ? '响应不是 JSON' : `请求失败 HTTP ${res.status}`)
+        }
+        if (res.status === 401 || (json && json.code === 401)) {
+          if (!skipAuth && !String(path).includes('/auth/login')) {
+            clearCmsSession()
+            const errEl = document.getElementById('loginErr')
+            if (errEl) errEl.textContent = (json && json.msg) || '登录已过期，请重新登录'
+          }
+          throw new Error((json && json.msg) || '未登录或登录已过期')
         }
         if (json && json.code === 0) return json.data
         const message = (json && json.msg) || `请求失败 HTTP ${res.status}`
@@ -2763,6 +3048,10 @@
       if (v === 'energyRedeem' || v === 'redeemEntries') {
         v = 'gifts'
       }
+      if (cmsAdmin && !hasModule(v)) {
+        toast('无权限访问该模块')
+        v = firstAllowedView('dash')
+      }
       view = v
       document.querySelectorAll('aside .nav').forEach((b) => b.classList.toggle('active', b.dataset.view === v))
       document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'view-' + v))
@@ -2856,6 +3145,7 @@
         verifyStaff: loadVerifyStaff,
         testlab: loadTestLab,
         audit: loadAudit,
+        staff: loadStaffPage,
       }
       // 进入面板 / 点刷新：一律拉真数（后端已 async，不再靠前端藏数据「减压」）
       if (loaders[v]) {
@@ -10150,9 +10440,277 @@
       loadAudit().catch((e) => toast(e.message))
     }
 
+    function fillRoleSelect(selectedId) {
+      const sel = document.getElementById('staffRoleId')
+      if (!sel) return
+      sel.innerHTML = (cmsRolesCache || [])
+        .filter((r) => r.code !== 'super_admin')
+        .map(
+          (r) =>
+            `<option value="${r.id}" ${Number(r.id) === Number(selectedId) ? 'selected' : ''}>${esc(r.name)} (${esc(r.code)})</option>`
+        )
+        .join('')
+    }
+
+    function renderPermMatrix(selected) {
+      const box = document.getElementById('rolePermMatrix')
+      if (!box) return
+      const set = new Set(selected || [])
+      const groups = {}
+      ;(cmsModulesCatalog || []).forEach((m) => {
+        if (m.key === 'staff') return
+        if (!groups[m.group]) groups[m.group] = []
+        groups[m.group].push(m)
+      })
+      let html = ''
+      Object.keys(groups).forEach((g) => {
+        html += `<div class="perm-group-title">${esc(g)}</div>`
+        groups[g].forEach((m) => {
+          html += `<label><input type="checkbox" data-mod="${esc(m.key)}" ${set.has(m.key) ? 'checked' : ''}/> ${esc(m.label)}</label>`
+        })
+      })
+      box.innerHTML = html || '<span class="muted">无模块目录</span>'
+    }
+
+    function openStaffEditor(row) {
+      cmsStaffEditId = row && row.id ? row.id : null
+      const card = document.getElementById('staffEditCard')
+      if (card) card.style.display = ''
+      document.getElementById('staffEditTitle').textContent = cmsStaffEditId ? '编辑账号' : '新建账号'
+      document.getElementById('staffUsername').value = (row && row.username) || ''
+      document.getElementById('staffUsername').disabled = !!cmsStaffEditId
+      document.getElementById('staffDisplayName').value = (row && row.displayName) || ''
+      document.getElementById('staffStatus').value = (row && row.status) || 'active'
+      document.getElementById('staffPassword').value = ''
+      fillRoleSelect(row && row.roleId)
+      const del = document.getElementById('btnStaffDelete')
+      if (del) {
+        del.style.display = cmsStaffEditId && !(row && row.isSuper) ? '' : 'none'
+      }
+      if (row && row.isSuper) {
+        document.getElementById('staffStatus').value = 'active'
+        document.getElementById('staffStatus').disabled = true
+        document.getElementById('staffRoleId').disabled = true
+      } else {
+        document.getElementById('staffStatus').disabled = false
+        document.getElementById('staffRoleId').disabled = false
+      }
+    }
+
+    function openRoleEditor(row) {
+      cmsRoleEditId = row && row.id ? row.id : null
+      const card = document.getElementById('roleEditCard')
+      if (card) card.style.display = ''
+      document.getElementById('roleEditTitle').textContent = cmsRoleEditId ? '编辑角色' : '新建角色'
+      document.getElementById('roleName').value = (row && row.name) || ''
+      document.getElementById('roleCode').value = (row && row.code) || ''
+      document.getElementById('roleCode').disabled = !!cmsRoleEditId
+      renderPermMatrix((row && row.modules) || ['dash'])
+      const del = document.getElementById('btnRoleDelete')
+      if (del) del.style.display = cmsRoleEditId && !(row && row.builtin) ? '' : 'none'
+      const matrix = document.getElementById('rolePermMatrix')
+      if (row && row.code === 'super_admin' && matrix) {
+        matrix.querySelectorAll('input').forEach((el) => {
+          el.checked = true
+          el.disabled = true
+        })
+      }
+    }
+
+    async function loadStaffPage() {
+      const [staff, roles, modules] = await Promise.all([
+        api('/api/traffic/v1/admin/staff'),
+        api('/api/traffic/v1/admin/roles'),
+        api('/api/traffic/v1/admin/modules').catch(() => cmsModulesCatalog),
+      ])
+      cmsRolesCache = roles || []
+      if (modules && modules.length) cmsModulesCatalog = modules
+      const list = document.getElementById('staffList')
+      if (list) {
+        if (!(staff || []).length) list.innerHTML = '<span class="muted">暂无账号</span>'
+        else {
+          list.innerHTML = `<table><thead><tr><th>用户名</th><th>显示名</th><th>角色</th><th>状态</th><th>最近登录</th><th></th></tr></thead><tbody>${(staff || [])
+            .map(
+              (u) => `<tr>
+              <td>${esc(u.username)}${u.isSuper ? ' <span class="muted">超管</span>' : ''}</td>
+              <td>${esc(u.displayName)}</td>
+              <td>${esc(u.roleName || u.roleCode)}</td>
+              <td>${u.status === 'active' ? '启用' : '禁用'}</td>
+              <td class="muted">${esc(u.lastLoginAt || '—')}</td>
+              <td><button type="button" data-staff-edit="${u.id}">编辑</button></td>
+            </tr>`
+            )
+            .join('')}</tbody></table>`
+          list.querySelectorAll('[data-staff-edit]').forEach((btn) => {
+            btn.onclick = () => {
+              const row = (staff || []).find((x) => String(x.id) === String(btn.dataset.staffEdit))
+              openStaffEditor(row)
+            }
+          })
+        }
+      }
+      const roleBox = document.getElementById('roleList')
+      if (roleBox) {
+        roleBox.innerHTML = `<table><thead><tr><th>角色</th><th>编码</th><th>模块数</th><th></th></tr></thead><tbody>${(cmsRolesCache || [])
+          .map(
+            (r) => `<tr>
+            <td>${esc(r.name)}${r.builtin ? ' <span class="muted">内置</span>' : ''}</td>
+            <td>${esc(r.code)}</td>
+            <td>${(r.modules || []).length}</td>
+            <td><button type="button" data-role-edit="${r.id}">编辑权限</button></td>
+          </tr>`
+          )
+          .join('')}</tbody></table>`
+        roleBox.querySelectorAll('[data-role-edit]').forEach((btn) => {
+          btn.onclick = () => {
+            const row = (cmsRolesCache || []).find((x) => String(x.id) === String(btn.dataset.roleEdit))
+            openRoleEditor(row)
+          }
+        })
+      }
+    }
+
+    function bindStaffUi() {
+      const btnCreate = document.getElementById('btnStaffCreate')
+      if (btnCreate) btnCreate.onclick = () => openStaffEditor(null)
+      const btnRoleCreate = document.getElementById('btnRoleCreate')
+      if (btnRoleCreate) btnRoleCreate.onclick = () => openRoleEditor(null)
+      const btnClose = document.getElementById('btnStaffEditClose')
+      if (btnClose)
+        btnClose.onclick = () => {
+          document.getElementById('staffEditCard').style.display = 'none'
+          cmsStaffEditId = null
+        }
+      const btnRoleClose = document.getElementById('btnRoleEditClose')
+      if (btnRoleClose)
+        btnRoleClose.onclick = () => {
+          document.getElementById('roleEditCard').style.display = 'none'
+          cmsRoleEditId = null
+        }
+      const btnSave = document.getElementById('btnStaffSave')
+      if (btnSave)
+        btnSave.onclick = async () => {
+          try {
+            const body = {
+              username: document.getElementById('staffUsername').value.trim(),
+              displayName: document.getElementById('staffDisplayName').value.trim(),
+              roleId: Number(document.getElementById('staffRoleId').value) || 0,
+              status: document.getElementById('staffStatus').value,
+              password: document.getElementById('staffPassword').value,
+            }
+            if (!cmsStaffEditId && !body.password) throw new Error('请设置初始密码')
+            if (!body.password) delete body.password
+            if (cmsStaffEditId) {
+              await api(`/api/traffic/v1/admin/staff/${cmsStaffEditId}`, {
+                method: 'PATCH',
+                body: JSON.stringify(body),
+              })
+            } else {
+              await api('/api/traffic/v1/admin/staff', { method: 'POST', body: JSON.stringify(body) })
+            }
+            toast('账号已保存')
+            document.getElementById('staffEditCard').style.display = 'none'
+            await loadStaffPage()
+          } catch (e) {
+            toast(e.message)
+          }
+        }
+      const btnDel = document.getElementById('btnStaffDelete')
+      if (btnDel)
+        btnDel.onclick = async () => {
+          if (!cmsStaffEditId) return
+          if (!confirm('确认删除该账号？')) return
+          try {
+            await api(`/api/traffic/v1/admin/staff/${cmsStaffEditId}`, { method: 'DELETE' })
+            toast('已删除')
+            document.getElementById('staffEditCard').style.display = 'none'
+            await loadStaffPage()
+          } catch (e) {
+            toast(e.message)
+          }
+        }
+      const btnRoleSave = document.getElementById('btnRoleSave')
+      if (btnRoleSave)
+        btnRoleSave.onclick = async () => {
+          try {
+            const modules = [...document.querySelectorAll('#rolePermMatrix input[data-mod]:checked')].map(
+              (el) => el.dataset.mod
+            )
+            const body = {
+              name: document.getElementById('roleName').value.trim(),
+              code: document.getElementById('roleCode').value.trim(),
+              modules,
+            }
+            if (cmsRoleEditId) {
+              await api(`/api/traffic/v1/admin/roles/${cmsRoleEditId}`, {
+                method: 'PATCH',
+                body: JSON.stringify(body),
+              })
+            } else {
+              await api('/api/traffic/v1/admin/roles', { method: 'POST', body: JSON.stringify(body) })
+            }
+            toast('角色已保存')
+            document.getElementById('roleEditCard').style.display = 'none'
+            await loadStaffPage()
+          } catch (e) {
+            toast(e.message)
+          }
+        }
+      const btnRoleDel = document.getElementById('btnRoleDelete')
+      if (btnRoleDel)
+        btnRoleDel.onclick = async () => {
+          if (!cmsRoleEditId) return
+          if (!confirm('确认删除该角色？')) return
+          try {
+            await api(`/api/traffic/v1/admin/roles/${cmsRoleEditId}`, { method: 'DELETE' })
+            toast('已删除角色')
+            document.getElementById('roleEditCard').style.display = 'none'
+            await loadStaffPage()
+          } catch (e) {
+            toast(e.message)
+          }
+        }
+      const btnOwn = document.getElementById('btnOwnPwd')
+      if (btnOwn)
+        btnOwn.onclick = async () => {
+          try {
+            const data = await api('/api/traffic/v1/admin/auth/password', {
+              method: 'POST',
+              body: JSON.stringify({
+                oldPassword: document.getElementById('ownOldPwd').value,
+                newPassword: document.getElementById('ownNewPwd').value,
+              }),
+            })
+            if (data && data.token) setCmsToken(data.token)
+            document.getElementById('ownOldPwd').value = ''
+            document.getElementById('ownNewPwd').value = ''
+            toast('密码已更新，请牢记新密码')
+          } catch (e) {
+            toast(e.message)
+          }
+        }
+    }
+
+    function bootPreferredView() {
+      try {
+        const q = new URLSearchParams(location.search || '')
+        const kindQ = q.get('kind')
+        const viewQ = q.get('view')
+        let preferred = 'dash'
+        if (kindQ === 'gift' || viewQ === 'gifts' || viewQ === 'energyRedeem') preferred = 'gifts'
+        else if (viewQ === 'mall') preferred = 'mall'
+        else if (viewQ === 'products') preferred = 'products'
+        else if (viewQ && TITLES[viewQ]) preferred = viewQ
+        setView(firstAllowedView(preferred))
+      } catch (_) {
+        setView(firstAllowedView('dash'))
+      }
+    }
+
     // init
     bindBackButtons()
     mountImageFields()
+    bindStaffUi()
 
     // 东八区自然日（禁止 toISOString().slice(0,10) 取 UTC 日）
     ;(function fillChinaToday() {
@@ -10164,24 +10722,38 @@
       if (taskDay) taskDay.value = today
       if (fDay) fDay.value = today
     })()
-    try {
-      const q = new URLSearchParams(location.search || '')
-      const kindQ = q.get('kind')
-      const viewQ = q.get('view')
-      if (kindQ === 'gift' || viewQ === 'gifts' || viewQ === 'energyRedeem') {
-        setView('gifts')
-      } else if (viewQ === 'mall') {
-        setView('mall')
-      } else if (viewQ === 'products') {
-        setView('products')
-      } else if (viewQ && TITLES[viewQ]) {
-        setView(viewQ)
-      } else {
-        setView('dash')
+
+    const loginForm = document.getElementById('loginForm')
+    if (loginForm) {
+      loginForm.onsubmit = async (ev) => {
+        ev.preventDefault()
+        const errEl = document.getElementById('loginErr')
+        if (errEl) errEl.textContent = ''
+        const btn = document.getElementById('loginSubmit')
+        if (btn) btn.disabled = true
+        try {
+          await loginCms(
+            document.getElementById('loginUser').value.trim(),
+            document.getElementById('loginPass').value
+          )
+          bootPreferredView()
+        } catch (e) {
+          if (errEl) errEl.textContent = e.message || '登录失败'
+        } finally {
+          if (btn) btn.disabled = false
+        }
       }
-    } catch (_) {
-      setView('dash')
     }
+
+    ;(async function bootAuth() {
+      if (!getCmsToken()) return
+      try {
+        await refreshCmsMe()
+        bootPreferredView()
+      } catch (_) {
+        clearCmsSession()
+      }
+    })()
   </script>
 </body>
 </html>
