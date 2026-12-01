@@ -3089,6 +3089,31 @@ app.put(
     ok(res, r.item || { ok: true })
   })
 )
+/** —— 运营台 · B端抽奖用户（gala 主办账号） —— */
+app.get(
+  '/api/traffic/v1/admin/gala-hosts',
+  adminSync((req, res) => {
+    const gala = require('./services/galaService')
+    ok(
+      res,
+      gala.listHostsAdmin({
+        q: req.query.q || '',
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 30),
+      })
+    )
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/gala-hosts/:id',
+  adminSync((req, res) => {
+    const detail = require('./services/galaService').getHostAdminDetail(Number(req.params.id))
+    if (!detail) return fail(res, 404, '账号不存在')
+    ok(res, detail)
+  })
+)
+
 app.post('/api/traffic/v1/admin/redeems/:id/ship', async (req, res) => {
   try {
     const r = await opsService.shipOrder(Number(req.params.id), {

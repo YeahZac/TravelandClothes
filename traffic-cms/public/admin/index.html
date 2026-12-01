@@ -573,6 +573,7 @@
       <button type="button" class="nav-group-title">用户与履约</button>
       <div class="nav-items">
         <button class="nav" data-view="users">用户</button>
+        <button class="nav" data-view="galaHosts">B端抽奖用户</button>
         <button class="nav" data-view="tasks">自定义任务</button>
         <button class="nav" data-view="feedback">意见反馈</button>
       </div>
@@ -620,7 +621,7 @@
         <button class="nav" data-view="audit">操作审计</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-11-26-wx-ship-resync-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-01-gala-wx-hosts-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1385,6 +1386,42 @@
               <span class="muted" id="userPageInfo"></span>
               <button type="button" class="ghost" id="btnUserNext">下一页</button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- B端抽奖用户（gala 主办账号） -->
+      <section class="panel" id="view-galaHosts">
+        <div class="subview active" data-sub="list">
+          <div class="card">
+            <h2>B端抽奖用户</h2>
+            <p class="hint">主办方账号（gala-admin），含微信扫码/公众号登录与短信登录。非 C 端能量用户。</p>
+            <div class="toolbar">
+              <input id="ghQ" placeholder="手机 / 昵称 / 公司 / ID" style="min-width:240px" />
+              <button type="button" id="btnGhSearch">查询</button>
+              <button type="button" class="ghost" id="btnGhReload">刷新</button>
+            </div>
+            <div id="ghTable"></div>
+            <div class="toolbar" id="ghListPager" style="margin-top:10px;display:none;gap:8px;align-items:center;flex-wrap:wrap">
+              <label class="muted" for="ghListPageSize">每页</label>
+              <select id="ghListPageSize">
+                <option value="20">20</option>
+                <option value="30" selected>30</option>
+                <option value="50">50</option>
+              </select>
+              <button type="button" class="ghost" id="btnGhListPrev">上一页</button>
+              <span class="muted" id="ghListPageInfo"></span>
+              <button type="button" class="ghost" id="btnGhListNext">下一页</button>
+            </div>
+          </div>
+        </div>
+        <div class="subview" data-sub="detail">
+          <div class="card">
+            <div class="edit-head">
+              <button type="button" class="ghost" data-back="galaHosts" id="btnGhDetailBack">← 返回列表</button>
+              <h2 id="ghDetailTitle">主办账号详情</h2>
+            </div>
+            <div id="ghDetailBody" class="muted">加载中…</div>
           </div>
         </div>
       </section>
@@ -2342,11 +2379,12 @@
       verifyStaff: '验票管理员',
       testlab: '测试账号',
       audit: '操作审计',
+      galaHosts: 'B端抽奖用户',
     }
 
     const VIEW_GROUP = {
       dash: '经营', notices: '经营', finance: '经营', risk: '经营', channels: '经营',
-      users: '用户与履约', tasks: '用户与履约', feedback: '用户与履约',
+      users: '用户与履约', galaHosts: '用户与履约', tasks: '用户与履约', feedback: '用户与履约',
       rules: '玩法配置', jar: '玩法配置',
       products: '兑换经营', mall: '兑换经营', gifts: '兑换经营',
       flash: '兑换经营', lottery: '兑换经营',
@@ -2684,6 +2722,7 @@
         dash: loadDash,
         notices: loadNotices,
         users: loadUsers,
+        galaHosts: loadGalaHosts,
         risk: loadRisk,
         banners: loadBanners,
         articles: loadArticles,
@@ -5807,6 +5846,7 @@
     /** 运营台列表分页状态（后端已 LIMIT，前端此前未翻页会导致「搜得到、默认看不到」） */
     const listPager = {
       users: { page: 1, pageSize: 20 },
+      galaHosts: { page: 1, pageSize: 30 },
       redeems: { page: 1, pageSize: 30 },
       finance: { page: 1, pageSize: 50 },
       taskComps: { page: 1, pageSize: 50 },
@@ -5841,6 +5881,131 @@
           if (typeof cfg.reload === 'function') cfg.reload()
         }
       }
+    }
+
+    function galaLoginMethodLabel(m) {
+      const map = { sms: '短信', wx_qr: '微信扫码', wx_oa: '微信内授权' }
+      return map[m] || m || '—'
+    }
+
+    async function loadGalaHosts() {
+      const panel = document.getElementById('view-galaHosts')
+      if (panel) {
+        panel.querySelectorAll('.subview').forEach((s) => s.classList.toggle('active', s.dataset.sub === 'list'))
+      }
+      const q = (document.getElementById('ghQ') || {}).value || ''
+      const st = listPager.galaHosts
+      const qs = new URLSearchParams({
+        q: String(q).trim(),
+        page: String(st.page),
+        pageSize: String(st.pageSize),
+      })
+      const data = await api(`/api/traffic/v1/admin/gala-hosts?${qs.toString()}`)
+      st.page = Number(data.page || st.page)
+      st.pageSize = Number(data.pageSize || st.pageSize)
+      const box = document.getElementById('ghTable')
+      if (!box) return
+      box.innerHTML = `
+        <div style="overflow:auto">
+        <table>
+          <thead><tr>
+            <th>ID</th><th>头像</th><th>昵称 / 公司</th><th>手机</th>
+            <th>登录方式</th><th>注册</th><th>最近登录</th><th>登录 IP</th><th>场次数</th><th>操作</th>
+          </tr></thead>
+          <tbody>${(data.list || []).map((h) => `
+            <tr>
+              <td>${h.id}</td>
+              <td>${userAvatarHtml(h.wxAvatar || '', h.id, 36)}</td>
+              <td>
+                <a href="#" data-open-gh="${h.id}" style="font-weight:600">${esc(h.wxNickname || h.displayName || '未命名')}</a>
+                <div class="muted">${esc(h.company || '')}${h.displayName && h.wxNickname && h.displayName !== h.wxNickname ? ' · ' + esc(h.displayName) : ''}</div>
+              </td>
+              <td>${esc(h.phone || (h.phoneBound === false ? '未绑定' : '—'))}</td>
+              <td>${esc(galaLoginMethodLabel(h.loginMethod))}</td>
+              <td>${esc(shortTime(h.createdAt))}${h.registerIp ? '<div class="muted">' + esc(h.registerIp) + '</div>' : ''}</td>
+              <td>${esc(shortTime(h.lastLoginAt || h.lastEventAt))}</td>
+              <td>${esc(h.lastLoginIp || '—')}</td>
+              <td>${Number(h.eventCount || 0)}</td>
+              <td><button type="button" data-open-gh="${h.id}">详情</button></td>
+            </tr>`).join('') || '<tr><td colspan="10">暂无主办账号</td></tr>'}
+          </tbody>
+        </table>
+        </div>
+        <p class="muted">本页 ${(data.list || []).length} / 共 ${Number(data.total || 0)} 人</p>`
+      bindListPager({
+        key: 'galaHosts',
+        wrapId: 'ghListPager',
+        infoId: 'ghListPageInfo',
+        prevId: 'btnGhListPrev',
+        nextId: 'btnGhListNext',
+        sizeId: 'ghListPageSize',
+        total: data.total,
+        page: st.page,
+        pageSize: st.pageSize,
+        reload: () => loadGalaHosts().catch((e) => toast(e.message)),
+      })
+      box.querySelectorAll('[data-open-gh]').forEach((b) => {
+        b.onclick = (e) => {
+          e.preventDefault()
+          openGalaHostDetail(b.dataset.openGh).catch((err) => toast(err.message))
+        }
+      })
+    }
+
+    async function openGalaHostDetail(id) {
+      const data = await api(`/api/traffic/v1/admin/gala-hosts/${id}`)
+      const a = data.account || {}
+      const panel = document.getElementById('view-galaHosts')
+      if (panel) {
+        panel.querySelectorAll('.subview').forEach((s) => s.classList.toggle('active', s.dataset.sub === 'detail'))
+      }
+      const title = document.getElementById('ghDetailTitle')
+      if (title) title.textContent = `主办 #${a.id} · ${a.wxNickname || a.displayName || a.phone || ''}`
+      const body = document.getElementById('ghDetailBody')
+      if (!body) return
+      const events = data.events || []
+      const logs = data.loginLogs || []
+      body.innerHTML = `
+        <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:16px">
+          ${userAvatarHtml(a.wxAvatar || '', a.id, 56)}
+          <div>
+            <div style="font-weight:700;font-size:16px">${esc(a.wxNickname || a.displayName || '未命名')}</div>
+            <div class="muted">公司：${esc(a.company || '—')} · 手机：${esc(a.phone || '未绑定')}</div>
+            <div class="muted">登录方式：${esc(galaLoginMethodLabel(a.loginMethod))} · unionid：${esc(a.wxUnionid || '—')}</div>
+            <div class="muted">注册 ${esc(shortTime(a.createdAt))} · IP ${esc(a.registerIp || '—')}</div>
+            <div class="muted">最近登录 ${esc(shortTime(a.lastLoginAt))} · IP ${esc(a.lastLoginIp || '—')}</div>
+          </div>
+        </div>
+        <h3 style="margin:12px 0 8px">场次（${events.length}）</h3>
+        <div style="overflow:auto">
+        <table>
+          <thead><tr><th>ID</th><th>名称</th><th>场次码</th><th>状态</th><th>签到人数</th><th>更新</th></tr></thead>
+          <tbody>${events.map((e) => `
+            <tr>
+              <td>${e.id}</td>
+              <td>${esc(e.title || e.name || '')}</td>
+              <td><code>${esc(e.code || '')}</code></td>
+              <td>${esc(e.status || '')}</td>
+              <td>${Number(e.checkinCount || 0)}</td>
+              <td>${esc(shortTime(e.updatedAt || e.updated_at))}</td>
+            </tr>`).join('') || '<tr><td colspan="6">暂无场次</td></tr>'}
+          </tbody>
+        </table>
+        </div>
+        <h3 style="margin:16px 0 8px">近 20 条登录日志</h3>
+        <div style="overflow:auto">
+        <table>
+          <thead><tr><th>时间</th><th>方式</th><th>IP</th><th>UA</th></tr></thead>
+          <tbody>${logs.map((l) => `
+            <tr>
+              <td>${esc(shortTime(l.createdAt))}</td>
+              <td>${esc(galaLoginMethodLabel(l.method))}</td>
+              <td>${esc(l.ip || '—')}</td>
+              <td class="muted" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(l.ua || '')}">${esc((l.ua || '').slice(0, 80))}</td>
+            </tr>`).join('') || '<tr><td colspan="4">暂无登录记录</td></tr>'}
+          </tbody>
+        </table>
+        </div>`
     }
 
     async function loadUsers() {
@@ -5963,6 +6128,26 @@
     document.getElementById('btnUserSearch').onclick = () => {
       listPager.users.page = 1
       loadUsers().catch((e) => toast(e.message))
+    }
+    const btnGhSearch = document.getElementById('btnGhSearch')
+    if (btnGhSearch) {
+      btnGhSearch.onclick = () => {
+        listPager.galaHosts.page = 1
+        loadGalaHosts().catch((e) => toast(e.message))
+      }
+    }
+    const btnGhReload = document.getElementById('btnGhReload')
+    if (btnGhReload) {
+      btnGhReload.onclick = () => loadGalaHosts().catch((e) => toast(e.message))
+    }
+    const ghQ = document.getElementById('ghQ')
+    if (ghQ) {
+      ghQ.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          listPager.galaHosts.page = 1
+          loadGalaHosts().catch((err) => toast(err.message))
+        }
+      })
     }
     document.getElementById('userStatus').onchange = () => {
       listPager.users.page = 1

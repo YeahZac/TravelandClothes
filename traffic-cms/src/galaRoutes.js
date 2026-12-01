@@ -50,8 +50,78 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
   app.post(
     '/api/gala/v1/auth/sms/login',
     wrap((req, res) => {
-      const data = gala.loginWithSms(req.body || {})
+      const wxOAuth = require('./services/wxWebOAuthService')
+      const data = gala.loginWithSms({
+        ...(req.body || {}),
+        ip: wxOAuth.clientIp(req),
+        ua: String(req.headers['user-agent'] || '').slice(0, 500),
+      })
       ok(res, data)
+    })
+  )
+
+  app.get(
+    '/api/gala/v1/auth/wx/status',
+    wrap((_req, res) => {
+      ok(res, require('./services/wxWebOAuthService').configStatus())
+    })
+  )
+
+  /** 发起微信登录：mode=qr|oa */
+  app.get('/api/gala/v1/auth/wx/start', (req, res) => {
+    try {
+      const wxOAuth = require('./services/wxWebOAuthService')
+      const mode = String(req.query.mode || 'qr') === 'oa' ? 'oa' : 'qr'
+      const returnTo = wxOAuth.safeReturnTo(req.query.redirect || req.query.returnTo || '/gala-admin/')
+      const url = wxOAuth.buildAuthorizeUrl(mode, { returnTo })
+      res.redirect(302, url)
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '无法发起微信登录')
+    }
+  })
+
+  /** 微信 OAuth 回调 → 建会话 → 回 gala-admin */
+  app.get('/api/gala/v1/auth/wx/callback', async (req, res) => {
+    try {
+      const wxOAuth = require('./services/wxWebOAuthService')
+      if (req.query.errcode || req.query.error) {
+        const msg = encodeURIComponent(req.query.error_description || req.query.errmsg || '微信授权取消')
+        return res.redirect(302, `/gala-admin/?wx_error=${msg}`)
+      }
+      const profile = await wxOAuth.handleCallback({
+        code: req.query.code,
+        state: req.query.state,
+      })
+      const data = gala.loginWithWeChat({
+        openid: profile.openid,
+        unionid: profile.unionid,
+        nickname: profile.nickname,
+        avatar: profile.avatar,
+        method: profile.method,
+        ip: wxOAuth.clientIp(req),
+        ua: String(req.headers['user-agent'] || '').slice(0, 500),
+      })
+      const dest = wxOAuth.safeReturnTo(profile.returnTo)
+      const join = dest.includes('?') ? '&' : '?'
+      res.redirect(302, `${dest}${join}host_token=${encodeURIComponent(data.token)}`)
+    } catch (e) {
+      const msg = encodeURIComponent((e && e.message) || '微信登录失败')
+      res.redirect(302, `/gala-admin/?wx_error=${msg}`)
+    }
+  })
+
+  app.post(
+    '/api/gala/v1/auth/bind-phone',
+    wrap((req, res) => {
+      const id = requireHost(req, res)
+      if (!id) return
+      const wxOAuth = require('./services/wxWebOAuthService')
+      const account = gala.bindPhone(id, {
+        ...(req.body || {}),
+        ip: wxOAuth.clientIp(req),
+        ua: String(req.headers['user-agent'] || '').slice(0, 500),
+      })
+      ok(res, { account })
     })
   )
 

@@ -179,6 +179,14 @@ function migrateGalaColumns(d) {
     ['gala_winner', 'prize_item_id', `INTEGER NOT NULL DEFAULT 0`],
     ['gala_prize', 'one_person_one_prize', `INTEGER NOT NULL DEFAULT 1`],
     ['gala_prize_item', 'quantity', `INTEGER NOT NULL DEFAULT 1`],
+    ['gala_account', 'wx_openid', `TEXT NOT NULL DEFAULT ''`],
+    ['gala_account', 'wx_unionid', `TEXT NOT NULL DEFAULT ''`],
+    ['gala_account', 'wx_nickname', `TEXT NOT NULL DEFAULT ''`],
+    ['gala_account', 'wx_avatar', `TEXT NOT NULL DEFAULT ''`],
+    ['gala_account', 'login_method', `TEXT NOT NULL DEFAULT 'sms'`],
+    ['gala_account', 'last_login_at', `TEXT NOT NULL DEFAULT ''`],
+    ['gala_account', 'last_login_ip', `TEXT NOT NULL DEFAULT ''`],
+    ['gala_account', 'register_ip', `TEXT NOT NULL DEFAULT ''`],
   ]
   for (const [table, col, def] of alters) {
     try {
@@ -202,6 +210,25 @@ function migrateGalaColumns(d) {
       );
       CREATE INDEX IF NOT EXISTS idx_gala_item_prize ON gala_prize_item(prize_id);
     `)
+  } catch (_) {}
+  try {
+    d.exec(`
+      CREATE TABLE IF NOT EXISTS gala_login_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL,
+        method TEXT NOT NULL DEFAULT 'sms',
+        ip TEXT NOT NULL DEFAULT '',
+        ua TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_gala_login_acc ON gala_login_log(account_id);
+    `)
+  } catch (_) {}
+  try {
+    d.exec(`CREATE INDEX IF NOT EXISTS idx_gala_acc_wx_openid ON gala_account(wx_openid)`)
+  } catch (_) {}
+  try {
+    d.exec(`CREATE INDEX IF NOT EXISTS idx_gala_acc_wx_unionid ON gala_account(wx_unionid)`)
   } catch (_) {}
   backfillPrizeItems(d)
 }
@@ -388,10 +415,29 @@ async function ensureSchemaAsync() {
     ['gala_winner', 'prize_item_id', `INT NOT NULL DEFAULT 0`],
     ['gala_prize', 'one_person_one_prize', `TINYINT NOT NULL DEFAULT 1`],
     ['gala_prize_item', 'quantity', `INT NOT NULL DEFAULT 1`],
+    ['gala_account', 'wx_openid', `VARCHAR(64) NOT NULL DEFAULT ''`],
+    ['gala_account', 'wx_unionid', `VARCHAR(64) NOT NULL DEFAULT ''`],
+    ['gala_account', 'wx_nickname', `VARCHAR(64) NOT NULL DEFAULT ''`],
+    ['gala_account', 'wx_avatar', `VARCHAR(512) NOT NULL DEFAULT ''`],
+    ['gala_account', 'login_method', `VARCHAR(16) NOT NULL DEFAULT 'sms'`],
+    ['gala_account', 'last_login_at', `VARCHAR(40) NOT NULL DEFAULT ''`],
+    ['gala_account', 'last_login_ip', `VARCHAR(64) NOT NULL DEFAULT ''`],
+    ['gala_account', 'register_ip', `VARCHAR(64) NOT NULL DEFAULT ''`],
   ]
   for (const [table, col, def] of mysqlAlters) {
     await run(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`)
   }
+  await run(`CREATE TABLE IF NOT EXISTS gala_login_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_id INT NOT NULL,
+    method VARCHAR(16) NOT NULL DEFAULT 'sms',
+    ip VARCHAR(64) NOT NULL DEFAULT '',
+    ua VARCHAR(512) NOT NULL DEFAULT '',
+    created_at VARCHAR(40) NOT NULL,
+    KEY idx_gala_login_acc (account_id)
+  )`)
+  await run(`CREATE INDEX idx_gala_acc_wx_openid ON gala_account(wx_openid)`)
+  await run(`CREATE INDEX idx_gala_acc_wx_unionid ON gala_account(wx_unionid)`)
   try {
     backfillPrizeItems(dbMod.open())
   } catch (e) {
@@ -519,43 +565,101 @@ async function sendSms(phone) {
   }
 }
 
-function loginWithSms({ phone, code, displayName = '', company = '' } = {}) {
+function isPlaceholderPhone(phone) {
+  return !phone || String(phone).startsWith('__wx__')
+}
+
+function displayPhone(phone) {
+  const p = String(phone || '')
+  return isPlaceholderPhone(p) ? '' : p
+}
+
+function mapAccount(acc) {
+  if (!acc) return null
+  return {
+    id: acc.id,
+    phone: displayPhone(acc.phone),
+    phoneBound: !isPlaceholderPhone(acc.phone),
+    displayName: acc.display_name || '',
+    company: acc.company || '',
+    wxOpenid: acc.wx_openid || '',
+    wxUnionid: acc.wx_unionid || '',
+    wxNickname: acc.wx_nickname || '',
+    wxAvatar: absMedia(acc.wx_avatar || ''),
+    loginMethod: acc.login_method || 'sms',
+    lastLoginAt: acc.last_login_at || '',
+    lastLoginIp: acc.last_login_ip || '',
+    registerIp: acc.register_ip || '',
+    createdAt: acc.created_at || '',
+    updatedAt: acc.updated_at || '',
+  }
+}
+
+function recordLogin(accountId, { method = 'sms', ip = '', ua = '' } = {}) {
+  ensureSchema()
+  const now = nowIso()
+  const m = String(method || 'sms').slice(0, 16)
+  const ipStr = String(ip || '').slice(0, 64)
+  const uaStr = String(ua || '').slice(0, 500)
+  try {
+    db()
+      .prepare(
+        `UPDATE gala_account
+         SET login_method=?, last_login_at=?, last_login_ip=?, updated_at=?
+         WHERE id=?`
+      )
+      .run(m, now, ipStr, now, accountId)
+  } catch (_) {}
+  try {
+    db()
+      .prepare(
+        `INSERT INTO gala_login_log (account_id, method, ip, ua, created_at) VALUES (?,?,?,?,?)`
+      )
+      .run(accountId, m, ipStr, uaStr, now)
+  } catch (e) {
+    console.warn('[gala] login_log', e && e.message)
+  }
+}
+
+function verifySmsCode(mobile, input, purpose = 'login') {
+  if (!galaSms.smsConfigured() && galaSms.isDevCode(input)) return true
+  const row = db()
+    .prepare(
+      `SELECT id, code, expires_at, used FROM gala_sms_code
+       WHERE phone=? AND purpose=? AND used=0 ORDER BY id DESC LIMIT 1`
+    )
+    .get(mobile, purpose)
+  if (!row) throw new Error('请先获取验证码')
+  if (Number(row.used)) throw new Error('验证码已使用')
+  const exp = Date.parse(row.expires_at) || 0
+  if (exp && Date.now() > exp) throw new Error('验证码已过期')
+  if (String(row.code) !== input) throw new Error('验证码错误')
+  db().prepare(`UPDATE gala_sms_code SET used=1 WHERE id=?`).run(row.id)
+  return true
+}
+
+function loginWithSms({ phone, code, displayName = '', company = '', ip = '', ua = '' } = {}) {
   ensureSchema()
   const mobile = String(phone || '').replace(/\D/g, '')
   if (!/^1\d{10}$/.test(mobile)) throw new Error('请输入正确的手机号')
   const input = String(code || '').trim()
   if (!input) throw new Error('请输入验证码')
-
-  let okCode = false
-  if (!galaSms.smsConfigured() && galaSms.isDevCode(input)) {
-    okCode = true
-  } else {
-    const row = db()
-      .prepare(
-        `SELECT id, code, expires_at, used FROM gala_sms_code
-         WHERE phone=? AND purpose='login' AND used=0 ORDER BY id DESC LIMIT 1`
-      )
-      .get(mobile)
-    if (!row) throw new Error('请先获取验证码')
-    if (Number(row.used)) throw new Error('验证码已使用')
-    const exp = Date.parse(row.expires_at) || 0
-    if (exp && Date.now() > exp) throw new Error('验证码已过期')
-    if (String(row.code) !== input) throw new Error('验证码错误')
-    db().prepare(`UPDATE gala_sms_code SET used=1 WHERE id=?`).run(row.id)
-    okCode = true
-  }
-  if (!okCode) throw new Error('验证码错误')
+  verifySmsCode(mobile, input, 'login')
 
   let acc = db().prepare(`SELECT * FROM gala_account WHERE phone=?`).get(mobile)
   const now = nowIso()
+  let isNew = false
   if (!acc) {
+    isNew = true
     const name = String(displayName || '').trim() || `主办方${mobile.slice(-4)}`
     const co = String(company || '').trim()
     const info = db()
       .prepare(
-        `INSERT INTO gala_account (phone, display_name, company, created_at, updated_at) VALUES (?,?,?,?,?)`
+        `INSERT INTO gala_account
+         (phone, display_name, company, login_method, register_ip, last_login_ip, last_login_at, created_at, updated_at)
+         VALUES (?,?,?,'sms',?,?,?,?,?)`
       )
-      .run(mobile, name, co, now, now)
+      .run(mobile, name, co, String(ip || '').slice(0, 64), String(ip || '').slice(0, 64), now, now, now)
     const id = info.lastInsertRowid || info.insertId
     acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(id)
   } else if (displayName || company) {
@@ -568,28 +672,200 @@ function loginWithSms({ phone, code, displayName = '', company = '' } = {}) {
     acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(acc.id)
   }
 
+  recordLogin(acc.id, { method: 'sms', ip, ua })
   const token = issueHostToken(acc.id)
   return {
     token,
-    account: {
-      id: acc.id,
-      phone: acc.phone,
-      displayName: acc.display_name,
-      company: acc.company,
-      isNew: !acc,
-    },
+    account: { ...mapAccount(acc), isNew },
   }
+}
+
+/**
+ * 微信网页登录：按 unionid / openid 找或建主办账号
+ */
+function loginWithWeChat({
+  openid = '',
+  unionid = '',
+  nickname = '',
+  avatar = '',
+  method = 'wx_qr',
+  ip = '',
+  ua = '',
+} = {}) {
+  ensureSchema()
+  const oid = String(openid || '').trim()
+  const uid = String(unionid || '').trim()
+  if (!oid && !uid) throw new Error('微信授权缺少 openid')
+
+  let acc = null
+  if (uid) {
+    acc = db().prepare(`SELECT * FROM gala_account WHERE wx_unionid=? AND wx_unionid<>''`).get(uid)
+  }
+  if (!acc && oid) {
+    acc = db().prepare(`SELECT * FROM gala_account WHERE wx_openid=? AND wx_openid<>''`).get(oid)
+  }
+
+  const now = nowIso()
+  const nick = String(nickname || '').trim().slice(0, 64)
+  const av = String(avatar || '').trim().slice(0, 512)
+  let isNew = false
+
+  if (!acc) {
+    isNew = true
+    const phonePlaceholder = `__wx__${(oid || uid).slice(-18)}`
+    const name = nick || '微信主办方'
+    const info = db()
+      .prepare(
+        `INSERT INTO gala_account
+         (phone, display_name, company, wx_openid, wx_unionid, wx_nickname, wx_avatar,
+          login_method, register_ip, last_login_ip, last_login_at, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      )
+      .run(
+        phonePlaceholder,
+        name,
+        '',
+        oid,
+        uid,
+        nick,
+        av,
+        String(method || 'wx_qr').slice(0, 16),
+        String(ip || '').slice(0, 64),
+        String(ip || '').slice(0, 64),
+        now,
+        now,
+        now
+      )
+    const id = info.lastInsertRowid || info.insertId
+    acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(id)
+  } else {
+    db()
+      .prepare(
+        `UPDATE gala_account SET
+           wx_openid=COALESCE(NULLIF(?,''), wx_openid),
+           wx_unionid=COALESCE(NULLIF(?,''), wx_unionid),
+           wx_nickname=COALESCE(NULLIF(?,''), wx_nickname),
+           wx_avatar=COALESCE(NULLIF(?,''), wx_avatar),
+           display_name=CASE WHEN IFNULL(display_name,'')='' THEN ? ELSE display_name END,
+           updated_at=?
+         WHERE id=?`
+      )
+      .run(oid, uid, nick, av, nick || acc.display_name || '微信主办方', now, acc.id)
+    acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(acc.id)
+  }
+
+  recordLogin(acc.id, { method: method || 'wx_qr', ip, ua })
+  const token = issueHostToken(acc.id)
+  return { token, account: { ...mapAccount(acc), isNew } }
+}
+
+function bindPhone(accountId, { phone, code, ip = '', ua = '' } = {}) {
+  ensureSchema()
+  const acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(accountId)
+  if (!acc) throw new Error('账号不存在')
+  const mobile = String(phone || '').replace(/\D/g, '')
+  if (!/^1\d{10}$/.test(mobile)) throw new Error('请输入正确的手机号')
+  const input = String(code || '').trim()
+  if (!input) throw new Error('请输入验证码')
+  verifySmsCode(mobile, input, 'login')
+
+  const occupied = db().prepare(`SELECT id FROM gala_account WHERE phone=? AND id<>?`).get(mobile, accountId)
+  if (occupied) throw new Error('该手机号已绑定其他主办账号')
+
+  db()
+    .prepare(`UPDATE gala_account SET phone=?, updated_at=? WHERE id=?`)
+    .run(mobile, nowIso(), accountId)
+  recordLogin(accountId, { method: 'sms_bind', ip, ua })
+  return mapAccount(db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(accountId))
 }
 
 function getAccount(accountId) {
   ensureSchema()
   const acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(accountId)
-  if (!acc) return null
+  return mapAccount(acc)
+}
+
+function listLoginLogs(accountId, { limit = 20 } = {}) {
+  ensureSchema()
+  const lim = Math.min(50, Math.max(1, Number(limit) || 20))
+  try {
+    return db()
+      .prepare(
+        `SELECT id, account_id, method, ip, ua, created_at
+         FROM gala_login_log WHERE account_id=? ORDER BY id DESC LIMIT ?`
+      )
+      .all(accountId, lim)
+      .map((r) => ({
+        id: r.id,
+        accountId: r.account_id,
+        method: r.method,
+        ip: r.ip || '',
+        ua: r.ua || '',
+        createdAt: r.created_at || '',
+      }))
+  } catch (_) {
+    return []
+  }
+}
+
+function listHostsAdmin({ q = '', page = 1, pageSize = 30 } = {}) {
+  ensureSchema()
+  const where = []
+  const args = []
+  const qq = String(q || '').trim()
+  if (qq) {
+    const like = `%${qq}%`
+    where.push(
+      `(a.display_name LIKE ? OR a.company LIKE ? OR a.phone LIKE ? OR a.wx_nickname LIKE ? OR CAST(a.id AS CHAR) LIKE ?)`
+    )
+    args.push(like, like, like, like, like)
+  }
+  const w = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const ps = Math.min(100, Math.max(5, Number(pageSize) || 30))
+  const pg = Math.max(1, Number(page) || 1)
+  const total = db().prepare(`SELECT COUNT(*) AS n FROM gala_account a ${w}`).get(...args).n
+  const rows = db()
+    .prepare(
+      `SELECT a.*,
+         (SELECT COUNT(*) FROM gala_event e WHERE e.account_id=a.id) AS event_count,
+         (SELECT MAX(e.updated_at) FROM gala_event e WHERE e.account_id=a.id) AS last_event_at
+       FROM gala_account a
+       ${w}
+       ORDER BY IFNULL(NULLIF(a.last_login_at,''), a.created_at) DESC, a.id DESC
+       LIMIT ? OFFSET ?`
+    )
+    .all(...args, ps, (pg - 1) * ps)
   return {
-    id: acc.id,
-    phone: acc.phone,
-    displayName: acc.display_name,
-    company: acc.company,
+    total,
+    page: pg,
+    pageSize: ps,
+    list: rows.map((r) => ({
+      ...mapAccount(r),
+      eventCount: Number(r.event_count || 0),
+      lastEventAt: r.last_event_at || '',
+    })),
+  }
+}
+
+function getHostAdminDetail(accountId) {
+  ensureSchema()
+  const acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(Number(accountId))
+  if (!acc) return null
+  const events = db()
+    .prepare(
+      `SELECT e.*,
+         (SELECT COUNT(*) FROM gala_participant p WHERE p.event_id=e.id) AS checkin_count
+       FROM gala_event e WHERE e.account_id=? ORDER BY e.id DESC`
+    )
+    .all(acc.id)
+    .map((e) => ({
+      ...mapEvent(e, 0),
+      checkinCount: Number(e.checkin_count || 0),
+    }))
+  return {
+    account: mapAccount(acc),
+    events,
+    loginLogs: listLoginLogs(acc.id, { limit: 20 }),
   }
 }
 
@@ -1597,9 +1873,16 @@ module.exports = {
   ensureSchemaAsync,
   sendSms,
   loginWithSms,
+  loginWithWeChat,
+  bindPhone,
   hostFromToken,
   getAccount,
   updateAccount,
+  listLoginLogs,
+  listHostsAdmin,
+  getHostAdminDetail,
+  recordLogin,
+  mapAccount,
   issueScreenToken,
   screenFromToken,
   listEvents,

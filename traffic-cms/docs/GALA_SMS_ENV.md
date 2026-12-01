@@ -49,6 +49,17 @@ SMS_REGION=ap-guangzhou
 # 可选
 SMS_DEV_CODE=888888
 GALA_HOST_TTL_DAYS=30
+
+# —— 微信网页登录（gala-admin；勿与小程序 WX_APPID 混用）——
+# 开放平台「网站应用」：PC 扫码 QRConnect
+WX_OPEN_WEB_APPID=
+WX_OPEN_WEB_SECRET=
+# 服务号：微信内网页授权 snsapi_userinfo
+WX_OA_APPID=
+WX_OA_SECRET=
+# 回调完整 URL（须与开放平台/公众号后台授权回调域一致）
+WX_WEB_OAUTH_REDIRECT=https://yx.linyio.com/api/gala/v1/auth/wx/callback
+# 若未设 WX_WEB_OAUTH_REDIRECT，会回退为 PUBLIC_BASE_URL + /api/gala/v1/auth/wx/callback
 ```
 
 ### 腾讯云控制台你需要准备
@@ -62,9 +73,19 @@ GALA_HOST_TTL_DAYS=30
 
 未配置短信时：服务日志会打印验证码，可用 `888888`（或 `SMS_DEV_CODE`）登录联调。
 
+### 微信网页登录你需要准备
+
+1. **开放平台 → 网站应用**：授权回调域仅填域名（如 `yx.linyio.com`）；应用审核通过后填 `WX_OPEN_WEB_APPID` / `WX_OPEN_WEB_SECRET`。
+2. **公众号 → 网页授权**：授权回调域名同业务域；填 `WX_OA_APPID` / `WX_OA_SECRET`。
+3. 建议小程序、网站应用、公众号绑在**同一开放平台账号**，以便用 **unionid** 合并主办账号。
+4. 回调 path 固定：`/api/gala/v1/auth/wx/callback`（成功后 302 回 `/gala-admin/?host_token=...`）。
+5. 缺 AppID/回调时，`/auth/wx/start` 会返回明确错误，不静默失败。可用 `GET /api/gala/v1/auth/wx/status` 检查配置是否就绪。
+
+短信登录仍可用；微信首次登录无手机号时，工作台可「绑定手机号」（不阻断控场）。运营台「用户与履约 → B端抽奖用户」可查看主办账号与场次活跃。
+
 ## API 前缀
 
-`/api/gala/v1/*`（与能量用户 token 隔离，主办方用短信会话 token）。
+`/api/gala/v1/*`（与能量用户 token 隔离，主办方用短信 / 微信会话 token）。
 
 ## 主题规则
 

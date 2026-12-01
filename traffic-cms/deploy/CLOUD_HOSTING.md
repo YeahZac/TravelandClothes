@@ -119,6 +119,9 @@ curl -s  https://qmyx.linyitech.cloud/api/traffic/v1/pay/wx/status
 | `WX_PAY_NOTIFY_URL` | `https://qmyx.linyitech.cloud/api/traffic/v1/pay/wx/notify` |
 | `DB_PASSWORD` | CynosDB root 密码 |
 | `WX_SECRET` | 小程序 AppSecret |
+| `WX_OPEN_WEB_APPID` / `WX_OPEN_WEB_SECRET` | gala-admin PC 扫码登录（开放平台网站应用） |
+| `WX_OA_APPID` / `WX_OA_SECRET` | gala-admin 微信内网页授权（服务号） |
+| `WX_WEB_OAUTH_REDIRECT` | 如 `https://yx.linyio.com/api/gala/v1/auth/wx/callback` |
 | `COS_MODE` | 生产必须 `tencent` |
 | `COS_BUCKET` | 如 `7072-prod-d7gnz9s0j20275c05-1492159324`（控制台「对象存储 → 存储配置」） |
 | `COS_REGION` | 云托管桶常用 `ap-shanghai` |

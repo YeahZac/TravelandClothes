@@ -566,6 +566,11 @@
               <button type="submit" class="btn-primary btn-block btn-lg" id="btnLogin">进入主办台</button>
             </div>
           </form>
+          <div class="actions" style="margin-top:14px;flex-direction:column;gap:8px">
+            <button type="button" class="btn-ghost btn-block" id="btnWxQrLogin">微信扫码登录</button>
+            <button type="button" class="btn-primary btn-block" id="btnWxOaLogin" style="display:none">微信一键登录</button>
+          </div>
+          <p class="auth-note" id="wxAuthHint">PC 可用微信扫码；在微信内打开本页将显示一键登录。短信登录仍可用。</p>
           <p class="auth-note">未注册手机号将自动创建主办台账号。未配置短信通道时可用开发码 <span class="pill">888888</span>。</p>
         </aside>
       </div>
@@ -768,6 +773,23 @@
           <div>
             <label for="accPhone">手机号</label>
             <input id="accPhone" disabled />
+          </div>
+          <div id="bindPhoneBox" class="hidden" style="grid-column:1/-1;padding:12px;border:1px solid rgba(0,0,0,.08);border-radius:12px">
+            <p class="muted" style="margin:0 0 10px">微信登录后可绑定手机号，便于短信备用登录。</p>
+            <div class="code-row">
+              <div>
+                <label for="bindPhone">手机号</label>
+                <input id="bindPhone" maxlength="11" placeholder="11 位手机号" inputmode="numeric" />
+              </div>
+              <button type="button" class="btn-ghost" id="btnBindSend">获取验证码</button>
+            </div>
+            <div style="margin-top:8px">
+              <label for="bindCode">验证码</label>
+              <input id="bindCode" maxlength="6" placeholder="6 位验证码" inputmode="numeric" />
+            </div>
+            <div class="actions" style="margin-top:10px">
+              <button type="button" class="btn-primary" id="btnBindPhone">绑定手机号</button>
+            </div>
           </div>
           <div>
             <label for="accDisplayName">称呼</label>
@@ -1053,9 +1075,39 @@
       const phone = document.getElementById('accPhone')
       const name = document.getElementById('accDisplayName')
       const co = document.getElementById('accCompany')
-      if (phone) phone.value = account.phone || ''
+      const bindBox = document.getElementById('bindPhoneBox')
+      if (phone) phone.value = account.phoneBound ? (account.phone || '') : '未绑定（微信登录）'
       if (name) name.value = account.displayName || ''
       if (co) co.value = account.company || ''
+      if (bindBox) bindBox.classList.toggle('hidden', !!account.phoneBound)
+    }
+
+    function isWeChatUA() {
+      return /MicroMessenger/i.test(navigator.userAgent || '')
+    }
+
+    function wxStartUrl(mode) {
+      const redirect = encodeURIComponent('/gala-admin/')
+      return `${API}/auth/wx/start?mode=${mode === 'oa' ? 'oa' : 'qr'}&redirect=${redirect}`
+    }
+
+    function consumeHostTokenFromUrl() {
+      const u = new URL(location.href)
+      const ht = u.searchParams.get('host_token')
+      const wxErr = u.searchParams.get('wx_error')
+      if (ht) {
+        token = ht
+        localStorage.setItem(TOKEN_KEY, token)
+        u.searchParams.delete('host_token')
+        history.replaceState({}, '', u.pathname + u.search + u.hash)
+        toast('微信登录成功')
+      }
+      if (wxErr) {
+        setAuthError(decodeURIComponent(wxErr))
+        toast(decodeURIComponent(wxErr))
+        u.searchParams.delete('wx_error')
+        history.replaceState({}, '', u.pathname + u.search + u.hash)
+      }
     }
     function crumb(elId, leaves) {
       const el = document.getElementById(elId)
@@ -1640,6 +1692,7 @@
           }),
         })
         account = data.account
+        fillAccountForm()
         document.getElementById('who').textContent = deskName()
         document.getElementById('topMeta').textContent = (account.displayName || '') + (account.phone ? ' · ' + account.phone : '')
         const whoSub = document.getElementById('whoSub')
@@ -1648,6 +1701,65 @@
         toast('资料已保存')
       } catch (e) { toast(e.message) }
     }
+
+    const btnWxQr = document.getElementById('btnWxQrLogin')
+    const btnWxOa = document.getElementById('btnWxOaLogin')
+    if (btnWxOa && isWeChatUA()) {
+      btnWxOa.style.display = ''
+      if (btnWxQr) btnWxQr.style.display = 'none'
+    }
+    if (btnWxQr) btnWxQr.onclick = () => { location.href = wxStartUrl('qr') }
+    if (btnWxOa) btnWxOa.onclick = () => { location.href = wxStartUrl('oa') }
+
+    let bindCooldown = 0
+    const btnBindSend = document.getElementById('btnBindSend')
+    if (btnBindSend) {
+      btnBindSend.onclick = async () => {
+        if (bindCooldown > 0) return
+        try {
+          const phone = document.getElementById('bindPhone').value.trim()
+          if (!/^1\d{10}$/.test(phone)) throw new Error('请输入正确的 11 位手机号')
+          const data = await api('/auth/sms/send', { method: 'POST', body: JSON.stringify({ phone }) })
+          toast(data.hint || '验证码已发送')
+          bindCooldown = 60
+          btnBindSend.disabled = true
+          const tick = () => {
+            if (bindCooldown <= 0) {
+              btnBindSend.disabled = false
+              btnBindSend.textContent = '获取验证码'
+              return
+            }
+            btnBindSend.textContent = bindCooldown + 's'
+            bindCooldown -= 1
+            setTimeout(tick, 1000)
+          }
+          tick()
+        } catch (e) {
+          toast(e.message)
+        }
+      }
+    }
+    const btnBindPhone = document.getElementById('btnBindPhone')
+    if (btnBindPhone) {
+      btnBindPhone.onclick = async () => {
+        try {
+          const phone = document.getElementById('bindPhone').value.trim()
+          const code = document.getElementById('bindCode').value.trim()
+          const data = await api('/auth/bind-phone', {
+            method: 'POST',
+            body: JSON.stringify({ phone, code }),
+          })
+          account = data.account
+          fillAccountForm()
+          document.getElementById('topMeta').textContent =
+            (account.displayName || '') + (account.phone ? ' · ' + account.phone : '')
+          toast('手机号已绑定')
+        } catch (e) {
+          toast(e.message)
+        }
+      }
+    }
+
     document.getElementById('btnAccountBack').onclick = () => setHash('home', 0)
 
     document.getElementById('btnEvBack').onclick = () => setHash('home', 0)
@@ -1812,6 +1924,7 @@
       if (token) applyRoute().catch((e) => toast(e.message))
     })
     setAuthMode('login')
+    consumeHostTokenFromUrl()
     refreshMe()
   </script>
 </body>
