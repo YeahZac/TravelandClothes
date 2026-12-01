@@ -39,9 +39,14 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
     return null
   }
 
+  /** 短信登录暂未开通（通道审核中）；保留路由便于日后打开 */
+  const SMS_LOGIN_DISABLED = String(process.env.GALA_SMS_LOGIN_ENABLED || '').trim() !== '1'
   app.post(
     '/api/gala/v1/auth/sms/send',
     wrap(async (req, res) => {
+      if (SMS_LOGIN_DISABLED) {
+        return fail(res, 503, '短信登录暂未开通，请使用微信扫码或微信内一键登录')
+      }
       const data = await gala.sendSms(req.body && req.body.phone)
       ok(res, data)
     })
@@ -50,6 +55,9 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
   app.post(
     '/api/gala/v1/auth/sms/login',
     wrap((req, res) => {
+      if (SMS_LOGIN_DISABLED) {
+        return fail(res, 503, '短信登录暂未开通，请使用微信扫码或微信内一键登录')
+      }
       const wxOAuth = require('./services/wxWebOAuthService')
       const data = gala.loginWithSms({
         ...(req.body || {}),
@@ -113,6 +121,9 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
   app.post(
     '/api/gala/v1/auth/bind-phone',
     wrap((req, res) => {
+      if (SMS_LOGIN_DISABLED) {
+        return fail(res, 503, '短信通道暂未开通，暂无法绑定手机号')
+      }
       const id = requireHost(req, res)
       if (!id) return
       const wxOAuth = require('./services/wxWebOAuthService')

@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>免费年会抽奖系统｜活动抽奖·校园晚会抽奖签到 - 抽奖营销台</title>
-  <meta name="description" content="免费年会抽奖系统与活动抽奖签到免费系统。支持公司年会抽奖、校园活动抽奖、学校晚会抽奖、扫码签到上墙与大屏控场。浏览器零安装，短信登录即可开场。" />
+  <meta name="description" content="免费年会抽奖系统与活动抽奖签到免费系统。支持公司年会抽奖、校园活动抽奖、学校晚会抽奖、扫码签到上墙与大屏控场。浏览器零安装，微信登录即可开场。" />
   <meta name="keywords" content="免费年会抽奖系统,公司年会抽奖,活动抽奖,校园活动抽奖,学校晚会抽奖,晚会抽奖,活动抽奖签到免费系统,扫码签到上墙,大屏抽奖,年会签到系统" />
   <meta name="robots" content="index,follow" />
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="zh_CN" />
   <meta property="og:title" content="免费年会抽奖系统｜公司年会·校园晚会活动抽奖" />
-  <meta property="og:description" content="公司年会抽奖、校园活动抽奖、学校晚会抽奖：扫码签到、大屏开奖，主办方短信登录即可控场。" />
+  <meta property="og:description" content="公司年会抽奖、校园活动抽奖、学校晚会抽奖：扫码签到、大屏开奖，主办方微信登录即可控场。" />
   <link rel="canonical" href="" id="canonicalLink" />
   <script type="application/ld+json">
   {"@context":"https://schema.org","@type":"SoftwareApplication","name":"免费年会抽奖营销台","applicationCategory":"BusinessApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"},"description":"免费年会抽奖、活动抽奖、校园活动抽奖与学校晚会抽奖签到系统，支持扫码上墙与大屏控场。","inLanguage":"zh-CN"}
@@ -506,7 +506,7 @@
             公司年会、校园晚会、品牌活动：扫码签到上墙、大屏开奖、奖品按人分配。浏览器即可用，零安装。
           </p>
           <ul class="check-list" aria-label="核心能力">
-            <li>手机号短信登录，马上建场</li>
+            <li>微信扫码登录，马上建场</li>
             <li>嘉宾扫码签到，实时上墙</li>
             <li>主持人停止揭晓，节奏可控</li>
             <li>测试模式可彩排，正式场不串号</li>
@@ -524,7 +524,7 @@
               本抽奖营销台是一套可在浏览器直接使用的<strong>免费年会抽奖系统</strong>，
               覆盖<strong>公司年会抽奖</strong>、<strong>活动抽奖</strong>、<strong>校园活动抽奖</strong>、
               <strong>学校晚会抽奖</strong>以及品牌发布会、经销商大会等需要「签到 + 抽奖 + 大屏」的场景。
-              主办方短信登录或注册后即可创建场次、配置奖品、打开大屏；参与者微信扫码签到，无需下载抽奖软件。
+              主办方微信登录后即可创建场次、配置奖品、打开大屏；参与者微信扫码签到，无需下载抽奖软件。
             </p>
             <p>
               关键词：免费年会抽奖系统、公司年会抽奖、活动抽奖、校园活动抽奖、学校晚会抽奖、
@@ -536,42 +536,27 @@
 
         <aside class="auth-rail" aria-labelledby="authHeading">
           <h2 id="authHeading">登录主办台</h2>
-          <p class="muted" id="authLead">手机号 + 验证码，进入控场工作台。</p>
-          <div class="auth-tabs" role="tablist" aria-label="登录或注册">
-            <button type="button" role="tab" id="tabLogin" aria-selected="true" aria-controls="authForm">登录</button>
-            <button type="button" role="tab" id="tabRegister" aria-selected="false" aria-controls="authForm">注册</button>
-          </div>
+          <p class="muted" id="authLead">微信扫码或微信内一键授权，进入控场工作台。</p>
           <div class="auth-error" id="authError" role="alert"></div>
-          <form id="authForm" class="auth-fields" autocomplete="on">
-            <div>
-              <label for="phone">手机号</label>
-              <input id="phone" name="phone" maxlength="11" placeholder="11 位中国大陆手机号" autocomplete="tel" inputmode="numeric" required />
-            </div>
-            <div class="code-row">
-              <div>
-                <label for="smsCode">短信验证码</label>
-                <input id="smsCode" name="smsCode" maxlength="6" placeholder="6 位验证码" inputmode="numeric" autocomplete="one-time-code" required />
-              </div>
-              <button type="button" class="btn-ghost" id="btnSend">获取验证码</button>
-            </div>
-            <div id="wrapName" class="hidden">
-              <label for="displayName">称呼</label>
-              <input id="displayName" name="displayName" placeholder="如：张经理" autocomplete="nickname" />
-            </div>
-            <div id="wrapCompany" class="hidden">
-              <label for="company">公司 / 营销台名称</label>
-              <input id="company" name="company" placeholder="如：星河科技年会抽奖台（登录后作为台头）" autocomplete="organization" />
-            </div>
-            <div class="actions" style="margin-top:4px">
-              <button type="submit" class="btn-primary btn-block btn-lg" id="btnLogin">进入主办台</button>
-            </div>
-          </form>
-          <div class="actions" style="margin-top:14px;flex-direction:column;gap:8px">
-            <button type="button" class="btn-ghost btn-block" id="btnWxQrLogin">微信扫码登录</button>
-            <button type="button" class="btn-primary btn-block" id="btnWxOaLogin" style="display:none">微信一键登录</button>
+          <div class="actions" style="margin-top:8px;flex-direction:column;gap:10px">
+            <button type="button" class="btn-primary btn-block btn-lg" id="btnWxQrLogin">微信扫码登录</button>
+            <button type="button" class="btn-primary btn-block btn-lg" id="btnWxOaLogin" style="display:none">微信一键登录</button>
           </div>
-          <p class="auth-note" id="wxAuthHint">PC 可用微信扫码；在微信内打开本页将显示一键登录。短信登录仍可用。</p>
-          <p class="auth-note">未注册手机号将自动创建主办台账号。未配置短信通道时可用开发码 <span class="pill">888888</span>。</p>
+          <p class="auth-note" id="wxAuthHint">电脑端请用微信扫码；微信内打开本页将自动识别并一键登录。</p>
+          <p class="auth-note">首次微信登录将自动创建主办台账号。短信登录暂未开通，稍后上线。</p>
+          <!-- 短信登录表单暂隐藏，通道通过后再开 -->
+          <form id="authForm" class="auth-fields hidden" autocomplete="on" aria-hidden="true">
+            <input id="phone" name="phone" maxlength="11" tabindex="-1" />
+            <input id="smsCode" name="smsCode" maxlength="6" tabindex="-1" />
+            <input id="displayName" name="displayName" tabindex="-1" />
+            <input id="company" name="company" tabindex="-1" />
+            <button type="submit" id="btnLogin" tabindex="-1">进入主办台</button>
+          </form>
+          <button type="button" id="tabLogin" class="hidden" tabindex="-1" aria-hidden="true">登录</button>
+          <button type="button" id="tabRegister" class="hidden" tabindex="-1" aria-hidden="true">注册</button>
+          <button type="button" id="btnSend" class="hidden" tabindex="-1" aria-hidden="true">获取验证码</button>
+          <div id="wrapName" class="hidden"></div>
+          <div id="wrapCompany" class="hidden"></div>
         </aside>
       </div>
     </section>
@@ -775,20 +760,12 @@
             <input id="accPhone" disabled />
           </div>
           <div id="bindPhoneBox" class="hidden" style="grid-column:1/-1;padding:12px;border:1px solid rgba(0,0,0,.08);border-radius:12px">
-            <p class="muted" style="margin:0 0 10px">微信登录后可绑定手机号，便于短信备用登录。</p>
-            <div class="code-row">
-              <div>
-                <label for="bindPhone">手机号</label>
-                <input id="bindPhone" maxlength="11" placeholder="11 位手机号" inputmode="numeric" />
-              </div>
-              <button type="button" class="btn-ghost" id="btnBindSend">获取验证码</button>
-            </div>
-            <div style="margin-top:8px">
-              <label for="bindCode">验证码</label>
-              <input id="bindCode" maxlength="6" placeholder="6 位验证码" inputmode="numeric" />
-            </div>
-            <div class="actions" style="margin-top:10px">
-              <button type="button" class="btn-primary" id="btnBindPhone">绑定手机号</button>
+            <p class="muted" style="margin:0">短信通道开通后可在此绑定手机号；当前仅支持微信登录。</p>
+            <div class="hidden" aria-hidden="true">
+              <input id="bindPhone" maxlength="11" tabindex="-1" />
+              <button type="button" id="btnBindSend" tabindex="-1">获取验证码</button>
+              <input id="bindCode" maxlength="6" tabindex="-1" />
+              <button type="button" id="btnBindPhone" tabindex="-1">绑定手机号</button>
             </div>
           </div>
           <div>
@@ -1079,7 +1056,8 @@
       if (phone) phone.value = account.phoneBound ? (account.phone || '') : '未绑定（微信登录）'
       if (name) name.value = account.displayName || ''
       if (co) co.value = account.company || ''
-      if (bindBox) bindBox.classList.toggle('hidden', !!account.phoneBound)
+      // 短信未开通：仅提示，不展示绑手机表单
+      if (bindBox) bindBox.classList.add('hidden')
     }
 
     function isWeChatUA() {
@@ -1704,9 +1682,14 @@
 
     const btnWxQr = document.getElementById('btnWxQrLogin')
     const btnWxOa = document.getElementById('btnWxOaLogin')
-    if (btnWxOa && isWeChatUA()) {
-      btnWxOa.style.display = ''
+    const inWeChat = isWeChatUA()
+    if (inWeChat) {
+      if (btnWxOa) btnWxOa.style.display = ''
       if (btnWxQr) btnWxQr.style.display = 'none'
+      const lead = document.getElementById('authLead')
+      if (lead) lead.textContent = '已识别微信环境，可一键授权登录。'
+      const hint = document.getElementById('wxAuthHint')
+      if (hint) hint.textContent = '正在准备微信授权…若未跳转请点下方按钮。'
     }
     if (btnWxQr) btnWxQr.onclick = () => { location.href = wxStartUrl('qr') }
     if (btnWxOa) btnWxOa.onclick = () => { location.href = wxStartUrl('oa') }
@@ -1925,7 +1908,14 @@
     })
     setAuthMode('login')
     consumeHostTokenFromUrl()
-    refreshMe()
+    // 微信内未登录时自动走公众号授权（出错回跳后不再自动跳，避免死循环）
+    const uBoot = new URL(location.href)
+    const wxBootErr = uBoot.searchParams.get('wx_error')
+    if (inWeChat && !token && !wxBootErr) {
+      location.href = wxStartUrl('oa')
+    } else {
+      refreshMe()
+    }
   </script>
 </body>
 </html>
