@@ -166,6 +166,11 @@ function ensureSchema() {
   `)
   migrateGalaColumns(d)
   schemaReady = true
+  try {
+    ensureDefaultPasswordHost()
+  } catch (e) {
+    console.warn('[gala] seed default host', e && e.message)
+  }
 }
 
 function migrateGalaColumns(d) {
@@ -187,6 +192,7 @@ function migrateGalaColumns(d) {
     ['gala_account', 'last_login_at', `TEXT NOT NULL DEFAULT ''`],
     ['gala_account', 'last_login_ip', `TEXT NOT NULL DEFAULT ''`],
     ['gala_account', 'register_ip', `TEXT NOT NULL DEFAULT ''`],
+    ['gala_account', 'password_hash', `TEXT NOT NULL DEFAULT ''`],
   ]
   for (const [table, col, def] of alters) {
     try {
@@ -423,6 +429,7 @@ async function ensureSchemaAsync() {
     ['gala_account', 'last_login_at', `VARCHAR(40) NOT NULL DEFAULT ''`],
     ['gala_account', 'last_login_ip', `VARCHAR(64) NOT NULL DEFAULT ''`],
     ['gala_account', 'register_ip', `VARCHAR(64) NOT NULL DEFAULT ''`],
+    ['gala_account', 'password_hash', `VARCHAR(191) NOT NULL DEFAULT ''`],
   ]
   for (const [table, col, def] of mysqlAlters) {
     await run(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`)
@@ -444,6 +451,11 @@ async function ensureSchemaAsync() {
     console.warn('[gala] mysql backfill', e && e.message)
   }
   schemaReady = true
+  try {
+    ensureDefaultPasswordHost()
+  } catch (e) {
+    console.warn('[gala] seed default host', e && e.message)
+  }
 }
 
 function db() {
@@ -459,6 +471,75 @@ function absMedia(url) {
 }
 
 /* ---------- host auth ---------- */
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex')
+  const hash = crypto.scryptSync(String(password), salt, 32).toString('hex')
+  return `scrypt$${salt}$${hash}`
+}
+
+function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$')
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false
+  try {
+    const want = Buffer.from(parts[2], 'hex')
+    const got = crypto.scryptSync(String(password), parts[1], 32)
+    if (want.length !== got.length) return false
+    return crypto.timingSafeEqual(want, got)
+  } catch (_) {
+    return false
+  }
+}
+
+/** 开发/过渡默认主办账号（账号密码登录）；调用方须已 ensureSchema */
+function ensureDefaultPasswordHost() {
+  const d = dbMod.open()
+  const phone = String(process.env.GALA_DEFAULT_HOST_PHONE || '15918651523').replace(/\D/g, '')
+  const password = String(process.env.GALA_DEFAULT_HOST_PASSWORD || '999999')
+  if (!/^1\d{10}$/.test(phone) || !password) return
+  const now = nowIso()
+  let acc = d.prepare(`SELECT * FROM gala_account WHERE phone=?`).get(phone)
+  if (!acc) {
+    const ph = hashPassword(password)
+    const info = d
+      .prepare(
+        `INSERT INTO gala_account
+         (phone, display_name, company, password_hash, login_method, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?)`
+      )
+      .run(phone, '默认主办', '抽奖营销台', ph, 'password', now, now)
+    console.log('[gala] seeded default host', phone, 'id=', info.lastInsertRowid)
+    return
+  }
+  if (!String(acc.password_hash || '').trim()) {
+    d.prepare(
+      `UPDATE gala_account SET password_hash=?, login_method=COALESCE(NULLIF(login_method,''),'password'), updated_at=? WHERE id=?`
+    ).run(hashPassword(password), now, acc.id)
+  }
+}
+
+function loginWithPassword({ account = '', password = '', ip = '', ua = '' } = {}) {
+  ensureSchema()
+  ensureDefaultPasswordHost()
+  const login = String(account || '').trim()
+  const pwd = String(password || '')
+  if (!login) throw new Error('请输入账号')
+  if (!pwd) throw new Error('请输入密码')
+  const mobile = login.replace(/\D/g, '')
+  let acc = null
+  if (/^1\d{10}$/.test(mobile)) {
+    acc = db().prepare(`SELECT * FROM gala_account WHERE phone=?`).get(mobile)
+  }
+  if (!acc) {
+    acc = db().prepare(`SELECT * FROM gala_account WHERE phone=?`).get(login)
+  }
+  if (!acc || !acc.password_hash || !verifyPassword(pwd, acc.password_hash)) {
+    throw new Error('账号或密码错误')
+  }
+  recordLogin(acc.id, { method: 'password', ip, ua })
+  const token = issueHostToken(acc.id)
+  return { token, account: getAccount(acc.id) }
+}
 
 function issueHostToken(accountId) {
   ensureSchema()
@@ -1873,8 +1954,10 @@ module.exports = {
   ensureSchemaAsync,
   sendSms,
   loginWithSms,
+  loginWithPassword,
   loginWithWeChat,
   bindPhone,
+  ensureDefaultPasswordHost,
   hostFromToken,
   getAccount,
   updateAccount,

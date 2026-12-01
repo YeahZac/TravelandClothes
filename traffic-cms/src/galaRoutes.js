@@ -45,7 +45,7 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
     '/api/gala/v1/auth/sms/send',
     wrap(async (req, res) => {
       if (SMS_LOGIN_DISABLED) {
-        return fail(res, 503, '短信登录暂未开通，请使用微信扫码或微信内一键登录')
+        return fail(res, 503, '短信登录暂未开通，请使用账号密码登录')
       }
       const data = await gala.sendSms(req.body && req.body.phone)
       ok(res, data)
@@ -56,11 +56,26 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
     '/api/gala/v1/auth/sms/login',
     wrap((req, res) => {
       if (SMS_LOGIN_DISABLED) {
-        return fail(res, 503, '短信登录暂未开通，请使用微信扫码或微信内一键登录')
+        return fail(res, 503, '短信登录暂未开通，请使用账号密码登录')
       }
       const wxOAuth = require('./services/wxWebOAuthService')
       const data = gala.loginWithSms({
         ...(req.body || {}),
+        ip: wxOAuth.clientIp(req),
+        ua: String(req.headers['user-agent'] || '').slice(0, 500),
+      })
+      ok(res, data)
+    })
+  )
+
+  /** 账号密码登录（过渡期主入口） */
+  app.post(
+    '/api/gala/v1/auth/password/login',
+    wrap((req, res) => {
+      const wxOAuth = require('./services/wxWebOAuthService')
+      const data = gala.loginWithPassword({
+        account: (req.body && (req.body.account || req.body.phone || req.body.username)) || '',
+        password: (req.body && req.body.password) || '',
         ip: wxOAuth.clientIp(req),
         ua: String(req.headers['user-agent'] || '').slice(0, 500),
       })
