@@ -8,9 +8,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
-    /* Hallmark · genre: atmospheric · macrostructure: Marquee Hero · theme: Lumen (Night Foundry)
-     * tone: luxury · nav: N9 · footer: none · enrichment: none
-     * pre-emit critique: P5 H5 E4 S4 R4 V5
+    /* Hallmark · component: roster-grid · genre: atmospheric · theme: Lumen (Night Foundry)
+     * states: default · hover · focus · active · disabled · loading · error · success
+     * contrast: pass (46–50)
+     * pre-emit critique: P4 H5 E5 S5 R4 V3
      */
     :root {
       --font-display: "Noto Serif SC", ui-serif, Georgia, serif;
@@ -19,6 +20,9 @@
       --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
       --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
       --dur: 220ms;
+      --roster-cell: 120px;
+      --roster-gap: 18px;
+      --roster-name: 14px;
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; overflow-x: clip; }
@@ -342,18 +346,24 @@
     }
     .slots {
       position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
-      display: flex; flex-wrap: wrap; justify-content: center;
-      gap: clamp(20px, 2.8vw, 42px) clamp(22px, 3vw, 48px); z-index: 6;
-      width: min(94vw, 1280px);
+      display: flex; flex-direction: row; flex-wrap: wrap;
+      justify-content: center; align-content: center; align-items: flex-start;
+      gap: var(--roster-gap); z-index: 6;
+      width: min(94vw, 1400px);
+      max-height: 68vh;
+      overflow: auto;
+      padding: 4px 8px;
     }
     /* 待机盲盒（待开奖不变） */
     .slot {
       position: relative;
-      width: min(20vw, 248px); height: min(20vw, 248px);
+      flex: 0 0 auto;
+      width: var(--roster-cell);
+      height: var(--roster-cell);
+      min-width: 0;
       perspective: 1100px;
       filter: drop-shadow(0 18px 28px oklch(8% 0.05 250 / 0.45));
     }
-    .slots.dense .slot { width: min(15vw, 168px); height: min(15vw, 168px); }
     .slot-flip {
       position: relative; width: 100%; height: 100%;
       transform-style: preserve-3d;
@@ -369,11 +379,13 @@
     }
     /* 照片卡：滚动翻页 + 揭晓结果（参考图竖版圆角照） */
     .photo-slot {
-      width: min(14vw, 168px);
-      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      flex: 0 0 auto;
+      width: var(--roster-cell);
+      min-width: 0;
+      display: flex; flex-direction: column; align-items: center;
+      gap: calc(var(--roster-gap) * 0.45);
       perspective: 1000px;
     }
-    .slots.dense .photo-slot { width: min(11vw, 128px); gap: 10px; }
     .photo-frame {
       width: 100%; aspect-ratio: 3 / 4;
       border-radius: 14px; overflow: hidden;
@@ -399,7 +411,7 @@
     .photo-name {
       max-width: 100%;
       color: #fff;
-      font-size: clamp(13px, 1.15vw, 17px);
+      font-size: var(--roster-name);
       font-weight: 500;
       letter-spacing: 0.04em;
       text-align: center;
@@ -452,18 +464,20 @@
     }
     .winner-grid, .crowd-grid {
       position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
-      display: flex; flex-wrap: wrap; gap: clamp(18px, 2.4vw, 36px) clamp(20px, 2.6vw, 40px);
-      justify-content: center; width: min(94vw, 1280px); z-index: 6;
-    }
-    .crowd-grid {
-      display: flex; flex-wrap: wrap;
-      max-height: 72vh;
-      align-content: center;
+      display: flex; flex-direction: row; flex-wrap: wrap;
+      justify-content: center; align-content: center; align-items: flex-start;
+      gap: var(--roster-gap);
+      width: min(94vw, 1400px);
+      max-height: 68vh;
       overflow: auto;
+      padding: 4px 8px;
+      z-index: 6;
     }
     .crowd-cell {
       position: relative;
-      min-height: 0;
+      flex: 0 0 auto;
+      width: var(--roster-cell);
+      min-width: 0;
       padding: 0;
       border-radius: 16px;
       text-align: center;
@@ -472,11 +486,14 @@
       box-shadow: none;
     }
     .crowd-cell .box-art {
-      width: min(100%, 110px); height: min(100%, 110px); margin: 0 auto;
-      object-fit: contain; display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1;
+      margin: 0 auto;
+      object-fit: contain;
+      display: block;
       filter: drop-shadow(0 10px 18px oklch(8% 0.04 250 / 0.4));
     }
-    .crowd-grid .photo-slot { width: min(12vw, 140px); }
     .mode-dark .prize-chip {
       border-color: oklch(70% 0.08 85 / 0.5);
       background: oklch(16% 0.03 80 / 0.85);
@@ -548,7 +565,7 @@
 </head>
 <body>
   <div id="loadBanner" class="load-banner" role="status"></div>
-  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-11-25-draw-flip-v25</div>
+  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-02-roster-row-v1</div>
   <div id="app" class="mode-checkin">
     <div class="fx-fireworks" aria-hidden="true">
       <span class="fw fw1"></span>
@@ -1101,6 +1118,64 @@
       return n > 5
     }
 
+    /**
+     * 横排花名册：按人数自适应缩小格子，一排放不下则换行，保持间距。
+     * kind: 'box' 正方形盲盒；'photo' 竖版头像+姓名
+     */
+    function layoutRoster(el, count, kind) {
+      if (!el) return
+      const n = Math.max(1, Number(count) || 1)
+      const k = kind || 'box'
+      const maxW = Math.max(280, Math.min(el.clientWidth || window.innerWidth * 0.94, 1400) - 16)
+      const maxH = Math.max(220, window.innerHeight * 0.62)
+      const key = `${n}|${k}|${Math.round(maxW)}|${Math.round(maxH)}`
+      if (el.dataset.rosterKey === key) return
+      const gap = n >= 28 ? 8 : n >= 16 ? 12 : n >= 8 ? 16 : 20
+      const aspectH = k === 'photo' ? 1.42 : 1.02
+      let best = 56
+      for (let size = 220; size >= 48; size -= 2) {
+        const cols = Math.max(1, Math.floor((maxW + gap) / (size + gap)))
+        const rows = Math.ceil(n / cols)
+        const totalW = cols * size + (cols - 1) * gap
+        const totalH = rows * (size * aspectH) + (rows - 1) * gap
+        if (totalW <= maxW + 1 && totalH <= maxH) {
+          best = size
+          break
+        }
+      }
+      const nameSize = Math.max(10, Math.min(17, Math.round(best * 0.12)))
+      el.style.setProperty('--roster-cell', `${best}px`)
+      el.style.setProperty('--roster-gap', `${gap}px`)
+      el.style.setProperty('--roster-name', `${nameSize}px`)
+      el.dataset.rosterKey = key
+      el.dataset.rosterCount = String(n)
+      el.dataset.rosterKind = k
+    }
+
+    function layoutRosterSoon(el, count, kind) {
+      layoutRoster(el, count, kind)
+      requestAnimationFrame(() => layoutRoster(el, count, kind))
+    }
+
+    function relayoutVisibleRoster() {
+      const blue = document.getElementById('blueSlots')
+      const dark = document.getElementById('darkGrid')
+      const bluePanel = document.getElementById('panel-blue')
+      const darkPanel = document.getElementById('panel-dark')
+      if (blue && bluePanel && !bluePanel.classList.contains('hidden')) {
+        delete blue.dataset.rosterKey
+        const n = blue.children.length || revealCount(currentRound())
+        const kind = blue.querySelector('.photo-slot') ? 'photo' : 'box'
+        layoutRoster(blue, n, kind)
+      }
+      if (dark && darkPanel && !darkPanel.classList.contains('hidden')) {
+        delete dark.dataset.rosterKey
+        const n = dark.children.length || revealCount(currentRound())
+        const kind = dark.querySelector('.photo-slot') ? 'photo' : 'box'
+        layoutRoster(dark, n, kind)
+      }
+    }
+
     function winnersForSelected() {
       const round = currentRound()
       return ((snap && snap.winners) || []).filter((w) => !w.voided && (!round || !w.roundId || String(w.roundId) === String(round.id)))
@@ -1274,8 +1349,8 @@
       }
       if (spinningNow) rollCursor = (rollCursor + 1) % Math.max(pool.length, 1)
       box.innerHTML = cells.join('')
-      if (n >= 4) box.classList.add('dense')
-      else box.classList.remove('dense')
+      const kind = spinningNow || list.length ? 'photo' : 'box'
+      layoutRosterSoon(box, n, kind)
     }
 
     function renderCrowd(spinningNow, winners, opts) {
@@ -1298,6 +1373,7 @@
         grid.innerHTML = list
           .map((w) => photoSlotHtml(w, { reveal }))
           .join('')
+        layoutRosterSoon(grid, list.length, 'photo')
         return
       }
       grid.className = 'crowd-grid'
@@ -1314,6 +1390,7 @@
       }
       if (spinningNow) rollCursor = (rollCursor + 1) % Math.max(pool.length, 1)
       grid.innerHTML = cells.join('')
+      layoutRosterSoon(grid, n, spinningNow ? 'photo' : 'box')
     }
 
     function showStandby() {
@@ -1565,6 +1642,12 @@
         setLoadBanner('大屏数据未取到：' + reason + ' · 场次 ' + code + ' · API ' + API)
       }
     }
+
+    let rosterResizeTimer = null
+    window.addEventListener('resize', () => {
+      if (rosterResizeTimer) clearTimeout(rosterResizeTimer)
+      rosterResizeTimer = setTimeout(relayoutVisibleRoster, 80)
+    })
 
     if (!code) {
       document.body.innerHTML = '<div style="min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font-family:system-ui;padding:40px;text-align:center"><div><div style="font-size:14px;letter-spacing:.2em;opacity:.6;margin-bottom:12px">GALA SCREEN</div><div style="font-size:22px">缺少场次参数 code<br/>请从主办方后台「打开大屏」进入</div></div></div>'
