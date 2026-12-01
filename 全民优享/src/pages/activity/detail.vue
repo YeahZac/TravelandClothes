@@ -135,12 +135,13 @@ function switchTab(k) {
 
 async function load() {
   try {
-    const data = await request({ url: `/api/traffic/v1/activities/${actId}`, method: 'GET' })
+    const data = await request(`/api/traffic/v1/activities/${actId}`, { method: 'GET', noCache: true })
     activity.value = data.activity
     recommend.value = data.recommend || []
     uni.setNavigationBarTitle({ title: (data.activity && data.activity.title) || '活动详情' })
   } catch (e) {
-    err.value = (e && e.message) || '加载失败'
+    const msg = (e && e.message) || '加载失败'
+    err.value = /下架|不存在/.test(msg) ? '活动不存在或已下架' : msg
   }
 }
 

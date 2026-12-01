@@ -42,6 +42,7 @@ const DEFAULT_GET_TTL = {
   '/api/traffic/v1/steps/status': 15 * 1000,
   '/api/traffic/v1/steps/history': 60 * 1000,
   '/api/traffic/v1/activity/feed': 30 * 1000,
+  '/api/traffic/v1/activities': 20 * 1000,
   '/api/traffic/v1/articles/notices': 45 * 1000,
   '/api/traffic/v1/tasks/today': 20 * 1000,
   '/api/traffic/v1/friends': 25 * 1000,
@@ -146,6 +147,8 @@ function viaHttps(path, options = {}) {
           const err = new Error((body && body.msg) || `HTTP ${res.statusCode}`)
           err.statusCode = res.statusCode
           err.code = body && body.code
+          err.data = body && body.data
+          err.needRelogin = !!(body && body.data && body.data.needRelogin)
           reject(err)
         }
       },
@@ -175,10 +178,10 @@ function viaCallContainer(path, options = {}) {
         },
         // GET 参数已在 path query 中；勿再塞空 data 干扰部分网关
         data: method === 'GET' ? undefined : options.data || {},
-        // 云调用真机常挂满 10–12s 才 fail；硬顶 4.5s，好尽快串行切 HTTPS（yx.linyio.com 实测 <1s）
+        // GET 硬顶 4.5s 便于快切 HTTPS；写操作（步数 prepare/sync 等）允许更高，避免冷启解密超时
         timeout: Math.min(
           Number(options.cloudTimeout || options.timeout) || (method === 'GET' ? 4500 : 6000),
-          4500
+          method === 'GET' ? 4500 : 15000
         ),
         success(res) {
           const body = res.data
@@ -192,6 +195,8 @@ function viaCallContainer(path, options = {}) {
             const err = new Error((body && body.msg) || `云托管 ${res.statusCode}`)
             err.statusCode = res.statusCode
             err.code = body && body.code
+            err.data = body && body.data
+            err.needRelogin = !!(body && body.data && body.data.needRelogin)
             reject(err)
           }
         },
@@ -211,10 +216,11 @@ function viaCallContainer(path, options = {}) {
 
 /** 自定义域会对 POST /auth/login 挂死，禁止回退到该路径 */
 function httpsFallbackPath(path) {
-  if (path === '/api/traffic/v1/auth/login' || path.startsWith('/api/traffic/v1/auth/login?')) {
+  const p = String(path || '')
+  if (p === '/api/traffic/v1/auth/login' || p.startsWith('/api/traffic/v1/auth/login?')) {
     return '/api/traffic/v1/auth/session'
   }
-  return path
+  return p
 }
 
 /**
@@ -461,6 +467,16 @@ function fetchAndCache(path, options, key, ttl) {
  * }} [options]
  */
 export function request(path, options = {}) {
+  // 兼容误写成 request({ url, method, data }) 的调用（活动页曾因此触发 path.startsWith）
+  if (path && typeof path === 'object' && !Array.isArray(path)) {
+    const packed = path
+    path = packed.url || packed.path || ''
+    options = { ...packed, ...options }
+    delete options.url
+    delete options.path
+  }
+  path = String(path || '')
+  if (!path) return Promise.reject(new Error('缺少请求路径'))
   const method = (options.method || 'GET').toUpperCase()
   const key = cacheKey(method, path)
   const ttl = method === 'GET' ? resolveTtl(path, options) : 0

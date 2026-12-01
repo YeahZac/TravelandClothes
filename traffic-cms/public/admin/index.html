@@ -622,7 +622,7 @@
         <button class="nav" data-view="audit">操作审计</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-activities-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-audit-refund-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1301,12 +1301,12 @@
             </div>
 
             <h3 style="margin:18px 0 8px">票种</h3>
-            <p class="hint">价格单位：元。0=免费。可勾选「需审核」。</p>
+            <p class="hint">价格单位：元。0=免费。默认不需审核；勾选「需审核」后才显示审核提示。付费票审核拒绝会自动发起微信退款。</p>
             <div id="actTicketEditor"></div>
             <button type="button" class="ghost" id="btnActAddTicket" style="margin-top:8px">+ 添加票种</button>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">key 建议英文；必填打勾。类型：text / phone / textarea。</p>
+            <p class="hint">默认 1 项，可继续添加。key 建议英文；类型：text / phone / textarea。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -6021,14 +6021,14 @@
         <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
           <div><label>名称</label><input data-at="${i}" data-k="name" value="${esc(t.name || '')}" /></div>
           <div><label>价格(元)</label><input data-at="${i}" data-k="priceYuan" type="number" step="0.01" value="${Number(t.priceYuan) || 0}" /></div>
-          <div><label>需审核</label>
+          <div><label>需主办方审核</label>
             <select data-at="${i}" data-k="needAudit">
               <option value="0" ${t.needAudit ? '' : 'selected'}>否</option>
               <option value="1" ${t.needAudit ? 'selected' : ''}>是</option>
             </select>
           </div>
           <div><label>库存</label><input data-at="${i}" data-k="stock" type="number" value="${Number(t.stock) || 9999}" /></div>
-          <div class="full"><label>审核提示</label><input data-at="${i}" data-k="auditHint" value="${esc(t.auditHint || '订购此票种需要主办方审核')}" /></div>
+          ${t.needAudit ? `<div class="full"><label>审核提示（小程序票种下展示）</label><input data-at="${i}" data-k="auditHint" value="${esc(t.auditHint || '订购此票种需要主办方审核')}" placeholder="订购此票种需要主办方审核" /></div>` : ''}
           <div><button type="button" class="ghost" data-del-at="${i}">删除</button></div>
         </div>`).join('') || '<p class="muted">暂无票种，请添加</p>'
       box.querySelectorAll('[data-at]').forEach((el) => {
@@ -6036,8 +6036,14 @@
           const i = Number(el.dataset.at)
           const k = el.dataset.k
           if (!actDraftTickets[i]) return
-          if (k === 'needAudit') actDraftTickets[i].needAudit = el.value === '1'
-          else if (k === 'priceYuan' || k === 'stock') actDraftTickets[i][k] = Number(el.value) || 0
+          if (k === 'needAudit') {
+            actDraftTickets[i].needAudit = el.value === '1'
+            if (!actDraftTickets[i].needAudit) actDraftTickets[i].auditHint = ''
+            else if (!actDraftTickets[i].auditHint) actDraftTickets[i].auditHint = '订购此票种需要主办方审核'
+            renderActTickets()
+            return
+          }
+          if (k === 'priceYuan' || k === 'stock') actDraftTickets[i][k] = Number(el.value) || 0
           else actDraftTickets[i][k] = el.value
         }
       })
@@ -6109,17 +6115,29 @@
               <td>${esc(a.regionText || '')}</td>
               <td>${esc(a.priceText || '')}</td>
               <td>${Number(a.registerCount || 0)}</td>
-              <td><span class="badge ${a.status === 'on' ? 'on' : 'off'}">${a.status}</span></td>
+              <td><span class="badge ${a.status === 'on' ? 'on' : 'off'}">${a.status === 'on' ? '上架' : '下架'}</span></td>
               <td>
                 <button type="button" data-edit-act="${a.id}">编辑</button>
+                <button type="button" class="ghost" data-toggle-act="${a.id}" data-st="${a.status === 'on' ? 'off' : 'on'}">${a.status === 'on' ? '下架' : '上架'}</button>
                 <button type="button" class="ghost" data-del-act="${a.id}">删除</button>
               </td>
             </tr>`).join('') || '<tr><td colspan="9">暂无活动</td></tr>'}
           </tbody>
         </table></div>
-        <p class="muted">共 ${Number(data.total || 0)} 场</p>`
+        <p class="muted">共 ${Number(data.total || 0)} 场 · 下架后小程序列表/详情不可见</p>`
       box.querySelectorAll('[data-edit-act]').forEach((b) => {
         b.onclick = () => openActivityEdit(Number(b.dataset.editAct)).catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-toggle-act]').forEach((b) => {
+        b.onclick = async () => {
+          const next = b.dataset.st
+          await api(`/api/traffic/v1/admin/activities/${b.dataset.toggleAct}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: next }),
+          })
+          toast(next === 'on' ? '已上架' : '已下架')
+          loadActivities().catch((e) => toast(e.message))
+        }
       })
       box.querySelectorAll('[data-del-act]').forEach((b) => {
         b.onclick = async () => {
@@ -6154,15 +6172,9 @@
         document.getElementById('actOrgActs').value = '0'
         document.getElementById('actOrgFans').value = '0'
         document.getElementById('actServices').value = '代售,有条件退,主办方开票'
-        actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: true, auditHint: '订购此票种需要主办方审核', stock: 9999 }]
+        actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999 }]
         actDraftFields = [
-          { key: 'name', label: '姓名', type: 'text', required: true, hint: '', placeholder: '' },
-          { key: 'phone', label: '手机', type: 'phone', required: true, hint: '', placeholder: '' },
-          { key: 'wechat', label: '微信', type: 'text', required: true, hint: '后续会添加您的微信发送出席邀请函', placeholder: '' },
-          { key: 'company', label: '公司', type: 'text', required: true, hint: '请填写公司全称哦', placeholder: '' },
-          { key: 'business', label: '主营业务', type: 'text', required: true, hint: '请填写大致主营业务', placeholder: '' },
-          { key: 'title', label: '职位', type: 'text', required: true, hint: '', placeholder: '' },
-          { key: 'industry', label: '行业', type: 'text', required: false, hint: '', placeholder: '' },
+          { key: 'name', label: '姓名', type: 'text', required: true, hint: '', placeholder: '请输入姓名' },
         ]
         renderActTickets()
         renderActFields()
@@ -6219,10 +6231,15 @@
       const data = await api(`/api/traffic/v1/admin/activities/${activityId}/registrations?q=${encodeURIComponent(String(q).trim())}`)
       document.getElementById('actRegCount').textContent = `（${Number(data.total || 0)}）`
       const box = document.getElementById('actRegTable')
+      const auditLab = (s) => ({ pending: '待审核', approved: '已通过', rejected: '未通过', none: '—' }[s] || s)
+      const refundLab = (s) => ({ success: '已退款', processing: '退款中', none: '—', refunded: '已退款' }[s] || s || '—')
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>用户</th><th>票种</th><th>表单</th><th>金额</th><th>支付</th><th>审核</th><th>时间</th><th>操作</th></tr></thead>
-          <tbody>${(data.list || []).map((r) => `
+          <thead><tr><th>ID</th><th>用户</th><th>票种</th><th>表单</th><th>金额</th><th>支付</th><th>审核</th><th>退款</th><th>时间</th><th>操作</th></tr></thead>
+          <tbody>${(data.list || []).map((r) => {
+            const pending = r.auditStatus === 'pending'
+            const paidCash = Number(r.payCashCent) > 0 && (r.payStatus === 'paid' || r.payStatus === 'refunded')
+            return `
             <tr>
               <td>${r.id}</td>
               <td>${r.userId}<div class="muted">${esc(r.orderNo || '')}</div></td>
@@ -6230,21 +6247,27 @@
               <td style="max-width:240px;font-size:12px">${esc(JSON.stringify(r.form || {}))}</td>
               <td>${Number(r.payCashCent) <= 0 ? '免费' : ('¥' + (Number(r.payCashCent) / 100).toFixed(2))}</td>
               <td>${esc(r.payStatus)}</td>
-              <td>${esc(r.auditStatus)}</td>
+              <td><span class="badge ${r.auditStatus === 'approved' ? 'on' : r.auditStatus === 'rejected' ? 'off' : ''}">${esc(auditLab(r.auditStatus))}</span></td>
+              <td>${esc(refundLab(r.refundStatus))}${paidCash && r.auditStatus === 'rejected' && r.refundStatus !== 'success' && r.refundStatus !== 'refunded' ? '<div class="muted">拒绝后应自动退</div>' : ''}</td>
               <td>${esc(shortTime(r.createdAt))}</td>
               <td>
-                <button type="button" data-audit="${r.id}" data-st="approved">通过</button>
-                <button type="button" class="ghost" data-audit="${r.id}" data-st="rejected">拒绝</button>
+                ${pending ? `<button type="button" data-audit="${r.id}" data-st="approved">通过</button>
+                <button type="button" class="ghost" data-audit="${r.id}" data-st="rejected" title="${paidCash ? '拒绝将自动微信退款' : ''}">不通过${paidCash ? '·退款' : ''}</button>` : '<span class="muted">—</span>'}
               </td>
-            </tr>`).join('') || '<tr><td colspan="9">暂无报名</td></tr>'}
+            </tr>`
+          }).join('') || '<tr><td colspan="10">暂无报名</td></tr>'}
           </tbody></table></div>`
       box.querySelectorAll('[data-audit]').forEach((b) => {
         b.onclick = async () => {
-          await api(`/api/traffic/v1/admin/activity-registrations/${b.dataset.audit}`, {
+          const st = b.dataset.st
+          if (st === 'rejected' && !confirm('确认审核不通过？付费订单将自动发起微信退款。')) return
+          const out = await api(`/api/traffic/v1/admin/activity-registrations/${b.dataset.audit}`, {
             method: 'PATCH',
-            body: JSON.stringify({ auditStatus: b.dataset.st }),
+            body: JSON.stringify({ auditStatus: st }),
           })
-          toast('已更新审核')
+          if (out && out.warning) toast(out.warning)
+          else if (out && out.refund && out.refund.ok) toast(st === 'rejected' ? '已拒绝并退款' : '已通过')
+          else toast(st === 'approved' ? '已通过' : '已拒绝')
           loadActRegs(activityId).catch((e) => toast(e.message))
         }
       })

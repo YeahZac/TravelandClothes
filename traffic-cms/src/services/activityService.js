@@ -326,7 +326,9 @@ function mapTicket(row) {
     name: row.name || '',
     priceYuan: Number(row.price_yuan) || 0,
     needAudit: !!Number(row.need_audit),
-    auditHint: row.audit_hint || '订购此票种需要主办方审核',
+    auditHint: Number(row.need_audit)
+      ? row.audit_hint || '订购此票种需要主办方审核'
+      : String(row.audit_hint || ''),
     stock: Number(row.stock) || 0,
     status: row.status || 'on',
     sortOrder: Number(row.sort_order) || 0,
@@ -632,7 +634,10 @@ function replaceTickets(activityId, tickets) {
     if (!name) continue
     const price = Number(t.priceYuan ?? t.price_yuan) || 0
     const needAudit = t.needAudit || t.need_audit ? 1 : 0
-    const auditHint = String(t.auditHint || t.audit_hint || '订购此票种需要主办方审核').trim()
+    const auditHint = needAudit
+      ? String(t.auditHint || t.audit_hint || '订购此票种需要主办方审核').trim() ||
+        '订购此票种需要主办方审核'
+      : ''
     const stock = Number(t.stock ?? 9999)
     const status = String(t.status || 'on') === 'off' ? 'off' : 'on'
     const sort = Number(t.sortOrder ?? t.sort_order ?? i) || i
@@ -737,35 +742,108 @@ function listRegistrationsAdmin(activityId, { page = 1, pageSize = 50, q = '' } 
       `SELECT * FROM activity_registration ${w} ORDER BY id DESC LIMIT ? OFFSET ?`
     )
     .all(...args, ps, (pg - 1) * ps)
+  const refundMap = refundMetaByOrderNos(rows.map((r) => r.order_no))
   return {
     total,
     page: pg,
     pageSize: ps,
-    list: rows.map((r) => ({
-      id: r.id,
-      activityId: r.activity_id,
-      userId: r.user_id,
-      orderNo: r.order_no || '',
-      ticketIds: parseJson(r.ticket_ids_json, []),
-      ticketNames: r.ticket_names || '',
-      qty: Number(r.qty) || 1,
-      payCashCent: Number(r.pay_cash_cent) || 0,
-      payStatus: r.pay_status || 'unpaid',
-      auditStatus: r.audit_status || 'none',
-      form: parseJson(r.form_json, {}),
-      createdAt: r.created_at || '',
-      updatedAt: r.updated_at || '',
-    })),
+    list: rows.map((r) => mapRegistrationAdmin(r, refundMap.get(r.order_no))),
   }
+}
+
+function mapRegistrationAdmin(r, refundMeta = null) {
+  const refundStatus =
+    (refundMeta && refundMeta.refund_status) ||
+    (r.pay_status === 'refunded' ? 'success' : 'none')
+  return {
+    id: r.id,
+    activityId: r.activity_id,
+    userId: r.user_id,
+    orderNo: r.order_no || '',
+    ticketIds: parseJson(r.ticket_ids_json, []),
+    ticketNames: r.ticket_names || '',
+    qty: Number(r.qty) || 1,
+    payCashCent: Number(r.pay_cash_cent) || 0,
+    payStatus: r.pay_status || 'unpaid',
+    auditStatus: r.audit_status || 'none',
+    refundStatus,
+    form: parseJson(r.form_json, {}),
+    createdAt: r.created_at || '',
+    updatedAt: r.updated_at || '',
+  }
+}
+
+function refundMetaByOrderNos(orderNos) {
+  const nos = [...new Set((orderNos || []).map((x) => String(x || '').trim()).filter(Boolean))]
+  const map = new Map()
+  if (!nos.length) return map
+  try {
+    const ph = nos.map(() => '?').join(',')
+    const rows = db()
+      .prepare(
+        `SELECT order_no, pay_status, refund_status, refund_cent, wx_refund_id FROM redeem_order WHERE order_no IN (${ph})`
+      )
+      .all(...nos)
+    for (const row of rows) map.set(row.order_no, row)
+  } catch (_) {}
+  return map
 }
 
 function setRegistrationAudit(id, auditStatus) {
   ensureSchema()
   const st = String(auditStatus || '').trim()
   if (!['pending', 'approved', 'rejected', 'none'].includes(st)) throw new Error('审核状态无效')
+  const row = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
+  if (!row) throw new Error('报名不存在')
   const now = nowIso()
   db().prepare(`UPDATE activity_registration SET audit_status=?, updated_at=? WHERE id=?`).run(st, now, Number(id))
   return db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
+}
+
+/**
+ * 审核写库；拒绝且已付现金时发起微信退款，并把报名 pay_status 标为 refunded（回调成功后与订单一致）。
+ */
+async function setRegistrationAuditAsync(id, auditStatus) {
+  const updated = await dbMod.runSync(() => setRegistrationAudit(id, auditStatus))
+  const st = String(auditStatus || '').trim()
+  const payCent = Number(updated.pay_cash_cent) || 0
+  const paid = updated.pay_status === 'paid' || updated.pay_status === 'refunded'
+  let refund = null
+  if (st === 'rejected' && payCent > 0 && paid && updated.order_no) {
+    try {
+      const wxPay = require('./wxPayService')
+      refund = await wxPay.createRefund({
+        orderNo: updated.order_no,
+        reason: '活动报名审核未通过自动退款',
+      })
+      if (refund && refund.ok) {
+        await dbMod.runSync(() => {
+          db()
+            .prepare(`UPDATE activity_registration SET pay_status='refunded', updated_at=? WHERE id=?`)
+            .run(nowIso(), Number(id))
+        })
+        updated.pay_status = 'refunded'
+      }
+    } catch (e) {
+      refund = { ok: false, msg: (e && e.message) || '退款失败' }
+    }
+  }
+  const meta = refundMetaByOrderNos([updated.order_no]).get(updated.order_no)
+  return {
+    registration: mapRegistrationAdmin(updated, meta),
+    refund,
+  }
+}
+
+function setActivityStatus(id, status) {
+  ensureSchema()
+  const st = String(status || '') === 'off' ? 'off' : 'on'
+  const row = db().prepare(`SELECT id FROM activity WHERE id=?`).get(Number(id))
+  if (!row) throw new Error('活动不存在')
+  db()
+    .prepare(`UPDATE activity SET status=?, updated_at=? WHERE id=?`)
+    .run(st, nowIso(), Number(id))
+  return getAdmin(Number(id))
 }
 
 function validateForm(activityId, form) {
@@ -966,6 +1044,19 @@ async function fulfillPaidOrderAsync(order) {
   return dbMod.runSync(() => fulfillPaidOrder(order))
 }
 
+/** 微信退款成功后回写报名支付态（供 wxPay 回调/即时退款复用） */
+function markRefundedByOrder(orderNo) {
+  ensureSchema()
+  const ono = String(orderNo || '').trim()
+  if (!ono) return { ok: false }
+  const info = db()
+    .prepare(
+      `UPDATE activity_registration SET pay_status='refunded', updated_at=? WHERE order_no=? AND pay_cash_cent>0`
+    )
+    .run(nowIso(), ono)
+  return { ok: true, changes: Number(info.changes) || 0 }
+}
+
 function getRegistration(userId, id) {
   ensureSchema()
   const row = db()
@@ -973,10 +1064,30 @@ function getRegistration(userId, id) {
     .get(Number(id), userId)
   if (!row) return null
   const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(row.activity_id)
+  let refundStatus = row.pay_status === 'refunded' ? 'success' : 'none'
+  let refundCent = 0
+  try {
+    const ord = db()
+      .prepare(`SELECT refund_status, refund_cent, pay_status FROM redeem_order WHERE order_no=?`)
+      .get(row.order_no)
+    if (ord) {
+      refundStatus = ord.refund_status || refundStatus
+      refundCent = Number(ord.refund_cent) || 0
+      if (ord.pay_status === 'refunded' || refundStatus === 'success' || refundStatus === 'refunded') {
+        refundStatus = 'success'
+      }
+    }
+  } catch (_) {}
+  const audit = row.audit_status || 'none'
+  let statusLabel = '报名成功'
+  if (audit === 'pending') statusLabel = '待审核'
+  else if (audit === 'rejected') statusLabel = refundStatus === 'success' ? '未通过·已退款' : '审核未通过'
+  else if (audit === 'approved' || audit === 'none') statusLabel = '报名成功'
   return {
     id: row.id,
     activityId: row.activity_id,
     activityTitle: (act && act.title) || '',
+    activityStatus: (act && act.status) || 'off',
     timeText: act ? fmtDetailTime(act.start_at, act.end_at) : '',
     address: act ? act.address || [act.province, act.city].filter(Boolean).join('') : '',
     orderNo: row.order_no,
@@ -984,7 +1095,10 @@ function getRegistration(userId, id) {
     qty: Number(row.qty) || 1,
     payCashCent: Number(row.pay_cash_cent) || 0,
     payStatus: row.pay_status,
-    auditStatus: row.audit_status,
+    auditStatus: audit,
+    refundStatus,
+    refundCent,
+    statusLabel,
     form: parseJson(row.form_json, {}),
     contactQrUrl: act ? absMedia(act.contact_qr_url) : '',
     contactName: act ? act.contact_name || '' : '',
@@ -1007,8 +1121,11 @@ module.exports = {
   deleteActivity,
   listRegistrationsAdmin,
   setRegistrationAudit,
+  setRegistrationAuditAsync,
+  setActivityStatus,
   createRegistration,
   fulfillPaidOrder,
   fulfillPaidOrderAsync,
+  markRefundedByOrder,
   getRegistration,
 }

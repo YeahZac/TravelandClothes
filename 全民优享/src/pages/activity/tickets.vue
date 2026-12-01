@@ -15,8 +15,9 @@
         <text class="t-name">{{ t.name }}</text>
         <text class="t-price">{{ t.priceYuan > 0 ? ('¥' + t.priceYuan) : '免费' }}</text>
       </view>
-      <view v-if="t.needAudit" class="t-hint">审 {{ t.auditHint || '订购此票种需要主办方审核' }}</view>
+      <view v-if="ticketNeedsAudit(t)" class="t-hint">审 {{ ticketAuditHint(t) }}</view>
     </view>
+    <view v-if="activity.needAudit" class="act-audit">本活动报名需主办方审核通过后生效</view>
 
     <view class="qty-row">
       <text>数量</text>
@@ -58,6 +59,14 @@ const payText = computed(() => {
   return total > 0 ? `¥${total}` : '免费'
 })
 
+function ticketNeedsAudit(t) {
+  return !!(t && t.needAudit) || !!(activity.value && activity.value.needAudit)
+}
+function ticketAuditHint(t) {
+  if (t && t.needAudit) return t.auditHint || '订购此票种需要主办方审核'
+  return '报名后需主办方审核'
+}
+
 function toggle(t) {
   if (mode.value === 'single') {
     selected.value = [t.id]
@@ -90,7 +99,7 @@ onLoad(async (q) => {
   actId = Number((q && q.id) || 0)
   uni.setNavigationBarTitle({ title: '选择票种' })
   try {
-    const data = await request({ url: `/api/traffic/v1/activities/${actId}`, method: 'GET' })
+    const data = await request(`/api/traffic/v1/activities/${actId}`, { method: 'GET', noCache: true })
     activity.value = data.activity
     const first = (data.activity.tickets || [])[0]
     if (first) selected.value = [first.id]
@@ -116,6 +125,10 @@ onLoad(async (q) => {
 .t-name { font-size: 30rpx; font-weight: 650; color: #222; }
 .t-price { font-size: 36rpx; font-weight: 750; color: #00b37a; }
 .t-hint { margin-top: 12rpx; font-size: 22rpx; color: #00b37a; }
+.act-audit {
+  margin: 0 0 16rpx; padding: 14rpx 16rpx; border-radius: 12rpx;
+  background: #fff7e8; color: #8a5a10; font-size: 24rpx;
+}
 .qty-row {
   margin-top: 24rpx; background: #fff; border-radius: 16rpx; padding: 22rpx 24rpx;
   display: flex; align-items: center; gap: 12rpx; font-size: 28rpx;

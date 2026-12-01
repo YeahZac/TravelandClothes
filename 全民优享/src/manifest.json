@@ -57,8 +57,7 @@
             "minified" : true
         },
         "lazyCodeLoading" : "requiredComponents",
-        "usingComponents" : true,
-        "requiredPrivateInfos" : []
+        "usingComponents" : true
     },
     "mp-alipay" : {
         "appid" : "",

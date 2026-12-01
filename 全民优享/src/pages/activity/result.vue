@@ -1,21 +1,26 @@
 <template>
   <view class="page" v-if="reg">
-    <view class="status">
-      <text class="check">✓</text>
+    <view class="status" :class="statusTone">
+      <text class="check">{{ statusIcon }}</text>
       <text class="st">{{ statusText }}</text>
     </view>
     <view class="card">
       <text class="title">{{ reg.activityTitle }}</text>
       <text class="line">⏱ {{ reg.timeText }}</text>
       <text class="line">📍 {{ reg.address }}</text>
+      <text class="line">票种 {{ reg.ticketNames }} ×{{ reg.qty }}</text>
       <text class="price">{{ reg.priceText }}</text>
+      <view class="audit-box">
+        <text class="audit-lab">审核状态</text>
+        <text class="audit-val">{{ auditText }}</text>
+        <text v-if="refundText" class="refund">{{ refundText }}</text>
+      </view>
       <view class="acts">
         <button class="ghost" open-type="share">邀请好友</button>
-        <view class="ghost disabled">{{ auditText }}</view>
       </view>
     </view>
 
-    <view v-if="reg.contactQrUrl" class="qr-box">
+    <view v-if="reg.contactQrUrl && !isRejected" class="qr-box">
       <image class="qr" :src="reg.contactQrUrl" mode="aspectFit" show-menu-by-longpress />
       <text class="qn">{{ reg.contactName }}</text>
       <text class="qh">{{ reg.contactHint || '联系我们了解更多' }}</text>
@@ -42,25 +47,54 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { request } from '../../api/request.js'
 import { usePageShare } from '../../utils/share.js'
 
 const reg = ref(null)
 const recommend = ref([])
 const err = ref('')
+let regId = 0
 
+const isRejected = computed(() => reg.value && reg.value.auditStatus === 'rejected')
+const statusTone = computed(() => {
+  if (!reg.value) return ''
+  if (reg.value.auditStatus === 'pending') return 'warn'
+  if (reg.value.auditStatus === 'rejected') return 'bad'
+  return 'ok'
+})
+const statusIcon = computed(() => {
+  if (!reg.value) return ''
+  if (reg.value.auditStatus === 'pending') return '…'
+  if (reg.value.auditStatus === 'rejected') return '!'
+  return '✓'
+})
 const statusText = computed(() => {
   if (!reg.value) return ''
-  if (reg.value.auditStatus === 'pending') return '待审核!'
-  if (reg.value.auditStatus === 'rejected') return '未通过'
-  return '报名成功!'
+  return reg.value.statusLabel || ({
+    pending: '待审核',
+    rejected: '未通过',
+    approved: '报名成功',
+    none: '报名成功',
+  })[reg.value.auditStatus] || '报名成功'
 })
 const auditText = computed(() => {
   if (!reg.value) return ''
-  if (reg.value.auditStatus === 'pending') return '正在审核中'
+  if (reg.value.auditStatus === 'pending') return '主办方审核中，请留意结果通知'
   if (reg.value.auditStatus === 'rejected') return '审核未通过'
-  return '已通过'
+  if (reg.value.auditStatus === 'approved' || reg.value.auditStatus === 'none') return '已通过'
+  return String(reg.value.auditStatus || '—')
+})
+const refundText = computed(() => {
+  if (!reg.value || reg.value.auditStatus !== 'rejected') return ''
+  if (!(Number(reg.value.payCashCent) > 0)) return ''
+  const st = reg.value.refundStatus || reg.value.payStatus
+  if (st === 'success' || st === 'refunded' || reg.value.payStatus === 'refunded') {
+    const yuan = ((Number(reg.value.refundCent) || Number(reg.value.payCashCent) || 0) / 100).toFixed(2)
+    return `已原路退款 ¥${yuan}`
+  }
+  if (st === 'processing') return '退款处理中，请稍后在微信支付查看'
+  return '退款处理中或稍后到账'
 })
 
 usePageShare({
@@ -86,22 +120,40 @@ function saveQr() {
   })
 }
 
-onLoad(async (q) => {
-  const id = Number((q && q.id) || 0)
-  if (!id) {
-    err.value = '缺少报名 id'
-    return
-  }
+async function load() {
+  if (!regId) return
   try {
-    const data = await request({ url: `/api/traffic/v1/activity-registrations/${id}`, method: 'GET' })
+    const data = await request(`/api/traffic/v1/activity-registrations/${regId}`, {
+      method: 'GET',
+      noCache: true,
+    })
     reg.value = data.registration
     if (reg.value && reg.value.activityId) {
-      const d2 = await request({ url: `/api/traffic/v1/activities/${reg.value.activityId}`, method: 'GET' })
-      recommend.value = d2.recommend || []
+      try {
+        const d2 = await request(`/api/traffic/v1/activities/${reg.value.activityId}`, {
+          method: 'GET',
+          noCache: true,
+        })
+        recommend.value = d2.recommend || []
+      } catch (_) {
+        recommend.value = []
+      }
     }
   } catch (e) {
     err.value = (e && e.message) || '加载失败'
   }
+}
+
+onLoad(async (q) => {
+  regId = Number((q && q.id) || 0)
+  if (!regId) {
+    err.value = '缺少报名 id'
+    return
+  }
+  await load()
+})
+onShow(() => {
+  if (regId) load()
 })
 </script>
 
@@ -111,37 +163,45 @@ onLoad(async (q) => {
 .check {
   display: inline-flex; width: 56rpx; height: 56rpx; border-radius: 50%;
   background: #00b37a; color: #fff; align-items: center; justify-content: center;
-  font-size: 32rpx; margin-right: 10rpx;
+  font-size: 32rpx; margin-right: 10rpx; vertical-align: middle;
 }
-.st { font-size: 36rpx; font-weight: 750; color: #00b37a; vertical-align: middle; }
-.card {
-  background: #fff; border-radius: 16rpx; padding: 24rpx;
-  box-shadow: 0 8rpx 28rpx rgba(0,0,0,.06); border: 1px solid #f0f0f0;
+.status.warn .check { background: #d97706; }
+.status.bad .check { background: #e5484d; }
+.st { font-size: 36rpx; font-weight: 750; vertical-align: middle; }
+.card { background: #f7f8fa; border-radius: 16rpx; padding: 24rpx; }
+.title { display: block; font-size: 32rpx; font-weight: 750; color: #111; }
+.line { display: block; margin-top: 10rpx; font-size: 26rpx; color: #666; }
+.price { display: block; margin-top: 16rpx; font-size: 36rpx; font-weight: 750; color: #00b37a; }
+.audit-box {
+  margin-top: 18rpx; padding: 16rpx; border-radius: 12rpx; background: #fff;
+  border: 1px solid #eee;
 }
-.title { display: block; font-size: 30rpx; font-weight: 700; color: #222; }
-.line { display: block; margin-top: 10rpx; font-size: 24rpx; color: #666; }
-.price { display: block; margin-top: 16rpx; font-size: 40rpx; font-weight: 750; color: #111; }
-.acts { margin-top: 20rpx; display: flex; border-top: 1px solid #f0f0f0; }
+.audit-lab { display: block; font-size: 22rpx; color: #999; }
+.audit-val { display: block; margin-top: 6rpx; font-size: 28rpx; font-weight: 700; color: #222; }
+.refund { display: block; margin-top: 8rpx; font-size: 24rpx; color: #00b37a; }
+.acts { margin-top: 18rpx; display: flex; gap: 12rpx; }
 .ghost {
-  flex: 1; height: 80rpx; line-height: 80rpx; background: transparent; border: none;
-  font-size: 26rpx; color: #333; text-align: center;
+  flex: 1; height: 72rpx; line-height: 72rpx; border-radius: 999rpx;
+  background: #fff; border: 1px solid #ddd; font-size: 26rpx; color: #333;
 }
-.ghost.disabled { color: #00b37a; }
 .qr-box { margin-top: 36rpx; text-align: center; }
-.qr { width: 280rpx; height: 280rpx; background: #f7f7f7; }
-.qn { display: block; margin-top: 12rpx; font-size: 26rpx; color: #333; }
-.qh { display: block; margin-top: 6rpx; font-size: 22rpx; color: #999; }
+.qr { width: 280rpx; height: 280rpx; background: #f3f3f3; }
+.qn { display: block; margin-top: 12rpx; font-weight: 700; }
+.qh { display: block; margin-top: 6rpx; color: #999; font-size: 24rpx; }
 .save {
-  margin-top: 20rpx; width: 80%; height: 80rpx; line-height: 80rpx; border-radius: 999rpx;
-  background: #00b37a; color: #fff; font-weight: 700; border: none;
+  margin-top: 16rpx; width: 60%; height: 72rpx; line-height: 72rpx;
+  border-radius: 999rpx; background: #111; color: #fff; font-size: 26rpx; border: none;
 }
-.rec-h { margin: 40rpx 0 16rpx; display: flex; align-items: center; gap: 16rpx; color: #999; font-size: 24rpx; }
-.rec-h .line { flex: 1; height: 1px; background: #eee; }
-.rec-row { display: flex; gap: 16rpx; padding: 16rpx 0; border-bottom: 1px solid #f3f3f3; }
-.thumb { width: 180rpx; height: 120rpx; border-radius: 10rpx; background: #eee; }
+.rec-h {
+  margin: 40rpx 0 16rpx; display: flex; align-items: center; gap: 16rpx;
+  color: #999; font-size: 24rpx; justify-content: center;
+}
+.rec-h .line { flex: 1; height: 1px; background: #eee; margin: 0; }
+.rec-row { display: flex; gap: 16rpx; padding: 16rpx 0; border-bottom: 1px solid #f2f2f2; }
+.thumb { width: 160rpx; height: 108rpx; border-radius: 10rpx; background: #eee; }
 .m { flex: 1; min-width: 0; }
-.t { font-size: 28rpx; font-weight: 650; color: #222; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.l { display: block; margin-top: 6rpx; font-size: 22rpx; color: #888; }
-.p { display: block; margin-top: 8rpx; color: #00b37a; font-weight: 700; }
+.t { font-size: 28rpx; font-weight: 700; color: #222; }
+.l, .p { display: block; margin-top: 6rpx; font-size: 24rpx; color: #888; }
+.p { color: #00b37a; font-weight: 700; }
 .tip { padding: 80rpx; text-align: center; color: #999; }
 </style>

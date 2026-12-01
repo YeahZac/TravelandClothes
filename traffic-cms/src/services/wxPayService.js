@@ -819,6 +819,9 @@ async function createRefund({ orderNo, amountCent, reason = '用户退款' } = {
       await dbMod.runSync(() => require('./festivalTicketService').markRefundedByOrder(orderNo))
     } catch (_) {}
     try {
+      await dbMod.runSync(() => require('./activityService').markRefundedByOrder(orderNo))
+    } catch (_) {}
+    try {
       await dbMod.runSync(() =>
         require('./currencyService').restoreOrderEnergy(order, 'wx_refund')
       )
@@ -876,6 +879,9 @@ async function markOrderRefunded({ outTradeNo, outRefundNo, refundId, amountCent
   }
   try {
     await dbMod.runSync(() => require('./festivalTicketService').markRefundedByOrder(outTradeNo))
+  } catch (_) {}
+  try {
+    await dbMod.runSync(() => require('./activityService').markRefundedByOrder(outTradeNo))
   } catch (_) {}
   try {
     await dbMod.runSync(() => require('./currencyService').restoreOrderEnergy(order, 'wx_refund'))

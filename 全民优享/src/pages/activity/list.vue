@@ -70,9 +70,9 @@ async function fetchList(reset = false) {
       page.value = 1
       loading.value = true
     }
-    const data = await request({
-      url: `/api/traffic/v1/activities?page=${page.value}&pageSize=20`,
+    const data = await request(`/api/traffic/v1/activities?page=${page.value}&pageSize=20`, {
       method: 'GET',
+      noCache: reset,
     })
     const rows = (data && data.list) || []
     total.value = Number((data && data.total) || 0)

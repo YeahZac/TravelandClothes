@@ -3126,7 +3126,7 @@ app.get(
     try {
       const act = require('./services/activityService')
       const detail = act.getPublic(Number(req.params.id))
-      if (!detail) return fail(res, 404, '活动不存在')
+      if (!detail) return fail(res, 404, '活动不存在或已下架')
       ok(res, {
         activity: detail,
         recommend: act.listRecommend(detail.id, 6),
@@ -3230,15 +3230,36 @@ app.get(
   })
 )
 
+app.patch('/api/traffic/v1/admin/activity-registrations/:id', async (req, res) => {
+  try {
+    const out = await require('./services/activityService').setRegistrationAuditAsync(
+      Number(req.params.id),
+      (req.body && req.body.auditStatus) || ''
+    )
+    if (out.refund && out.refund.ok === false) {
+      return ok(res, {
+        ...out,
+        warning: out.refund.msg || '审核已更新，但退款失败，请到订单退款重试',
+      })
+    }
+    ok(res, out)
+  } catch (e) {
+    console.error('[activity audit]', e && e.message)
+    fail(res, 400, (e && e.message) || '更新失败')
+  }
+})
+
 app.patch(
-  '/api/traffic/v1/admin/activity-registrations/:id',
+  '/api/traffic/v1/admin/activities/:id/status',
   adminSync((req, res) => {
     try {
-      const row = require('./services/activityService').setRegistrationAudit(
-        Number(req.params.id),
-        (req.body && req.body.auditStatus) || ''
+      ok(
+        res,
+        require('./services/activityService').setActivityStatus(
+          Number(req.params.id),
+          (req.body && req.body.status) || 'on'
+        )
       )
-      ok(res, { registration: row })
     } catch (e) {
       fail(res, 400, (e && e.message) || '更新失败')
     }

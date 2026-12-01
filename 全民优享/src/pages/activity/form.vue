@@ -82,7 +82,10 @@ onLoad(async (q) => {
     payload = { activityId: Number((q && q.id) || 0), ticketIds: [], qty: 1 }
   }
   try {
-    const data = await request({ url: `/api/traffic/v1/activities/${payload.activityId}`, method: 'GET' })
+    const data = await request(`/api/traffic/v1/activities/${payload.activityId}`, {
+      method: 'GET',
+      noCache: true,
+    })
     fields.value = (data.activity && data.activity.formFields) || []
     fields.value.forEach((f) => {
       form[f.key] = ''

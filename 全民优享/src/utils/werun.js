@@ -1,5 +1,5 @@
 /**
- * 运动步数步数：
+ * 运动步数：
  * - 真机：申请 scope.werun → getWeRunData
  * - 未授权：明确 needSetting，禁止静默“同步成功”
  * - 开发者工具：getWeRunData 常失败，仅在明确 mock 且调用方允许时返回模拟步数
@@ -64,16 +64,17 @@ export function openWeRunSetting() {
     // #ifdef MP-WEIXIN
     uni.openSetting({
       success(res) {
-        resolve({ ok: !!(res.authSetting && res.authSetting['scope.werun']) })
+        const granted = !!(res.authSetting && res.authSetting['scope.werun'])
+        resolve({ ok: granted, granted })
       },
       fail() {
-        resolve({ ok: false })
+        resolve({ ok: false, granted: false })
       },
     })
     return
     // #endif
     // #ifndef MP-WEIXIN
-    resolve({ ok: false })
+    resolve({ ok: false, granted: false })
     // #endif
   })
 }
@@ -156,10 +157,18 @@ export function authorizeWeRun() {
   })
 }
 
+/** 仅把明确的授权拒绝当成 needSetting，避免 auth 子串误伤 */
+function isAuthDeniedMsg(msg) {
+  const s = String(msg || '')
+  return /auth\s*deny|authorize\s*deny|scope\.werun|no\s*permission|privacy\s*permission|用户拒绝|未授权|没有权限/i.test(
+    s
+  )
+}
+
 function readWeRunData(hint) {
   return new Promise((resolve) => {
-    // 动态取 API，避免 uni 编译把 getWeRunData 写进 requiredPrivateInfos（开发者工具已不接受该字段值）
-    const getWeRun = typeof wx !== 'undefined' ? wx['getWeRunData'] : null
+    // getWeRunData 走隐私协议/用户授权；勿写入 requiredPrivateInfos（该字段仅允许定位类 API）
+    const getWeRun = typeof wx !== 'undefined' ? wx.getWeRunData : null
     if (typeof getWeRun !== 'function') {
       resolve({
         ok: false,
@@ -173,9 +182,14 @@ function readWeRunData(hint) {
     getWeRun({
       success(res) {
         if (!res || !res.encryptedData || !res.iv) {
+          // 已授权但无密文：常见于 iOS 健康未开 / 微信运动无数据，不当作「去开小程序权限」
           resolve({
             ok: false,
-            msg: '未读到运动步数数据',
+            needSetting: false,
+            emptyData: true,
+            msg: hint.isIOS
+              ? '未读到步数，请在「健康」中允许微信读取步数并打开同步'
+              : '未读到运动步数数据，请打开微信运动后再进小程序',
             tip: hint.tip,
             isIOS: hint.isIOS,
           })
@@ -192,7 +206,7 @@ function readWeRunData(hint) {
       },
       fail(err) {
         const msg = String((err && err.errMsg) || '')
-        const denied = /auth|deny|authorize|scope\.werun|permission/i.test(msg)
+        const denied = isAuthDeniedMsg(msg)
         resolve({
           ok: false,
           needSetting: denied,
@@ -226,7 +240,6 @@ export async function getWeRunPayload(opts = {}) {
     auth = await authorizeWeRun()
   }
   if (!auth.ok) {
-    // 开发者工具无法真正授权时，可给模拟步数但必须标明 mock，由 UI 提示
     if (allowMock && isDevtools()) {
       return {
         ok: false,
@@ -266,6 +279,7 @@ export async function getWeRunPayload(opts = {}) {
   return {
     ok: false,
     needSetting: !!data.needSetting,
+    emptyData: !!data.emptyData,
     msg: data.msg || '读取运动步数失败',
     tip: data.tip || hint.tip,
     isIOS: hint.isIOS,
