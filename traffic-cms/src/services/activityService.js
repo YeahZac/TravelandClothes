@@ -69,6 +69,7 @@ function ensureSchema() {
       end_at TEXT NOT NULL DEFAULT '',
       province TEXT NOT NULL DEFAULT '',
       city TEXT NOT NULL DEFAULT '',
+      district TEXT NOT NULL DEFAULT '',
       address TEXT NOT NULL DEFAULT '',
       price_min_yuan REAL NOT NULL DEFAULT 0,
       price_max_yuan REAL NOT NULL DEFAULT 0,
@@ -145,6 +146,9 @@ function ensureSchema() {
     CREATE INDEX IF NOT EXISTS idx_act_reg_user ON activity_registration(user_id);
     CREATE INDEX IF NOT EXISTS idx_act_reg_order ON activity_registration(order_no);
   `)
+  try {
+    dbMod.addColumnIfMissing(d, 'activity', 'district', `VARCHAR(64) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`)
+  } catch (_) {}
   schemaReady = true
 }
 
@@ -167,6 +171,7 @@ async function ensureSchemaAsync() {
     end_at VARCHAR(40) NOT NULL DEFAULT '',
     province VARCHAR(32) NOT NULL DEFAULT '',
     city VARCHAR(32) NOT NULL DEFAULT '',
+    district VARCHAR(64) NOT NULL DEFAULT '',
     address VARCHAR(255) NOT NULL DEFAULT '',
     price_min_yuan DECIMAL(12,2) NOT NULL DEFAULT 0,
     price_max_yuan DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -242,7 +247,27 @@ async function ensureSchemaAsync() {
     KEY idx_act_reg_user (user_id),
     KEY idx_act_reg_order (order_no)
   )`)
+  try {
+    await run(`ALTER TABLE activity ADD COLUMN district VARCHAR(64) NOT NULL DEFAULT ''`)
+  } catch (_) {}
   schemaReady = true
+}
+
+const FORM_FIELD_TYPES = new Set(['text', 'phone', 'textarea', 'radio', 'checkbox'])
+
+function normalizeDetailImages(list) {
+  const arr = (Array.isArray(list) ? list : [])
+    .map((u) => String(u || '').trim())
+    .filter(Boolean)
+  return arr.slice(0, 5)
+}
+
+function syncPriceRangeFromTickets(tickets) {
+  const prices = (tickets || [])
+    .filter((t) => t && String(t.name || '').trim())
+    .map((t) => Number(t.priceYuan ?? t.price_yuan) || 0)
+  if (!prices.length) return { min: 0, max: 0 }
+  return { min: Math.min(...prices), max: Math.max(...prices) }
 }
 
 function weekdayCn(iso) {
@@ -342,11 +367,11 @@ function mapField(row) {
     activityId: row.activity_id,
     key: row.field_key || '',
     label: row.label || '',
-    type: row.field_type || 'text',
+    type: FORM_FIELD_TYPES.has(String(row.field_type || '')) ? row.field_type : 'text',
     required: !!Number(row.required),
     hint: row.hint || '',
     placeholder: row.placeholder || '',
-    options: parseJson(row.options_json, []),
+    options: parseJson(row.options_json, []) || [],
     sortOrder: Number(row.sort_order) || 0,
   }
 }
@@ -399,7 +424,7 @@ function mapActivityListItem(row) {
     verified: !!Number(row.verified),
     statusLabel,
     dateText: fmtListDate(row.start_at, row.end_at),
-    regionText: [row.province, row.city].filter(Boolean).join(' '),
+    regionText: [row.province, row.city, row.district].filter(Boolean).join(' '),
     priceText: listPriceLabel(row, tickets),
     status: row.status || 'on',
     sortOrder: Number(row.sort_order) || 0,
@@ -426,8 +451,9 @@ function mapActivityDetail(row) {
     dateText: fmtListDate(row.start_at, row.end_at),
     province: row.province || '',
     city: row.city || '',
+    district: row.district || '',
     address: row.address || '',
-    regionText: [row.province, row.city].filter(Boolean).join(' '),
+    regionText: [row.province, row.city, row.district].filter(Boolean).join(' '),
     priceMinYuan: Number(row.price_min_yuan) || 0,
     priceMaxYuan: Number(row.price_max_yuan) || 0,
     priceDisplay: computePriceDisplay(row, tickets),
@@ -442,7 +468,7 @@ function mapActivityDetail(row) {
     },
     detailHtml: row.detail_html || '',
     noticeHtml: row.notice_html || '',
-    detailImages: (parseJson(row.detail_images_json, []) || []).map(absMedia),
+    detailImages: normalizeDetailImages(parseJson(row.detail_images_json, [])).map(absMedia),
     contactQrUrl: absMedia(row.contact_qr_url),
     contactName: row.contact_name || '',
     contactHint: row.contact_hint || '',
@@ -561,10 +587,11 @@ function upsertActivity(body = {}) {
     end_at: String(body.endAt || body.end_at || '').trim(),
     province: String(body.province || '').trim(),
     city: String(body.city || '').trim(),
+    district: String(body.district || '').trim(),
     address: String(body.address || '').trim(),
     price_min_yuan: Number(body.priceMinYuan ?? body.price_min_yuan) || 0,
     price_max_yuan: Number(body.priceMaxYuan ?? body.price_max_yuan) || 0,
-    price_display: String(body.priceDisplay || body.price_display || '').trim(),
+    price_display: '',
     services_json: JSON.stringify(Array.isArray(body.services) ? body.services : parseJson(body.services_json, [])),
     organizer_name: String(body.organizerName || (body.organizer && body.organizer.name) || body.organizer_name || '').trim(),
     organizer_logo: String(body.organizerLogo || (body.organizer && body.organizer.logo) || body.organizer_logo || '').trim(),
@@ -579,7 +606,9 @@ function upsertActivity(body = {}) {
     detail_html: String(body.detailHtml || body.detail_html || ''),
     notice_html: String(body.noticeHtml || body.notice_html || ''),
     detail_images_json: JSON.stringify(
-      Array.isArray(body.detailImages) ? body.detailImages : parseJson(body.detail_images_json, [])
+      normalizeDetailImages(
+        Array.isArray(body.detailImages) ? body.detailImages : parseJson(body.detail_images_json, [])
+      )
     ),
     contact_qr_url: String(body.contactQrUrl || body.contact_qr_url || '').trim(),
     contact_name: String(body.contactName || body.contact_name || '').trim(),
@@ -596,6 +625,16 @@ function upsertActivity(body = {}) {
   if (Array.isArray(body.tickets)) {
     const named = body.tickets.filter((t) => t && String(t.name || '').trim())
     if (!named.length) throw new Error('请至少配置一个票种')
+    const range = syncPriceRangeFromTickets(named)
+    fields.price_min_yuan = range.min
+    fields.price_max_yuan = range.max
+  } else if (body.priceYuan != null || body.price_yuan != null) {
+    const p = Math.max(0, Number(body.priceYuan ?? body.price_yuan) || 0)
+    fields.price_min_yuan = p
+    fields.price_max_yuan = p
+  }
+  if (Array.isArray(body.detailImages) && body.detailImages.length > 5) {
+    throw new Error('详情长图最多上传 5 张')
   }
 
   let activityId = id
@@ -683,11 +722,23 @@ function replaceFormFields(activityId, formFields) {
     const key = String(f.key || f.field_key || '').trim() || `f${i + 1}`
     const label = String(f.label || '').trim()
     if (!label) continue
-    const fieldType = String(f.type || f.field_type || 'text').trim() || 'text'
+    let fieldType = String(f.type || f.field_type || 'text').trim() || 'text'
+    if (!FORM_FIELD_TYPES.has(fieldType)) fieldType = 'text'
     const required = f.required === false || f.required === 0 ? 0 : 1
     const hint = String(f.hint || '').trim()
     const placeholder = String(f.placeholder || '').trim()
-    const options = JSON.stringify(Array.isArray(f.options) ? f.options : [])
+    let opts = Array.isArray(f.options) ? f.options : []
+    if (typeof f.options === 'string') {
+      opts = String(f.options)
+        .split(/[\n,，]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    }
+    opts = opts.map((x) => String(x || '').trim()).filter(Boolean)
+    if ((fieldType === 'radio' || fieldType === 'checkbox') && !opts.length) {
+      throw new Error(`报名字段「${label}」为单选/多选时请配置选项`)
+    }
+    const options = JSON.stringify(opts)
     const sort = Number(f.sortOrder ?? f.sort_order ?? i) || i
     if (fid) {
       const exist = db().prepare(`SELECT id FROM activity_form_field WHERE id=? AND activity_id=?`).get(fid, activityId)
@@ -1249,7 +1300,9 @@ function getRegistration(userId, id) {
     activityTitle: (act && act.title) || '',
     activityStatus: (act && act.status) || 'off',
     timeText: act ? fmtDetailTime(act.start_at, act.end_at) : '',
-    address: act ? act.address || [act.province, act.city].filter(Boolean).join('') : '',
+    address: act
+      ? act.address || [act.province, act.city, act.district].filter(Boolean).join('')
+      : '',
     orderNo: row.order_no,
     ticketNames: row.ticket_names,
     qty: Number(row.qty) || 1,

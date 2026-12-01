@@ -640,7 +640,37 @@
       color: var(--mute);
       margin-top: 6px;
     }
+    .act-detail-imgs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .act-detail-imgs .item {
+      width: 120px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+      position: relative;
+    }
+    .act-detail-imgs .item img {
+      width: 120px;
+      height: 80px;
+      object-fit: cover;
+      display: block;
+      background: #f3f3f3;
+    }
+    .act-detail-imgs .item button {
+      width: 100%;
+      border: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 0;
+      padding: 6px;
+      font-size: 12px;
+    }
   </style>
+  <script src="./china-pca.js"></script>
 </head>
 <body class="cms-locked">
   <div id="loginGate" class="login-gate" aria-modal="true" role="dialog">
@@ -725,7 +755,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-rbac-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-form-v2</div>
   </aside>
 
   <div class="workspace">
@@ -1355,6 +1385,7 @@
                 <div data-img-input="actCover" data-img-folder="activity" data-img-preview="actCoverPreview" data-img-default-mode="file"></div>
                 <input type="hidden" id="actCover" value="" />
                 <div class="preview-box" id="actCoverPreview"><span class="muted">上传封面</span></div>
+                <p class="entry-size-hint">列表缩略约 <b>220×148 rpx</b>，详情顶图宽满屏；建议上传 <b>750×500</b> JPG/PNG（≤1MB，自动压缩）。</p>
               </div>
               <div><label>角标文案</label><input id="actBadge" placeholder="优选 / 最新" /></div>
               <div><label>角标色调</label>
@@ -1369,10 +1400,16 @@
               <div><label>开始时间</label><input id="actStart" type="datetime-local" /></div>
               <div><label>结束时间</label><input id="actEnd" type="datetime-local" /></div>
               <div><label>报名截止</label><input id="actDeadline" type="datetime-local" /></div>
-              <div><label>省</label><input id="actProvince" placeholder="广东" /></div>
-              <div><label>市</label><input id="actCity" placeholder="深圳" /></div>
-              <div class="full"><label>详细地址</label><input id="actAddress" placeholder="酒店/场馆全称" /></div>
-              <div><label>价格展示覆盖</label><input id="actPriceDisplay" placeholder="空则按票种自动算" /></div>
+              <div><label class="req">省</label>
+                <select id="actProvince"><option value="">请选择省</option></select>
+              </div>
+              <div><label class="req">市</label>
+                <select id="actCity"><option value="">请选择市</option></select>
+              </div>
+              <div><label class="req">区</label>
+                <select id="actDistrict"><option value="">请选择区</option></select>
+              </div>
+              <div class="full"><label>详细地址</label><input id="actAddress" placeholder="街道 / 场馆门牌（不含省市区）" /></div>
               <div><label>票种选择</label>
                 <select id="actTicketMode"><option value="single">单选</option><option value="multi">多选</option></select>
               </div>
@@ -1390,29 +1427,36 @@
                 <div data-img-input="actOrgLogo" data-img-folder="activity" data-img-preview="actOrgLogoPreview" data-img-default-mode="file"></div>
                 <input type="hidden" id="actOrgLogo" value="" />
                 <div class="preview-box" id="actOrgLogoPreview"><span class="muted">可选</span></div>
+                <p class="entry-size-hint">详情主办方区约 <b>72×72 rpx</b>；建议上传 <b>216×216</b> 方形 PNG/JPG（≤200KB）。</p>
               </div>
               <div><label>主办活动数</label><input id="actOrgActs" type="number" value="0" /></div>
               <div><label>主办粉丝数</label><input id="actOrgFans" type="number" value="0" /></div>
-              <div class="full"><label>详情 HTML</label><textarea id="actDetailHtml" rows="8" placeholder="详情 Tab 正文"></textarea></div>
+              <div class="full"><label>详情 HTML</label><textarea id="actDetailHtml" rows="8" placeholder="详情 Tab 正文（可选，可与长图并用）"></textarea></div>
               <div class="full"><label>须知 HTML</label><textarea id="actNoticeHtml" rows="6" placeholder="报名须知"></textarea></div>
-              <div class="full"><label>详情长图（每行一个 URL）</label><textarea id="actDetailImages" rows="3"></textarea></div>
+              <div class="full">
+                <label>详情长图（最多 5 张）</label>
+                <div id="actDetailImagesList" class="act-detail-imgs"></div>
+                <input type="file" id="actDetailImageFile" accept="image/*" multiple style="margin-top:8px" />
+                <p class="entry-size-hint">详情 Tab 宽满屏 <code>widthFix</code>；建议单张宽 <b>750</b>、高度按内容；最多 <b>5</b> 张，≤1MB/张自动压缩。</p>
+              </div>
               <div>
                 <label>成功页联系人二维码</label>
                 <div data-img-input="actContactQr" data-img-folder="activity" data-img-preview="actContactQrPreview" data-img-default-mode="file"></div>
                 <input type="hidden" id="actContactQr" value="" />
                 <div class="preview-box" id="actContactQrPreview"><span class="muted">可选</span></div>
+                <p class="entry-size-hint">结果页二维码建议 <b>400×400</b> 方形 JPG/PNG（≤300KB）。</p>
               </div>
               <div><label>联系人昵称</label><input id="actContactName" /></div>
               <div class="full"><label>联系提示</label><input id="actContactHint" placeholder="联系我们咨询更多…" /></div>
             </div>
 
-            <h3 style="margin:18px 0 8px">票种</h3>
-            <p class="hint">价格单位：元。0=免费。默认不需审核；勾选「需审核」后才显示审核提示。付费票审核拒绝会自动发起微信退款。</p>
+            <h3 style="margin:18px 0 8px">票种与价格</h3>
+            <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。多票种时列表价按最低价展示。</p>
             <div id="actTicketEditor"></div>
             <button type="button" class="ghost" id="btnActAddTicket" style="margin-top:8px">+ 添加票种</button>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。key 建议英文；类型：text / phone / textarea。</p>
+            <p class="hint">默认 1 项，可继续添加。类型含文本 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；单选多选需配置选项（逗号或换行）。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -6289,6 +6333,133 @@
 
     let actDraftTickets = []
     let actDraftFields = []
+    let actDraftDetailImages = []
+
+    function matchChinaName(pool, name) {
+      const n = String(name || '').trim()
+      if (!n) return ''
+      if (pool[n]) return n
+      const keys = Object.keys(pool || {})
+      const hit = keys.find((k) => k === n || k.startsWith(n) || n.startsWith(k))
+      if (hit) return hit
+      const strip = (s) => String(s).replace(/(省|市|区|县|自治区|壮族|回族|维吾尔|特别行政区)/g, '')
+      const sn = strip(n)
+      return keys.find((k) => strip(k) === sn) || ''
+    }
+
+    function fillActProvinceOptions() {
+      const sel = document.getElementById('actProvince')
+      if (!sel) return
+      const data = window.CHINA_PCA || {}
+      const cur = sel.value
+      sel.innerHTML =
+        '<option value="">请选择省</option>' +
+        Object.keys(data)
+          .map((p) => `<option value="${esc(p)}">${esc(p)}</option>`)
+          .join('')
+      if (cur) sel.value = matchChinaName(data, cur) || cur
+    }
+
+    function fillActCityOptions(province, preferCity) {
+      const sel = document.getElementById('actCity')
+      if (!sel) return
+      const data = (window.CHINA_PCA || {})[province] || {}
+      const cur = preferCity != null ? preferCity : sel.value
+      sel.innerHTML =
+        '<option value="">请选择市</option>' +
+        Object.keys(data)
+          .map((c) => `<option value="${esc(c)}">${esc(c)}</option>`)
+          .join('')
+      const matched = matchChinaName(data, cur)
+      if (matched) sel.value = matched
+    }
+
+    function fillActDistrictOptions(province, city, preferDistrict) {
+      const sel = document.getElementById('actDistrict')
+      if (!sel) return
+      const list = (((window.CHINA_PCA || {})[province] || {})[city] || []).slice()
+      const cur = preferDistrict != null ? preferDistrict : sel.value
+      sel.innerHTML =
+        '<option value="">请选择区</option>' +
+        list.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('')
+      if (cur && list.includes(cur)) sel.value = cur
+      else {
+        const hit = list.find((d) => d === cur || d.startsWith(String(cur || '')) || String(cur || '').startsWith(d))
+        if (hit) sel.value = hit
+      }
+    }
+
+    function setActRegion(province, city, district) {
+      const data = window.CHINA_PCA || {}
+      const p = matchChinaName(data, province)
+      fillActProvinceOptions()
+      const pSel = document.getElementById('actProvince')
+      if (pSel) pSel.value = p || ''
+      fillActCityOptions(p || '', city)
+      const cSel = document.getElementById('actCity')
+      const c = cSel ? cSel.value : ''
+      fillActDistrictOptions(p || '', c, district)
+    }
+
+    function bindActRegionSelects() {
+      const p = document.getElementById('actProvince')
+      const c = document.getElementById('actCity')
+      if (!p || p.dataset.bound) return
+      p.dataset.bound = '1'
+      fillActProvinceOptions()
+      p.onchange = () => {
+        fillActCityOptions(p.value, '')
+        fillActDistrictOptions(p.value, (document.getElementById('actCity') || {}).value || '', '')
+      }
+      if (c) {
+        c.onchange = () => {
+          fillActDistrictOptions(p.value, c.value, '')
+        }
+      }
+    }
+
+    function renderActDetailImages() {
+      const box = document.getElementById('actDetailImagesList')
+      if (!box) return
+      if (!actDraftDetailImages.length) {
+        box.innerHTML = '<span class="muted">尚未上传长图</span>'
+        return
+      }
+      box.innerHTML = actDraftDetailImages
+        .map(
+          (url, i) => `<div class="item">
+          <img src="${esc(mediaPreviewSrc(url) || url)}" alt="" />
+          <button type="button" data-del-dimg="${i}">删除</button>
+        </div>`
+        )
+        .join('')
+      box.querySelectorAll('[data-del-dimg]').forEach((btn) => {
+        btn.onclick = () => {
+          actDraftDetailImages.splice(Number(btn.dataset.delDimg), 1)
+          renderActDetailImages()
+        }
+      })
+    }
+
+    async function uploadActDetailImages(fileList) {
+      const files = [...(fileList || [])].filter(Boolean)
+      if (!files.length) return
+      if (actDraftDetailImages.length + files.length > 5) {
+        toast('详情长图最多 5 张')
+        return
+      }
+      for (const file of files) {
+        if (actDraftDetailImages.length >= 5) break
+        try {
+          const json = await uploadAdminFile(file, { folder: 'activity' })
+          const storagePath = (json.data && (json.data.path || json.data.relativePath)) || ''
+          if (storagePath) actDraftDetailImages.push(storagePath)
+        } catch (e) {
+          toast((e && e.message) || '长图上传失败')
+        }
+      }
+      renderActDetailImages()
+    }
 
     function toLocalInput(iso) {
       if (!iso) return ''
@@ -6310,7 +6481,7 @@
       box.innerHTML = actDraftTickets.map((t, i) => `
         <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
           <div><label>名称</label><input data-at="${i}" data-k="name" value="${esc(t.name || '')}" /></div>
-          <div><label>价格(元)</label><input data-at="${i}" data-k="priceYuan" type="number" step="0.01" value="${Number(t.priceYuan) || 0}" /></div>
+          <div><label>价格(元，0=免费)</label><input data-at="${i}" data-k="priceYuan" type="number" min="0" step="0.01" value="${Number(t.priceYuan) || 0}" /></div>
           <div><label>需主办方审核</label>
             <select data-at="${i}" data-k="needAudit">
               <option value="0" ${t.needAudit ? '' : 'selected'}>否</option>
@@ -6348,15 +6519,20 @@
     function renderActFields() {
       const box = document.getElementById('actFieldEditor')
       if (!box) return
-      box.innerHTML = actDraftFields.map((f, i) => `
+      box.innerHTML = actDraftFields.map((f, i) => {
+        const optsText = Array.isArray(f.options) ? f.options.join('\n') : String(f.options || '')
+        const needOpts = f.type === 'radio' || f.type === 'checkbox'
+        return `
         <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
           <div><label>key</label><input data-af="${i}" data-k="key" value="${esc(f.key || '')}" /></div>
           <div><label>标签</label><input data-af="${i}" data-k="label" value="${esc(f.label || '')}" /></div>
           <div><label>类型</label>
             <select data-af="${i}" data-k="type">
-              <option value="text" ${f.type === 'text' ? 'selected' : ''}>text</option>
-              <option value="phone" ${f.type === 'phone' ? 'selected' : ''}>phone</option>
-              <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>textarea</option>
+              <option value="text" ${f.type === 'text' ? 'selected' : ''}>文本</option>
+              <option value="phone" ${f.type === 'phone' ? 'selected' : ''}>手机号</option>
+              <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>多行文本</option>
+              <option value="radio" ${f.type === 'radio' ? 'selected' : ''}>单选</option>
+              <option value="checkbox" ${f.type === 'checkbox' ? 'selected' : ''}>多选</option>
             </select>
           </div>
           <div><label>必填</label>
@@ -6367,15 +6543,29 @@
           </div>
           <div class="full"><label>说明</label><input data-af="${i}" data-k="hint" value="${esc(f.hint || '')}" /></div>
           <div class="full"><label>占位</label><input data-af="${i}" data-k="placeholder" value="${esc(f.placeholder || '')}" /></div>
+          ${needOpts ? `<div class="full"><label>选项（每行一个，或逗号分隔）</label><textarea data-af="${i}" data-k="options" rows="3">${esc(optsText)}</textarea></div>` : ''}
           <div><button type="button" class="ghost" data-del-af="${i}">删除</button></div>
-        </div>`).join('') || '<p class="muted">暂无字段，请添加</p>'
+        </div>`
+      }).join('') || '<p class="muted">暂无字段，请添加</p>'
       box.querySelectorAll('[data-af]').forEach((el) => {
         el.onchange = el.oninput = () => {
           const i = Number(el.dataset.af)
           const k = el.dataset.k
           if (!actDraftFields[i]) return
           if (k === 'required') actDraftFields[i].required = el.value === '1'
-          else actDraftFields[i][k] = el.value
+          else if (k === 'options') {
+            actDraftFields[i].options = String(el.value || '')
+              .split(/[\n,，]/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          } else if (k === 'type') {
+            actDraftFields[i].type = el.value
+            if ((el.value === 'radio' || el.value === 'checkbox') && !Array.isArray(actDraftFields[i].options)) {
+              actDraftFields[i].options = []
+            }
+            renderActFields()
+            return
+          } else actDraftFields[i][k] = el.value
         }
       })
       box.querySelectorAll('[data-del-af]').forEach((b) => {
@@ -6441,14 +6631,16 @@
 
     async function openActivityEdit(id) {
       showSub('activities', 'edit')
+      bindActRegionSelects()
       const title = document.getElementById('actEditTitle')
       if (!id) {
         if (title) title.textContent = '新建活动'
         document.getElementById('actId').value = ''
-        ;['actTitle','actBadge','actStatusLabel','actTopic','actProvince','actCity','actAddress','actPriceDisplay','actOrgName','actDetailHtml','actNoticeHtml','actDetailImages','actContactName','actContactHint','actCover','actOrgLogo','actContactQr'].forEach((x) => {
+        ;['actTitle','actBadge','actStatusLabel','actTopic','actAddress','actOrgName','actDetailHtml','actNoticeHtml','actContactName','actContactHint','actCover','actOrgLogo','actContactQr'].forEach((x) => {
           const el = document.getElementById(x)
           if (el) el.value = ''
         })
+        setActRegion('', '', '')
         document.getElementById('actBadgeTone').value = 'hot'
         document.getElementById('actVerified').value = '1'
         document.getElementById('actSort').value = '0'
@@ -6464,10 +6656,12 @@
         document.getElementById('actServices').value = '代售,有条件退,主办方开票'
         actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999 }]
         actDraftFields = [
-          { key: 'name', label: '姓名', type: 'text', required: true, hint: '', placeholder: '请输入姓名' },
+          { key: 'name', label: '姓名', type: 'text', required: true, hint: '', placeholder: '请输入姓名', options: [] },
         ]
+        actDraftDetailImages = []
         renderActTickets()
         renderActFields()
+        renderActDetailImages()
         document.getElementById('actRegTable').innerHTML = '<p class="muted">新建保存后可查看报名</p>'
         document.getElementById('actRegCount').textContent = ''
         document.querySelectorAll('#view-activities [data-img-input]').forEach((el) => el._sync && el._sync())
@@ -6488,10 +6682,8 @@
       document.getElementById('actStart').value = toLocalInput(a.startAt)
       document.getElementById('actEnd').value = toLocalInput(a.endAt)
       document.getElementById('actDeadline').value = toLocalInput(a.registerDeadline)
-      document.getElementById('actProvince').value = a.province || ''
-      document.getElementById('actCity').value = a.city || ''
+      setActRegion(a.province || '', a.city || '', a.district || '')
       document.getElementById('actAddress').value = a.address || ''
-      document.getElementById('actPriceDisplay').value = a.priceDisplay || ''
       document.getElementById('actTicketMode').value = a.ticketSelectMode || 'single'
       document.getElementById('actQtyLimit').value = a.qtyLimit || 1
       document.getElementById('actNeedAudit').value = a.needAudit ? '1' : '0'
@@ -6503,12 +6695,16 @@
       document.getElementById('actOrgFans').value = (a.organizer && a.organizer.fans) || 0
       document.getElementById('actDetailHtml').value = a.detailHtml || ''
       document.getElementById('actNoticeHtml').value = a.noticeHtml || ''
-      document.getElementById('actDetailImages').value = (a.detailImages || []).join('\n')
+      actDraftDetailImages = (a.detailImages || []).slice(0, 5)
+      renderActDetailImages()
       document.getElementById('actContactQr').value = a.contactQrUrl || ''
       document.getElementById('actContactName').value = a.contactName || ''
       document.getElementById('actContactHint').value = a.contactHint || ''
       actDraftTickets = (a.tickets || []).map((t) => ({ ...t }))
-      actDraftFields = (a.formFields || []).map((f) => ({ ...f }))
+      actDraftFields = (a.formFields || []).map((f) => ({
+        ...f,
+        options: Array.isArray(f.options) ? f.options.slice() : [],
+      }))
       renderActTickets()
       renderActFields()
       document.querySelectorAll('#view-activities [data-img-input]').forEach((el) => el._sync && el._sync())
@@ -6587,8 +6783,14 @@
       renderActTickets()
     })
     document.getElementById('btnActAddField') && (document.getElementById('btnActAddField').onclick = () => {
-      actDraftFields.push({ key: '', label: '', type: 'text', required: true, hint: '', placeholder: '' })
+      actDraftFields.push({ key: '', label: '', type: 'text', required: true, hint: '', placeholder: '', options: [] })
       renderActFields()
+    })
+    document.getElementById('actDetailImageFile') && (document.getElementById('actDetailImageFile').onchange = (ev) => {
+      const files = ev.target.files
+      uploadActDetailImages(files).finally(() => {
+        ev.target.value = ''
+      })
     })
     document.getElementById('btnActRegReload') && (document.getElementById('btnActRegReload').onclick = () => {
       const id = Number(document.getElementById('actId').value || 0)
@@ -6597,6 +6799,16 @@
     document.getElementById('btnActSave') && (document.getElementById('btnActSave').onclick = async () => {
       try {
         const id = Number(document.getElementById('actId').value || 0)
+        const province = document.getElementById('actProvince').value.trim()
+        const city = document.getElementById('actCity').value.trim()
+        const district = document.getElementById('actDistrict').value.trim()
+        if (!province || !city || !district) throw new Error('请选择省 / 市 / 区')
+        if (actDraftDetailImages.length > 5) throw new Error('详情长图最多 5 张')
+        for (const f of actDraftFields) {
+          if ((f.type === 'radio' || f.type === 'checkbox') && !(f.options || []).length) {
+            throw new Error(`报名字段「${f.label || f.key || ''}」请配置单选/多选选项`)
+          }
+        }
         const body = {
           id: id || undefined,
           title: document.getElementById('actTitle').value.trim(),
@@ -6610,10 +6822,10 @@
           startAt: fromLocalInput(document.getElementById('actStart').value),
           endAt: fromLocalInput(document.getElementById('actEnd').value),
           registerDeadline: fromLocalInput(document.getElementById('actDeadline').value),
-          province: document.getElementById('actProvince').value.trim(),
-          city: document.getElementById('actCity').value.trim(),
+          province,
+          city,
+          district,
           address: document.getElementById('actAddress').value.trim(),
-          priceDisplay: document.getElementById('actPriceDisplay').value.trim(),
           ticketSelectMode: document.getElementById('actTicketMode').value,
           qtyLimit: Number(document.getElementById('actQtyLimit').value) || 1,
           needAudit: document.getElementById('actNeedAudit').value === '1',
@@ -6625,7 +6837,7 @@
           organizerFans: Number(document.getElementById('actOrgFans').value) || 0,
           detailHtml: document.getElementById('actDetailHtml').value,
           noticeHtml: document.getElementById('actNoticeHtml').value,
-          detailImages: document.getElementById('actDetailImages').value.split(/\n+/).map((s) => s.trim()).filter(Boolean),
+          detailImages: actDraftDetailImages.slice(0, 5),
           contactQrUrl: document.getElementById('actContactQr').value.trim(),
           contactName: document.getElementById('actContactName').value.trim(),
           contactHint: document.getElementById('actContactHint').value.trim(),
@@ -6636,7 +6848,7 @@
           ? await api(`/api/traffic/v1/admin/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) })
           : await api('/api/traffic/v1/admin/activities', { method: 'POST', body: JSON.stringify(body) })
         toast('活动已保存')
-        await openActivityEdit((r.activity && r.activity.id) || id)
+        await openActivityEdit((r && r.id) || (r && r.activity && r.activity.id) || id)
       } catch (e) {
         toast(e.message || '保存失败')
       }

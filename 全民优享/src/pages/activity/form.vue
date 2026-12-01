@@ -7,12 +7,41 @@
         <text v-if="f.required" class="req">*</text>
       </view>
       <text v-if="f.hint" class="hint">({{ f.hint }})</text>
+
       <textarea
         v-if="f.type === 'textarea'"
         class="inp area"
         v-model="form[f.key]"
         :placeholder="f.placeholder || ('请输入' + f.label)"
       />
+
+      <radio-group
+        v-else-if="f.type === 'radio'"
+        class="choice-group"
+        :value="String(form[f.key] || '')"
+        @change="(e) => onRadio(f.key, e)"
+      >
+        <label v-for="(opt, oi) in (f.options || [])" :key="f.key + '-r-' + oi" class="choice">
+          <radio :value="String(opt)" :checked="String(form[f.key] || '') === String(opt)" color="#00b37a" />
+          <text>{{ opt }}</text>
+        </label>
+      </radio-group>
+
+      <checkbox-group
+        v-else-if="f.type === 'checkbox'"
+        class="choice-group"
+        @change="(e) => onCheckbox(f.key, e)"
+      >
+        <label v-for="(opt, oi) in (f.options || [])" :key="f.key + '-c-' + oi" class="choice">
+          <checkbox
+            :value="String(opt)"
+            :checked="(form[f.key] || []).includes(String(opt))"
+            color="#00b37a"
+          />
+          <text>{{ opt }}</text>
+        </label>
+      </checkbox-group>
+
       <input
         v-else
         class="inp"
@@ -43,16 +72,42 @@ const ready = ref(false)
 const loadErr = ref('')
 let payload = { activityId: 0, ticketIds: [], qty: 1 }
 
+function onRadio(key, e) {
+  form[key] = (e && e.detail && e.detail.value) || ''
+}
+
+function onCheckbox(key, e) {
+  form[key] = (e && e.detail && e.detail.value) || []
+}
+
 async function submit() {
   if (busy.value) return
   if (!(await requireAuth({ tip: '登录后继续报名' }))) return
   busy.value = true
   try {
     for (const f of fields.value) {
+      if (f.type === 'checkbox') {
+        const arr = Array.isArray(form[f.key]) ? form[f.key] : []
+        if (f.required && !arr.length) throw new Error(`请选择${f.label}`)
+        continue
+      }
+      if (f.type === 'radio') {
+        const v = String(form[f.key] || '').trim()
+        if (f.required && !v) throw new Error(`请选择${f.label}`)
+        continue
+      }
       const v = String(form[f.key] || '').trim()
       if (f.required && !v) throw new Error(`请填写${f.label}`)
       if ((f.key === 'phone' || f.type === 'phone') && v && !/^1\d{10}$/.test(v)) {
         throw new Error('请填写有效手机号')
+      }
+    }
+    const formOut = {}
+    for (const f of fields.value) {
+      if (f.type === 'checkbox') {
+        formOut[f.key] = Array.isArray(form[f.key]) ? form[f.key] : []
+      } else {
+        formOut[f.key] = form[f.key]
       }
     }
     const body = {
@@ -60,7 +115,7 @@ async function submit() {
       activityId: payload.activityId,
       ticketIds: payload.ticketIds,
       qty: payload.qty,
-      form: { ...form },
+      form: formOut,
     }
     const r = await placeOrder(body)
     if (!r || r.ok === false) throw new Error((r && r.msg) || '提交失败')
@@ -94,7 +149,7 @@ onLoad(async (q) => {
     })
     fields.value = (data.activity && data.activity.formFields) || []
     fields.value.forEach((f) => {
-      form[f.key] = ''
+      form[f.key] = f.type === 'checkbox' ? [] : ''
     })
     ready.value = true
   } catch (e) {
@@ -119,6 +174,8 @@ onLoad(async (q) => {
   border: 1px solid #e6e6e6; border-radius: 12rpx; font-size: 28rpx; box-sizing: border-box;
 }
 .area { min-height: 160rpx; padding: 16rpx 20rpx; }
+.choice-group { margin-top: 12rpx; display: flex; flex-direction: column; gap: 16rpx; }
+.choice { display: flex; align-items: center; gap: 12rpx; font-size: 28rpx; color: #333; }
 .dock {
   position: fixed; left: 0; right: 0; bottom: 0; padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
   background: #fff; border-top: 1px solid #eee;
