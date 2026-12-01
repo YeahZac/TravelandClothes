@@ -780,7 +780,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-verify-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-form-number-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1398,7 +1398,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。类型含文本 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；单选多选需配置选项（逗号或换行）。</p>
+            <p class="hint">默认 1 项，可继续添加。类型含文本 / 数字 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；标签与 key 可下拉选常用项（姓名、年龄、电话等）也可手改；单选多选需配置选项（逗号或换行）。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -6460,19 +6460,52 @@
       })
     }
 
+    const ACT_FIELD_PRESETS = [
+      { key: 'name', label: '姓名', type: 'text' },
+      { key: 'age', label: '年龄', type: 'number' },
+      { key: 'phone', label: '电话', type: 'phone' },
+      { key: 'school', label: '学校', type: 'text' },
+      { key: 'wechat', label: '微信', type: 'text' },
+      { key: 'email', label: '邮箱', type: 'text' },
+      { key: 'company', label: '公司', type: 'text' },
+      { key: 'position', label: '职务', type: 'text' },
+    ]
+
+    function applyActFieldPreset(row, by, value) {
+      if (!row) return false
+      const v = String(value || '').trim()
+      if (!v) return false
+      const hit =
+        by === 'label'
+          ? ACT_FIELD_PRESETS.find((p) => p.label === v)
+          : ACT_FIELD_PRESETS.find((p) => p.key === v)
+      if (!hit) return false
+      row.key = hit.key
+      row.label = hit.label
+      if (hit.type) row.type = hit.type
+      return true
+    }
+
     function renderActFields() {
       const box = document.getElementById('actFieldEditor')
       if (!box) return
-      box.innerHTML = actDraftFields.map((f, i) => {
-        const optsText = Array.isArray(f.options) ? f.options.join('\n') : String(f.options || '')
-        const needOpts = f.type === 'radio' || f.type === 'checkbox'
-        return `
+      const labelListId = 'actFieldLabelPresets'
+      const keyListId = 'actFieldKeyPresets'
+      box.innerHTML =
+        `<datalist id="${labelListId}">${ACT_FIELD_PRESETS.map((p) => `<option value="${esc(p.label)}"></option>`).join('')}</datalist>` +
+        `<datalist id="${keyListId}">${ACT_FIELD_PRESETS.map((p) => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('')}</datalist>` +
+        (actDraftFields
+          .map((f, i) => {
+            const optsText = Array.isArray(f.options) ? f.options.join('\n') : String(f.options || '')
+            const needOpts = f.type === 'radio' || f.type === 'checkbox'
+            return `
         <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
-          <div><label>key</label><input data-af="${i}" data-k="key" value="${esc(f.key || '')}" /></div>
-          <div><label>标签</label><input data-af="${i}" data-k="label" value="${esc(f.label || '')}" /></div>
+          <div><label>key</label><input data-af="${i}" data-k="key" list="${keyListId}" value="${esc(f.key || '')}" placeholder="name / age / phone…" /></div>
+          <div><label>标签</label><input data-af="${i}" data-k="label" list="${labelListId}" value="${esc(f.label || '')}" placeholder="姓名 / 年龄 / 电话…" /></div>
           <div><label>类型</label>
             <select data-af="${i}" data-k="type">
               <option value="text" ${f.type === 'text' ? 'selected' : ''}>文本</option>
+              <option value="number" ${f.type === 'number' ? 'selected' : ''}>数字</option>
               <option value="phone" ${f.type === 'phone' ? 'selected' : ''}>手机号</option>
               <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>多行文本</option>
               <option value="radio" ${f.type === 'radio' ? 'selected' : ''}>单选</option>
@@ -6490,9 +6523,10 @@
           ${needOpts ? `<div class="full"><label>选项（每行一个，或逗号分隔）</label><textarea data-af="${i}" data-k="options" rows="3">${esc(optsText)}</textarea></div>` : ''}
           <div><button type="button" class="ghost" data-del-af="${i}">删除</button></div>
         </div>`
-      }).join('') || '<p class="muted">暂无字段，请添加</p>'
+          })
+          .join('') || '<p class="muted">暂无字段，请添加</p>')
       box.querySelectorAll('[data-af]').forEach((el) => {
-        el.onchange = el.oninput = () => {
+        const syncField = (ev) => {
           const i = Number(el.dataset.af)
           const k = el.dataset.k
           if (!actDraftFields[i]) return
@@ -6509,8 +6543,17 @@
             }
             renderActFields()
             return
+          } else if (k === 'label' || k === 'key') {
+            actDraftFields[i][k] = el.value
+            // 仅在 change（点选 datalist / 失焦）时套预设，避免输入一半被打断
+            if (ev && ev.type === 'change' && applyActFieldPreset(actDraftFields[i], k, el.value)) {
+              renderActFields()
+              return
+            }
           } else actDraftFields[i][k] = el.value
         }
+        el.oninput = (ev) => syncField(ev)
+        el.onchange = (ev) => syncField(ev)
       })
       box.querySelectorAll('[data-del-af]').forEach((b) => {
         b.onclick = () => {

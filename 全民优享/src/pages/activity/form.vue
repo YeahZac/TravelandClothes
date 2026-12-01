@@ -45,8 +45,8 @@
       <input
         v-else
         class="inp"
-        :type="f.type === 'phone' ? 'number' : 'text'"
-        :maxlength="f.type === 'phone' ? 11 : 64"
+        :type="f.type === 'phone' ? 'number' : f.type === 'number' ? 'digit' : 'text'"
+        :maxlength="f.type === 'phone' ? 11 : f.type === 'number' ? 16 : 64"
         v-model="form[f.key]"
         :placeholder="f.placeholder || ('请输入' + f.label)"
       />
@@ -100,6 +100,9 @@ async function submit() {
       if (f.required && !v) throw new Error(`请填写${f.label}`)
       if ((f.key === 'phone' || f.type === 'phone') && v && !/^1\d{10}$/.test(v)) {
         throw new Error('请填写有效手机号')
+      }
+      if (f.type === 'number' && v && !/^-?\d+(\.\d+)?$/.test(v)) {
+        throw new Error(`${f.label}请填写数字`)
       }
     }
     const formOut = {}

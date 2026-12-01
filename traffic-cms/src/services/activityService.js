@@ -327,7 +327,7 @@ function computeStatusLabel(row) {
 
 const LIST_ORDER_SQL = `pinned DESC, sort_order ASC, created_at DESC, id DESC`
 
-const FORM_FIELD_TYPES = new Set(['text', 'phone', 'textarea', 'radio', 'checkbox'])
+const FORM_FIELD_TYPES = new Set(['text', 'phone', 'number', 'textarea', 'radio', 'checkbox'])
 
 function normalizeDetailImages(list) {
   const arr = (Array.isArray(list) ? list : [])
@@ -1109,10 +1109,27 @@ function validateForm(activityId, form) {
   const out = {}
   for (const f of fields) {
     const v = data[f.key]
+    if (f.type === 'checkbox') {
+      const arr = Array.isArray(v)
+        ? v.map((x) => String(x || '').trim()).filter(Boolean)
+        : String(v == null ? '' : v)
+            .split(/[,，]/)
+            .map((x) => x.trim())
+            .filter(Boolean)
+      if (f.required && !arr.length) throw new Error(`请选择${f.label}`)
+      out[f.key] = arr
+      continue
+    }
     const s = v == null ? '' : String(v).trim()
-    if (f.required && !s) throw new Error(`请填写${f.label}`)
+    if (f.required && !s) throw new Error(f.type === 'radio' ? `请选择${f.label}` : `请填写${f.label}`)
     if (f.key === 'phone' || f.type === 'phone') {
       if (s && !/^1\d{10}$/.test(s)) throw new Error('请填写有效手机号')
+    }
+    if (f.type === 'number') {
+      if (s && !/^-?\d+(\.\d+)?$/.test(s)) throw new Error(`${f.label}请填写数字`)
+    }
+    if ((f.key === 'email' || /邮箱|email/i.test(f.label || '')) && s) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) throw new Error('请填写有效邮箱')
     }
     out[f.key] = s
   }
