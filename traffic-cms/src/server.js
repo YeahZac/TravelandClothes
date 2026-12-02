@@ -3511,6 +3511,20 @@ app.get(
   })
 )
 
+app.get(
+  '/api/traffic/v1/admin/activities/:id/finance-stats',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/activityService').getActivityFinanceStats(Number(req.params.id), req.cmsAdmin)
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '统计失败')
+    }
+  })
+)
+
 app.patch('/api/traffic/v1/admin/activity-registrations/:id', async (req, res) => {
   try {
     const body = req.body || {}
@@ -3529,6 +3543,39 @@ app.patch('/api/traffic/v1/admin/activity-registrations/:id', async (req, res) =
   } catch (e) {
     console.error('[activity audit]', e && e.message)
     fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+  }
+})
+
+app.post('/api/traffic/v1/admin/activity-registrations/:id/refund', async (req, res) => {
+  try {
+    const body = req.body || {}
+    const out = await require('./services/activityService').refundRegistrationAsync(Number(req.params.id), {
+      actor: req.cmsAdmin,
+      reason: body.reason || '活动报名退款',
+    })
+    if (out.refund && out.refund.ok === false) {
+      return ok(res, {
+        ...out,
+        warning: out.refund.msg || '退款失败',
+      })
+    }
+    ok(res, out)
+  } catch (e) {
+    console.error('[activity refund]', e && e.message)
+    fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '退款失败')
+  }
+})
+
+app.post('/api/traffic/v1/admin/activity-registrations/:id/reconcile', async (req, res) => {
+  try {
+    const out = await require('./services/activityService').reconcileRegistrationPayAsync(
+      Number(req.params.id),
+      { actor: req.cmsAdmin }
+    )
+    ok(res, out)
+  } catch (e) {
+    console.error('[activity reconcile]', e && e.message)
+    fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '核对失败')
   }
 })
 

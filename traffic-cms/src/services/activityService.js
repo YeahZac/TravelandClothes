@@ -1119,6 +1119,9 @@ function mapRegistrationAdmin(r, refundMeta = null) {
   const refundStatus =
     (refundMeta && refundMeta.refund_status) ||
     (r.pay_status === 'refunded' ? 'success' : 'none')
+  const refundCent =
+    Number(refundMeta && refundMeta.refund_cent) ||
+    (r.pay_status === 'refunded' ? Number(r.pay_cash_cent) || 0 : 0)
   return {
     id: r.id,
     activityId: r.activity_id,
@@ -1131,6 +1134,10 @@ function mapRegistrationAdmin(r, refundMeta = null) {
     payStatus: r.pay_status || 'unpaid',
     auditStatus: r.audit_status || 'none',
     refundStatus,
+    refundCent,
+    wxTransactionId: (refundMeta && refundMeta.wx_transaction_id) || '',
+    wxRefundId: (refundMeta && refundMeta.wx_refund_id) || '',
+    orderPayStatus: (refundMeta && refundMeta.pay_status) || '',
     form: parseJson(r.form_json, {}),
     createdAt: r.created_at || '',
     updatedAt: r.updated_at || '',
@@ -1145,12 +1152,287 @@ function refundMetaByOrderNos(orderNos) {
     const ph = nos.map(() => '?').join(',')
     const rows = db()
       .prepare(
-        `SELECT order_no, pay_status, refund_status, refund_cent, wx_refund_id FROM redeem_order WHERE order_no IN (${ph})`
+        `SELECT order_no, pay_status, refund_status, refund_cent, wx_refund_id, wx_transaction_id, pay_cash_cent
+         FROM redeem_order WHERE order_no IN (${ph})`
       )
       .all(...nos)
     for (const row of rows) map.set(row.order_no, row)
   } catch (_) {}
   return map
+}
+
+function emptyTicketFinanceBucket(ticket) {
+  return {
+    ticketId: ticket ? Number(ticket.id) || 0 : 0,
+    ticketName: ticket ? ticket.name || '' : '（未匹配票种）',
+    priceYuan: ticket ? Number(ticket.price_yuan) || 0 : 0,
+    stock: ticket && ticket.stock != null ? Number(ticket.stock) : null,
+    registerCount: 0,
+    paidCount: 0,
+    cancelledCount: 0,
+    refundedCount: 0,
+    unpaidCount: 0,
+    freeCount: 0,
+    paidAmountCent: 0,
+    refundAmountCent: 0,
+    netAmountCent: 0,
+  }
+}
+
+/**
+ * 活动财务统计（组织账号按活动归属可见）：报名/支付/取消人数、收款与退款金额（对齐 redeem_order 微信流水）。
+ */
+function getActivityFinanceStats(activityId, actor = null) {
+  ensureSchema()
+  const aid = Number(activityId)
+  const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(aid)
+  if (!act) throw new Error('活动不存在')
+  assertActivityActorAccess(act, actor)
+
+  const tickets = db()
+    .prepare(
+      `SELECT id, name, price_yuan, stock, status FROM activity_ticket WHERE activity_id=? ORDER BY sort_order ASC, id ASC`
+    )
+    .all(aid)
+  const regs = db().prepare(`SELECT * FROM activity_registration WHERE activity_id=?`).all(aid)
+  const refundMap = refundMetaByOrderNos(regs.map((r) => r.order_no))
+
+  const byTicket = new Map()
+  for (const t of tickets) byTicket.set(Number(t.id), emptyTicketFinanceBucket(t))
+  const orphan = emptyTicketFinanceBucket(null)
+
+  const summary = {
+    registerCount: 0,
+    paidCount: 0,
+    cancelledCount: 0,
+    refundedCount: 0,
+    unpaidCount: 0,
+    freeCount: 0,
+    paidAmountCent: 0,
+    refundAmountCent: 0,
+    netAmountCent: 0,
+    wxOrderMatched: 0,
+    wxOrderMismatch: 0,
+  }
+
+  const bump = (bucket, fields) => {
+    for (const [k, v] of Object.entries(fields)) {
+      if (typeof v === 'number') bucket[k] = (Number(bucket[k]) || 0) + v
+    }
+  }
+
+  for (const r of regs) {
+    const pay = String(r.pay_status || 'unpaid')
+    const meta = r.order_no ? refundMap.get(r.order_no) : null
+    const payCent = Number(r.pay_cash_cent) || 0
+    const refundOk =
+      pay === 'refunded' ||
+      (meta && (meta.refund_status === 'success' || meta.refund_status === 'refunded'))
+    const refundCent = refundOk
+      ? Number(meta && meta.refund_cent) || payCent
+      : Number(meta && meta.refund_cent) || 0
+    const wasPaid = pay === 'paid' || pay === 'refunded' || (meta && meta.pay_status === 'paid')
+    const isCancelled = pay === 'cancelled'
+    const isFree = pay === 'free' || (payCent <= 0 && !isCancelled && pay !== 'unpaid' && pay !== 'prepay')
+    const isUnpaid = pay === 'unpaid' || pay === 'prepay'
+
+    summary.registerCount += 1
+    if (wasPaid) {
+      summary.paidCount += 1
+      summary.paidAmountCent += payCent
+    }
+    if (isCancelled) summary.cancelledCount += 1
+    if (refundOk) {
+      summary.refundedCount += 1
+      summary.refundAmountCent += refundCent
+    }
+    if (isUnpaid) summary.unpaidCount += 1
+    if (isFree) summary.freeCount += 1
+
+    if (payCent > 0 && (wasPaid || refundOk)) {
+      const localPaid = wasPaid || refundOk
+      const hasTx = !!(meta && meta.wx_transaction_id)
+      const orderPaid = meta && (meta.pay_status === 'paid' || meta.refund_status === 'success' || meta.refund_status === 'refunded')
+      if (localPaid && hasTx && orderPaid) summary.wxOrderMatched += 1
+      else if (localPaid) summary.wxOrderMismatch += 1
+    }
+
+    const ids = parseJson(r.ticket_ids_json, []).map(Number).filter(Boolean)
+    const targets = []
+    if (!ids.length) {
+      targets.push({ bucket: orphan, weight: 1 })
+    } else {
+      let weightSum = 0
+      const parts = ids.map((tid) => {
+        const t = tickets.find((x) => Number(x.id) === tid)
+        const w = Math.max(0, yuanToCent(t && t.price_yuan)) || 1
+        weightSum += w
+        return { tid, w }
+      })
+      if (weightSum <= 0) weightSum = parts.length || 1
+      for (const p of parts) {
+        if (!byTicket.has(p.tid)) byTicket.set(p.tid, emptyTicketFinanceBucket({ id: p.tid, name: `票#${p.tid}`, price_yuan: 0 }))
+        targets.push({ bucket: byTicket.get(p.tid), weight: p.w / weightSum })
+      }
+    }
+
+    for (const { bucket, weight } of targets) {
+      const sharePay = Math.round(payCent * weight)
+      const shareRefund = Math.round(refundCent * weight)
+      const fields = { registerCount: 1 }
+      if (wasPaid) {
+        fields.paidCount = 1
+        fields.paidAmountCent = sharePay
+      }
+      if (isCancelled) fields.cancelledCount = 1
+      if (refundOk) {
+        fields.refundedCount = 1
+        fields.refundAmountCent = shareRefund
+      }
+      if (isUnpaid) fields.unpaidCount = 1
+      if (isFree) fields.freeCount = 1
+      bump(bucket, fields)
+    }
+  }
+
+  summary.netAmountCent = Math.max(0, summary.paidAmountCent - summary.refundAmountCent)
+  const ticketList = [...byTicket.values()]
+  if (orphan.registerCount > 0) ticketList.push(orphan)
+  for (const t of ticketList) {
+    t.netAmountCent = Math.max(0, (Number(t.paidAmountCent) || 0) - (Number(t.refundAmountCent) || 0))
+  }
+
+  return {
+    activityId: aid,
+    title: act.title || '',
+    summary,
+    tickets: ticketList,
+  }
+}
+
+/**
+ * 单张报名发起微信退款（审核不通过已自动退；通过后也可手动退）。
+ */
+async function refundRegistrationAsync(id, { actor = null, reason = '活动报名退款' } = {}) {
+  const row = await dbMod.runSync(() => {
+    ensureSchema()
+    const r = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
+    if (!r) throw new Error('报名不存在')
+    const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(r.activity_id))
+    assertActivityActorAccess(act, actor)
+    return r
+  })
+  const payCent = Number(row.pay_cash_cent) || 0
+  if (payCent <= 0) throw new Error('免费报名无需退款')
+  if (!row.order_no) throw new Error('缺少订单号，无法退款')
+  if (!['paid', 'refunded'].includes(String(row.pay_status || ''))) {
+    throw new Error('仅已支付报名可退款')
+  }
+  const meta0 = refundMetaByOrderNos([row.order_no]).get(row.order_no)
+  if (meta0 && (meta0.refund_status === 'success' || meta0.refund_status === 'refunded')) {
+    return {
+      registration: mapRegistrationAdmin(row, meta0),
+      refund: { ok: true, duplicate: true, msg: '已退款' },
+    }
+  }
+  let refund = null
+  try {
+    const wxPay = require('./wxPayService')
+    refund = await wxPay.createRefund({
+      orderNo: row.order_no,
+      reason: String(reason || '活动报名退款').slice(0, 80),
+    })
+    if (refund && refund.ok) {
+      await dbMod.runSync(() => {
+        db()
+          .prepare(
+            `UPDATE activity_registration SET pay_status='refunded',
+             verify_status=CASE WHEN ticket_no<>'' THEN 'refunded' ELSE verify_status END,
+             updated_at=? WHERE id=?`
+          )
+          .run(nowIso(), Number(id))
+      })
+    }
+  } catch (e) {
+    refund = { ok: false, msg: (e && e.message) || '退款失败' }
+  }
+  const updated = await dbMod.runSync(() =>
+    db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
+  )
+  const meta = refundMetaByOrderNos([updated.order_no]).get(updated.order_no)
+  return { registration: mapRegistrationAdmin(updated, meta), refund }
+}
+
+/**
+ * 与微信订单核对：本地支付/退款态 vs 微信查单。
+ */
+async function reconcileRegistrationPayAsync(id, { actor = null } = {}) {
+  const row = await dbMod.runSync(() => {
+    ensureSchema()
+    const r = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
+    if (!r) throw new Error('报名不存在')
+    const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(r.activity_id))
+    assertActivityActorAccess(act, actor)
+    return r
+  })
+  if (!row.order_no) throw new Error('缺少订单号')
+  const wxPay = require('./wxPayService')
+  if (!wxPay.isConfigured()) throw new Error('微信支付未配置')
+
+  let wx = null
+  let wxError = ''
+  try {
+    wx = await wxPay.queryByOutTradeNo(row.order_no)
+  } catch (e) {
+    wxError = (e && e.message) || '查单失败'
+  }
+
+  const meta = refundMetaByOrderNos([row.order_no]).get(row.order_no)
+  const tradeState = String((wx && wx.trade_state) || '').toUpperCase()
+  const wxAmount = Number(wx && wx.amount && wx.amount.total) || 0
+  const localCent = Number(row.pay_cash_cent) || 0
+  const actions = []
+
+  if (tradeState === 'SUCCESS' && (row.pay_status === 'unpaid' || row.pay_status === 'prepay')) {
+    try {
+      const txId = (wx && wx.transaction_id) || ''
+      await wxPay.markOrderPaidAsync(row.order_no, txId)
+      actions.push('synced_paid')
+    } catch (e) {
+      actions.push(`sync_paid_fail:${(e && e.message) || ''}`)
+    }
+  }
+
+  const updated = await dbMod.runSync(() =>
+    db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(Number(id))
+  )
+  const meta2 = refundMetaByOrderNos([updated.order_no]).get(updated.order_no)
+  const matched =
+    !wxError &&
+    ((tradeState === 'SUCCESS' &&
+      (updated.pay_status === 'paid' || updated.pay_status === 'refunded') &&
+      (!localCent || !wxAmount || localCent === wxAmount)) ||
+      (tradeState === 'REFUND' && updated.pay_status === 'refunded') ||
+      ((tradeState === 'NOTPAY' || tradeState === 'CLOSED') &&
+        (updated.pay_status === 'unpaid' ||
+          updated.pay_status === 'prepay' ||
+          updated.pay_status === 'cancelled')) ||
+      (localCent <= 0 && (updated.pay_status === 'free' || updated.pay_status === 'cancelled')))
+
+  return {
+    registration: mapRegistrationAdmin(updated, meta2 || meta),
+    wx: wx
+      ? {
+          tradeState,
+          transactionId: wx.transaction_id || '',
+          amountCent: wxAmount,
+          tradeStateDesc: wx.trade_state_desc || '',
+        }
+      : null,
+    wxError: wxError || '',
+    matched: !!matched,
+    actions,
+  }
 }
 
 function cancelUnpaidRedeemOrder(orderNo) {
@@ -2009,6 +2291,9 @@ module.exports = {
   upsertActivity,
   deleteActivity,
   listRegistrationsAdmin,
+  getActivityFinanceStats,
+  refundRegistrationAsync,
+  reconcileRegistrationPayAsync,
   setRegistrationAudit,
   setRegistrationAuditAsync,
   setActivityStatus,

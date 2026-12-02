@@ -780,7 +780,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-wx-virtual-ship-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-finance-stats-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1321,7 +1321,8 @@
               <h2 id="actRegTitle">报名信息</h2>
             </div>
             <input type="hidden" id="actRegActivityId" value="" />
-            <p class="hint" id="actRegHint">查看本场报名、审核与导出 CSV。</p>
+            <p class="hint" id="actRegHint">查看本场报名、财务统计、审核退款与导出 CSV。收款/退款对齐微信订单。</p>
+            <div id="actRegFinance" style="margin:12px 0"></div>
             <div class="toolbar">
               <input id="actRegQ" placeholder="筛姓名/手机/单号" style="min-width:200px" />
               <button type="button" class="ghost" id="btnActRegReload">刷新</button>
@@ -6660,6 +6661,49 @@
       })
     }
 
+    function yuanFromCent(c) {
+      return '¥' + ((Number(c) || 0) / 100).toFixed(2)
+    }
+
+    async function loadActFinance(activityId) {
+      const box = document.getElementById('actRegFinance')
+      if (!box || !activityId) return
+      try {
+        const data = await api(`/api/traffic/v1/admin/activities/${activityId}/finance-stats`)
+        const s = data.summary || {}
+        const mismatch = Number(s.wxOrderMismatch || 0)
+        box.innerHTML = `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px">
+            <div style="background:#f7f8fa;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">报名人数</div><div style="font-size:20px;font-weight:600">${Number(s.registerCount||0)}</div></div>
+            <div style="background:#f7f8fa;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">支付人数</div><div style="font-size:20px;font-weight:600">${Number(s.paidCount||0)}</div></div>
+            <div style="background:#f7f8fa;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">取消人数</div><div style="font-size:20px;font-weight:600">${Number(s.cancelledCount||0)}</div></div>
+            <div style="background:#f7f8fa;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">退款人数</div><div style="font-size:20px;font-weight:600">${Number(s.refundedCount||0)}</div></div>
+            <div style="background:#eef8f0;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">收款金额</div><div style="font-size:20px;font-weight:600;color:#0a7">${yuanFromCent(s.paidAmountCent)}</div></div>
+            <div style="background:#fff5f5;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">退款金额</div><div style="font-size:20px;font-weight:600;color:#c33">${yuanFromCent(s.refundAmountCent)}</div></div>
+            <div style="background:#f0f4ff;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">净收款</div><div style="font-size:20px;font-weight:600">${yuanFromCent(s.netAmountCent)}</div></div>
+          </div>
+          <p class="muted" style="margin:0 0 8px;font-size:12px">微信订单已核对 ${Number(s.wxOrderMatched||0)} 笔${mismatch ? ` · <span style="color:#c33">待核对 ${mismatch} 笔</span>（可在列表点「核对」）` : ' · 与微信流水一致'}</p>
+          <div style="overflow:auto"><table>
+            <thead><tr><th>票种</th><th>单价</th><th>报名</th><th>支付</th><th>取消</th><th>退款</th><th>收款</th><th>退款额</th><th>净收</th></tr></thead>
+            <tbody>${(data.tickets || []).map((t) => `
+              <tr>
+                <td>${esc(t.ticketName || '')}</td>
+                <td>¥${Number(t.priceYuan || 0).toFixed(2)}</td>
+                <td>${Number(t.registerCount || 0)}</td>
+                <td>${Number(t.paidCount || 0)}</td>
+                <td>${Number(t.cancelledCount || 0)}</td>
+                <td>${Number(t.refundedCount || 0)}</td>
+                <td>${yuanFromCent(t.paidAmountCent)}</td>
+                <td>${yuanFromCent(t.refundAmountCent)}</td>
+                <td>${yuanFromCent(t.netAmountCent)}</td>
+              </tr>`).join('') || '<tr><td colspan="9">暂无票种数据</td></tr>'}
+            </tbody>
+          </table></div>`
+      } catch (e) {
+        box.innerHTML = `<p class="muted">财务统计加载失败：${esc((e && e.message) || '')}</p>`
+      }
+    }
+
     async function openActivityRegs(id, title) {
       const aid = Number(id)
       if (!aid) throw new Error('缺少活动 id')
@@ -6668,9 +6712,9 @@
       const h = document.getElementById('actRegTitle')
       if (h) h.textContent = actRegMeta.title ? `报名 · ${actRegMeta.title}` : `报名 · #${aid}`
       const hint = document.getElementById('actRegHint')
-      if (hint) hint.textContent = `活动 #${aid}${actRegMeta.title ? ' · ' + actRegMeta.title : ''} · 可审核待审报名，并导出 CSV`
+      if (hint) hint.textContent = `活动 #${aid}${actRegMeta.title ? ' · ' + actRegMeta.title : ''} · 财务统计 / 审核退款 / 导出 CSV`
       showSub('activities', 'regs')
-      await loadActRegs(aid)
+      await Promise.all([loadActFinance(aid), loadActRegs(aid)])
     }
 
     async function openActivityEdit(id) {
@@ -6781,34 +6825,48 @@
       if (!box) return
       const auditLab = (s) => ({ pending: '待审核', approved: '已通过', rejected: '未通过', none: '—' }[s] || s)
       const refundLab = (s) => ({ success: '已退款', processing: '退款中', none: '—', refunded: '已退款' }[s] || s || '—')
+      const canRefund = (r) =>
+        Number(r.payCashCent) > 0 &&
+        (r.payStatus === 'paid' || r.payStatus === 'refunded') &&
+        r.refundStatus !== 'success' &&
+        r.refundStatus !== 'refunded'
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>用户</th><th>票种</th><th>表单</th><th>金额</th><th>支付</th><th>审核</th><th>退款</th><th>时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>用户/订单</th><th>票种</th><th>表单</th><th>金额</th><th>支付</th><th>审核</th><th>退款</th><th>微信流水</th><th>时间</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((r) => {
             const pending = r.auditStatus === 'pending'
             const paidCash = Number(r.payCashCent) > 0 && (r.payStatus === 'paid' || r.payStatus === 'refunded')
+            const needRefund = canRefund(r)
+            const ops = []
+            if (pending) {
+              ops.push(`<button type="button" data-audit="${r.id}" data-st="approved">通过</button>`)
+              ops.push(`<button type="button" class="ghost" data-audit="${r.id}" data-st="rejected" title="${paidCash ? '拒绝将自动微信退款' : ''}">不通过${paidCash ? '·退款' : ''}</button>`)
+            }
+            if (needRefund) {
+              ops.push(`<button type="button" class="ghost" data-do-refund="${r.id}" title="发起微信退款">${r.auditStatus === 'rejected' ? '重试退款' : '退款'}</button>`)
+            }
+            if (r.orderNo && Number(r.payCashCent) > 0) {
+              ops.push(`<button type="button" class="ghost" data-reconcile="${r.id}">核对</button>`)
+            }
+            if (!ops.length) ops.push('<span class="muted">—</span>')
             return `
             <tr>
               <td>${r.id}</td>
-              <td>${r.userId}<div class="muted">${esc(r.orderNo || '')}</div></td>
+              <td>${r.userId}<div class="muted" style="font-size:11px">${esc(r.orderNo || '')}</div></td>
               <td>${esc(r.ticketNames || '')} ×${r.qty}</td>
               <td style="max-width:280px;font-size:12px">${esc(formatActFormCell(r.form))}</td>
               <td>${Number(r.payCashCent) <= 0 ? '免费' : ('¥' + (Number(r.payCashCent) / 100).toFixed(2))}</td>
               <td>${esc(r.payStatus)}</td>
               <td><span class="badge ${r.auditStatus === 'approved' ? 'on' : r.auditStatus === 'rejected' ? 'off' : ''}">${esc(auditLab(r.auditStatus))}</span></td>
-              <td>${esc(refundLab(r.refundStatus))}${paidCash && r.auditStatus === 'rejected' && r.refundStatus !== 'success' && r.refundStatus !== 'refunded' ? '<div class="muted">拒绝后应自动退</div>' : ''}</td>
+              <td>${esc(refundLab(r.refundStatus))}${Number(r.refundCent) > 0 ? `<div class="muted">¥${(Number(r.refundCent)/100).toFixed(2)}</div>` : ''}${needRefund && r.auditStatus === 'rejected' ? '<div class="muted">待退款</div>' : ''}</td>
+              <td style="font-size:11px;max-width:140px;word-break:break-all">${esc(r.wxTransactionId || '—')}${r.wxRefundId ? `<div class="muted">退:${esc(r.wxRefundId)}</div>` : ''}</td>
               <td>${esc(shortTime(r.createdAt))}</td>
-              <td>
-                ${pending ? `<button type="button" data-audit="${r.id}" data-st="approved">通过</button>
-                <button type="button" class="ghost" data-audit="${r.id}" data-st="rejected" title="${paidCash ? '拒绝将自动微信退款' : ''}">不通过${paidCash ? '·退款' : ''}</button>` : ''}
-                ${r.auditStatus === 'rejected' && paidCash && r.refundStatus !== 'success' && r.refundStatus !== 'refunded'
-                  ? `<button type="button" class="ghost" data-retry-refund="${r.id}">重试退款</button>`
-                  : ''}
-                ${!pending && !(r.auditStatus === 'rejected' && paidCash && r.refundStatus !== 'success' && r.refundStatus !== 'refunded') ? '<span class="muted">—</span>' : ''}
-              </td>
+              <td style="white-space:nowrap">${ops.join(' ')}</td>
             </tr>`
-          }).join('') || '<tr><td colspan="10">暂无报名</td></tr>'}
+          }).join('') || '<tr><td colspan="11">暂无报名</td></tr>'}
           </tbody></table></div>`
+      const refresh = () =>
+        Promise.all([loadActFinance(activityId), loadActRegs(activityId)]).catch((e) => toast(e.message))
       box.querySelectorAll('[data-audit]').forEach((b) => {
         b.onclick = async () => {
           const st = b.dataset.st
@@ -6820,19 +6878,36 @@
           if (out && out.warning) toast(out.warning)
           else if (out && out.refund && out.refund.ok) toast(st === 'rejected' ? '已拒绝并退款' : '已通过')
           else toast(st === 'approved' ? '已通过' : '已拒绝')
-          loadActRegs(activityId).catch((e) => toast(e.message))
+          refresh()
         }
       })
-      box.querySelectorAll('[data-retry-refund]').forEach((b) => {
+      box.querySelectorAll('[data-do-refund]').forEach((b) => {
         b.onclick = async () => {
-          const out = await api(`/api/traffic/v1/admin/activity-registrations/${b.dataset.retryRefund}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ auditStatus: 'rejected', retryRefund: true }),
+          if (!confirm('确认对该报名发起微信退款？款项将原路退回。')) return
+          const out = await api(`/api/traffic/v1/admin/activity-registrations/${b.dataset.doRefund}/refund`, {
+            method: 'POST',
+            body: JSON.stringify({ reason: '活动报名运营退款' }),
           })
           if (out && out.warning) toast(out.warning)
+          else if (out && out.refund && out.refund.duplicate) toast('已退款')
           else if (out && out.refund && out.refund.ok) toast('退款已发起')
-          else toast('已提交退款重试')
-          loadActRegs(activityId).catch((e) => toast(e.message))
+          else toast('已提交退款')
+          refresh()
+        }
+      })
+      box.querySelectorAll('[data-reconcile]').forEach((b) => {
+        b.onclick = async () => {
+          const out = await api(`/api/traffic/v1/admin/activity-registrations/${b.dataset.reconcile}/reconcile`, {
+            method: 'POST',
+            body: JSON.stringify({}),
+          })
+          if (out && out.wxError) toast('微信查单：' + out.wxError)
+          else if (out && out.matched) toast(`已核对一致 · 微信 ${((out.wx && out.wx.tradeState) || '')}`)
+          else {
+            const st = (out && out.wx && out.wx.tradeState) || '?'
+            toast(`不一致或已同步 · 微信 ${st}${(out.actions || []).length ? ' · ' + out.actions.join(',') : ''}`)
+          }
+          refresh()
         }
       })
     }
@@ -6852,7 +6927,7 @@
           if (!formKeys.includes(k)) formKeys.push(k)
         })
       })
-      const head = ['报名ID', '用户ID', '订单号', '票种', '数量', '金额元', '支付状态', '审核状态', '退款状态', '报名时间', ...formKeys]
+      const head = ['报名ID', '用户ID', '订单号', '微信流水号', '票种', '数量', '金额元', '支付状态', '审核状态', '退款状态', '退款金额元', '报名时间', ...formKeys]
       const rows = [head]
       ;(data.list || []).forEach((r) => {
         const form = r.form || {}
@@ -6860,12 +6935,14 @@
           r.id,
           r.userId,
           r.orderNo || '',
+          r.wxTransactionId || '',
           r.ticketNames || '',
           r.qty,
           Number(r.payCashCent) <= 0 ? '0' : (Number(r.payCashCent) / 100).toFixed(2),
           r.payStatus || '',
           auditLab(r.auditStatus),
           r.refundStatus || '',
+          Number(r.refundCent) > 0 ? (Number(r.refundCent) / 100).toFixed(2) : '',
           r.createdAt || '',
           ...formKeys.map((k) => (Array.isArray(form[k]) ? form[k].join('/') : (form[k] == null ? '' : form[k]))),
         ])
@@ -6900,7 +6977,7 @@
     })
     document.getElementById('btnActRegReload') && (document.getElementById('btnActRegReload').onclick = () => {
       const id = Number((document.getElementById('actRegActivityId') || {}).value || actRegMeta.id || 0)
-      if (id) loadActRegs(id).catch((e) => toast(e.message))
+      if (id) Promise.all([loadActFinance(id), loadActRegs(id)]).catch((e) => toast(e.message))
     })
     document.getElementById('btnActRegExport') && (document.getElementById('btnActRegExport').onclick = () => {
       exportActRegsCsv().catch((e) => toast(e.message))
