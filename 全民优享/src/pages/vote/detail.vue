@@ -47,7 +47,7 @@ const periodText = computed(() =>
 )
 
 usePageShare({
-  title: () => (campaign.value ? `帮我投一票｜${campaign.value.title}` : '网络投票'),
+  title: () => (campaign.value ? `帮我投一票｜${campaign.value.title}` : '投票'),
   path: () => `/pages/vote/home?id=${id.value}`,
 })
 
@@ -69,7 +69,7 @@ function goEntry() {
 }
 
 onShareAppMessage(() => ({
-  title: campaign.value ? `帮我投一票｜${campaign.value.title}` : '网络投票',
+  title: campaign.value ? `帮我投一票｜${campaign.value.title}` : '投票',
   path: `/pages/vote/home?id=${id.value}`,
 }))
 </script>

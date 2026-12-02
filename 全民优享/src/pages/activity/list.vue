@@ -48,14 +48,12 @@
           <view v-for="item in regList" :key="item.id" class="row" @click="goActDetail(item.id)">
             <view class="thumb-wrap">
               <CmsImage class="thumb" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
+              <text v-if="item.badge" class="badge-corner">{{ item.badge }}</text>
             </view>
             <view class="meta">
-              <view class="title-row">
-                <text v-if="item.badge" class="badge hot">{{ item.badge }}</text>
-                <text class="title">{{ item.title }}</text>
-              </view>
+              <text class="title">{{ item.title }}</text>
               <text class="line time">{{ item.dateText }}</text>
-              <text class="line">{{ item.regionText }}</text>
+              <text class="line loc">{{ item.regionText }}</text>
               <view class="bottom">
                 <text class="price">{{ item.priceText }}</text>
                 <text v-if="item.statusLabel" class="status">{{ item.statusLabel }}</text>
@@ -66,7 +64,7 @@
         </scroll-view>
       </swiper-item>
 
-      <!-- 网络投票 -->
+      <!-- 投票 -->
       <swiper-item>
         <scroll-view scroll-y class="vote-list" :style="{ height: scrollH + 'px' }" @scrolltolower="loadMoreVote">
           <view class="vote-tools">
@@ -113,7 +111,7 @@ usePageShare({ title: '活动' })
 
 const tabs = [
   { key: 'reg', label: '活动报名' },
-  { key: 'vote', label: '网络投票' },
+  { key: 'vote', label: '投票' },
 ]
 
 const statusBar = ref(20)
@@ -293,17 +291,27 @@ bindPullRefresh(() => {
   border-bottom: 1px solid #f2f2f2;
   min-height: 220rpx;
 }
-.thumb-wrap { position: relative; width: 240rpx; height: 200rpx; flex-shrink: 0; }
-.thumb { width: 100%; height: 100%; border-radius: 16rpx; background: #f3f3f3; }
-.meta { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 2rpx 0; }
-.title-row { display: flex; align-items: flex-start; gap: 8rpx; }
-.badge {
-  flex-shrink: 0; font-size: 20rpx; padding: 2rpx 8rpx; border-radius: 6rpx;
-  background: #ff6b35; color: #fff; margin-top: 4rpx;
+.thumb-wrap {
+  position: relative; width: 240rpx; height: 200rpx; flex-shrink: 0;
+  border-radius: 16rpx; overflow: hidden; background: #f3f3f3;
 }
-.title { font-size: 30rpx; font-weight: 600; color: #111; line-height: 1.4; }
+.thumb { width: 100%; height: 100%; border-radius: 16rpx; background: #f3f3f3; }
+.badge-corner {
+  position: absolute; top: 0; left: 0; z-index: 2;
+  font-size: 20rpx; line-height: 1; padding: 8rpx 12rpx;
+  border-radius: 16rpx 0 12rpx 0; background: #ff6b35; color: #fff; font-weight: 600;
+}
+.meta { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 2rpx 0; }
+.title {
+  font-size: 30rpx; font-weight: 600; color: #111; line-height: 1.4;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 .line { font-size: 22rpx; color: #888; margin-top: 8rpx; line-height: 1.45; }
 .line.time { color: #666; font-size: 22rpx; }
+.line.loc {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: #888; max-width: 100%;
+}
 .bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 12rpx; }
 .price { font-size: 28rpx; color: #e85d04; font-weight: 600; }
 .status { font-size: 22rpx; color: #999; }

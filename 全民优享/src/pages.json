@@ -111,7 +111,7 @@
     {
       "path": "pages/vote/home",
       "style": {
-        "navigationBarTitleText": "网络投票",
+        "navigationBarTitleText": "投票",
         "navigationBarBackgroundColor": "#FFFFFF",
         "navigationBarTextStyle": "black"
       }

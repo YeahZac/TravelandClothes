@@ -58,7 +58,7 @@ const hideVotes = ref(false)
 const regEnabled = ref(false)
 const theme = ref('#3B82F6')
 const unit = ref('票')
-const title = ref('网络投票')
+const title = ref('投票')
 
 const rest = computed(() => list.value.filter((x) => x.rank > 3))
 
@@ -79,7 +79,7 @@ async function load() {
     regEnabled.value = !!c.regEnabled
     theme.value = c.themeColor || '#3B82F6'
     unit.value = c.voteUnit || '票'
-    title.value = c.title || '网络投票'
+    title.value = c.title || '投票'
   } catch (e) {
     uni.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
   } finally {

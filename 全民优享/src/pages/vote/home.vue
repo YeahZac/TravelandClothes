@@ -71,7 +71,7 @@ const q = ref('')
 const theme = computed(() => (campaign.value && campaign.value.themeColor) || '#3B82F6')
 
 usePageShare({
-  title: () => (campaign.value ? `帮我投一票｜${campaign.value.title}` : '网络投票'),
+  title: () => (campaign.value ? `帮我投一票｜${campaign.value.title}` : '投票'),
   path: () => `/pages/vote/home?id=${id.value}`,
 })
 
@@ -139,7 +139,7 @@ onLoad((query) => {
 })
 
 onShareAppMessage(() => ({
-  title: campaign.value ? `帮我投一票｜${campaign.value.title}` : '网络投票',
+  title: campaign.value ? `帮我投一票｜${campaign.value.title}` : '投票',
   path: `/pages/vote/home?id=${id.value}`,
 }))
 </script>

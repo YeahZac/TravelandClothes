@@ -757,14 +757,20 @@
       </div>
     </div>
 
+    <div class="nav-group" data-group="bend">
+      <button type="button" class="nav-group-title">B端功能</button>
+      <div class="nav-items">
+        <button class="nav" data-view="activities">活动管理</button>
+        <button class="nav" data-view="votes">投票</button>
+      </div>
+    </div>
+
     <div class="nav-group" data-group="content">
       <button type="button" class="nav-group-title">内容与壳层</button>
       <div class="nav-items">
         <button class="nav" data-view="banners">Banner</button>
         <button class="nav" data-view="articles">文章 / 公告</button>
         <button class="nav" data-view="copy">文案合规</button>
-        <button class="nav" data-view="activities">活动管理</button>
-        <button class="nav" data-view="votes">网络投票</button>
         <button class="nav" data-view="shell">品牌 / Tab / 模块</button>
         <button class="nav" data-view="icons">图标素材</button>
       </div>
@@ -782,7 +788,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-org-vote-v2</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-bend-module-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1425,12 +1431,12 @@
         </div>
       </section>
 
-      <!-- 网络投票 -->
+      <!-- 投票 -->
       <section class="panel" id="view-votes">
         <div class="subview active" data-sub="list">
           <div class="card">
             <div class="toolbar">
-              <h2 style="margin:0;flex:1">网络投票</h2>
+              <h2 style="margin:0;flex:1">投票</h2>
               <button type="button" class="primary" id="btnVoteNew">新建投票</button>
               <input id="voteQ" placeholder="搜标题/ID" style="min-width:180px" />
               <button type="button" id="btnVoteSearch">查询</button>
@@ -2800,7 +2806,7 @@
       galaHosts: 'B端抽奖用户',
       bendUsers: 'B端用户',
       activities: '活动管理',
-      votes: '网络投票',
+      votes: '投票',
       staff: '账号与权限',
     }
 
@@ -2811,7 +2817,8 @@
       products: '兑换经营', mall: '兑换经营', gifts: '兑换经营',
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
-      banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', activities: '内容与壳层', votes: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
+      banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
+      activities: 'B端功能', votes: 'B端功能',
       entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', bendUsers: '系统设置', staff: '系统设置',
     }
 
