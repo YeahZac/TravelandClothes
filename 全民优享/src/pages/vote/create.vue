@@ -13,15 +13,25 @@
           <input class="ctrl" v-model="form.title" placeholder="请输入活动标题" maxlength="60" />
         </view>
         <view class="cell">
-          <text class="lab">封面图</text>
-          <view class="cover" @click="pickCover">
+          <text class="lab req">封面图</text>
+          <view class="cover" @tap="pickCover">
             <CmsImage v-if="form.coverUrl" class="cover-img" :src="form.coverUrl" mode="aspectFill" />
-            <text v-else class="cover-ph">点击上传封面</text>
+            <view v-else class="cover-ph">
+              <text class="cover-ph-main">点击上传封面</text>
+              <text class="cover-ph-sub">必填 · 建议 750×420，与活动列表一致</text>
+            </view>
           </view>
+          <text class="hint">列表按宽度铺满展示（widthFix），建议上传 750×420 JPG/PNG</text>
         </view>
         <view class="cell">
           <text class="lab">活动介绍（选填）</text>
-          <textarea class="ctrl area" v-model="form.introHtml" placeholder="介绍活动规则、奖励等" maxlength="2000" />
+          <textarea
+            class="ctrl area short"
+            v-model="form.introHtml"
+            placeholder="简要介绍规则、奖励等"
+            maxlength="500"
+            :auto-height="false"
+          />
         </view>
       </view>
 
@@ -102,9 +112,9 @@
     </scroll-view>
 
     <view class="foot">
-      <button v-if="step > 0" class="ghost" @click="step -= 1">上一步</button>
-      <button v-if="step < 2" class="primary" @click="next">下一步</button>
-      <button v-else class="primary" :loading="saving" @click="publish">立即发布</button>
+      <button v-if="step > 0" class="ghost" hover-class="none" @tap="step -= 1">上一步</button>
+      <button v-if="step < 2" class="primary" hover-class="none" @tap="next">下一步</button>
+      <button v-else class="primary" hover-class="none" :loading="saving" @tap="publish">立即发布</button>
     </view>
     <LoginSheet />
   </view>
@@ -249,6 +259,10 @@ function next() {
       uni.showToast({ title: '请填写标题', icon: 'none' })
       return
     }
+    if (!String(form.coverUrl || '').trim()) {
+      uni.showToast({ title: '请上传封面图', icon: 'none' })
+      return
+    }
   }
   if (step.value === 1 && !validateTimes()) return
   step.value += 1
@@ -277,6 +291,16 @@ async function pickCover() {
 
 async function publish() {
   if (!requireAuth('/pages/vote/create')) return
+  if (!String(form.title || '').trim()) {
+    uni.showToast({ title: '请填写标题', icon: 'none' })
+    step.value = 0
+    return
+  }
+  if (!String(form.coverUrl || '').trim()) {
+    uni.showToast({ title: '请上传封面图', icon: 'none' })
+    step.value = 0
+    return
+  }
   if (!validateTimes()) return
   saving.value = true
   try {
@@ -361,16 +385,29 @@ onLoad((q) => {
 .ctrl.area {
   height: auto; min-height: 180rpx; line-height: 1.5; padding: 24rpx 28rpx;
 }
+.ctrl.area.short {
+  height: 140rpx; min-height: 140rpx; max-height: 140rpx;
+  line-height: 1.45; padding: 20rpx 24rpx; font-size: 28rpx;
+}
+.hint {
+  display: block; margin-top: 12rpx; font-size: 22rpx; color: var(--ink-3, #a89b91); line-height: 1.4;
+}
 .ctrl.pick { display: flex; align-items: center; }
 .ctrl.pick.sub { margin-top: 12rpx; height: 72rpx; line-height: 72rpx; font-size: 28rpx; color: var(--ink-2, #6e6258); }
 .ctrl.pick.mini { width: auto; min-width: 160rpx; display: inline-flex; }
 .ctrl.num { width: 160rpx; text-align: center; padding: 0 12rpx; }
 .cover {
-  height: 320rpx; border-radius: var(--radius-input, 16rpx); background: var(--paper-3, #f4ede6);
+  /* 750×420 ≈ 宽满 × 高度 0.56 */
+  height: 360rpx; border-radius: var(--radius-input, 16rpx); background: var(--paper-3, #f4ede6);
   display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .cover-img { width: 100%; height: 100%; }
-.cover-ph { color: var(--ink-3, #a89b91); font-size: 28rpx; }
+.cover-ph {
+  display: flex; flex-direction: column; align-items: center; gap: 8rpx;
+  color: var(--ink-3, #a89b91); padding: 0 24rpx; text-align: center;
+}
+.cover-ph-main { font-size: 28rpx; }
+.cover-ph-sub { font-size: 22rpx; line-height: 1.4; }
 .row-sw {
   display: flex; justify-content: space-between; align-items: center;
   min-height: 96rpx; padding: 12rpx 0; border-bottom: 1px solid var(--line-soft, #f0e8dd);
@@ -389,7 +426,7 @@ onLoad((q) => {
 .inline { display: flex; align-items: center; gap: 16rpx; }
 .unit { font-size: 28rpx; color: var(--ink-2, #6e6258); }
 .foot {
-  position: fixed; left: 0; right: 0; bottom: 0;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
   display: flex; gap: 20rpx; padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
   background: #fff; border-top: 1px solid var(--line, #eae0d5);
 }

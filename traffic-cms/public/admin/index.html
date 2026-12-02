@@ -799,7 +799,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-delete-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-cover-hint-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1467,10 +1467,11 @@
             <div class="form-grid">
               <div class="full"><label>标题</label><input id="voteTitle" maxlength="120" placeholder="投票活动名称" /></div>
               <div class="full">
-                <label>封面</label>
+                <label class="req">封面图（必填）</label>
                 <div data-img-input="voteCover" data-img-folder="vote" data-img-preview="voteCoverPreview" data-img-default-mode="file"></div>
                 <input type="hidden" id="voteCover" value="" />
-                <div class="preview-box" id="voteCoverPreview"><span class="muted">建议 750×420</span></div>
+                <div class="preview-box" id="voteCoverPreview"><span class="muted">必填 · 建议 750×420</span></div>
+                <p class="entry-size-hint">小程序活动列表封面宽满屏 <code>widthFix</code>；请上传 <b>750×420</b> JPG/PNG（≤1MB），与列表展示比例一致。</p>
               </div>
               <div id="voteOrgWrap"><label>所属组织</label><select id="voteOrganizationId"></select></div>
               <div><label>状态</label>
@@ -7527,6 +7528,7 @@
             publish: (document.getElementById('voteStatus') || {}).value === 'on',
           }
           if (!String(body.title).trim()) throw new Error('请填写投票标题')
+          if (!String(body.coverUrl || '').trim()) throw new Error('请上传封面图（建议 750×420）')
           if (id) {
             await api(`/api/traffic/v1/admin/votes/${id}`, { method: 'PUT', body: JSON.stringify(body) })
           } else {

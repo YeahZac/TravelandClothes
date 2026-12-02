@@ -520,6 +520,9 @@ function upsertCampaignByOwner(userId, body = {}) {
 
   const title = String(body.title || '').trim()
   if (!title) throw new Error('请填写活动标题')
+  const coverUrl =
+    mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim()
+  if (!coverUrl) throw new Error('请上传封面图（建议 750×420，与活动列表一致）')
   const fields = normalizeFields(body.fields)
   const status = body.publish || body.status === 'on' ? 'on' : body.status === 'off' ? 'off' : 'draft'
   if (status === 'on' && (!body.voteStartAt || !body.voteEndAt)) {
@@ -528,9 +531,9 @@ function upsertCampaignByOwner(userId, body = {}) {
 
   const payload = {
     title: title.slice(0, 120),
-    cover_url: mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim(),
+    cover_url: coverUrl,
     theme_color: APP_THEME_COLOR,
-    intro_html: String(body.introHtml || ''),
+    intro_html: String(body.introHtml || '').slice(0, 2000),
     announcement: String(body.announcement || '').slice(0, 100),
     vote_start_at: String(body.voteStartAt || ''),
     vote_end_at: String(body.voteEndAt || ''),
@@ -1094,6 +1097,9 @@ function upsertCampaignAdmin(body = {}, actor = null) {
 
   const title = String(body.title || '').trim()
   if (!title) throw new Error('请填写投票标题')
+  const coverUrl =
+    mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim()
+  if (!coverUrl) throw new Error('请上传封面图（建议 750×420，与活动列表一致）')
   const fields = normalizeFields(body.fields || defaultFieldsJson())
   const status = body.publish || body.status === 'on' ? 'on' : body.status === 'off' ? 'off' : 'draft'
   if (status === 'on' && (!body.voteStartAt || !body.voteEndAt)) {
@@ -1102,9 +1108,9 @@ function upsertCampaignAdmin(body = {}, actor = null) {
 
   const payload = {
     title: title.slice(0, 120),
-    cover_url: mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim(),
+    cover_url: coverUrl,
     theme_color: APP_THEME_COLOR,
-    intro_html: String(body.introHtml || ''),
+    intro_html: String(body.introHtml || '').slice(0, 2000),
     announcement: String(body.announcement || '').slice(0, 100),
     vote_start_at: String(body.voteStartAt || ''),
     vote_end_at: String(body.voteEndAt || ''),
