@@ -641,34 +641,49 @@
           <p class="sub" id="authLead">登录后进入场次管理与现场控场。</p>
           <div class="auth-tabs" role="tablist" aria-label="登录方式">
             <button type="button" role="tab" id="tabLogin" aria-selected="true"><span class="dot"></span>账号登录</button>
-            <button type="button" role="tab" id="tabRegister" aria-selected="false" disabled title="暂未开放"><span class="dot"></span>验证码登录</button>
+            <button type="button" role="tab" id="tabRegister" aria-selected="false"><span class="dot"></span>验证码登录</button>
           </div>
           <div class="auth-error" id="authError" role="alert"></div>
           <form id="authForm" autocomplete="on">
-            <div class="field-uline">
-              <label for="loginAccount">账号</label>
-              <input id="loginAccount" name="username" maxlength="32" placeholder="请输入您的账号" autocomplete="username" required />
+            <div id="wrapPasswordLogin">
+              <div class="field-uline">
+                <label for="loginAccount">账号</label>
+                <input id="loginAccount" name="username" maxlength="32" placeholder="请输入您的账号" autocomplete="username" />
+              </div>
+              <div class="field-uline">
+                <label for="loginPassword">密码</label>
+                <input id="loginPassword" name="password" type="password" maxlength="64" placeholder="请输入您的密码" autocomplete="current-password" />
+              </div>
+              <div class="login-row">
+                <label><input type="checkbox" id="rememberLogin" checked /> 记住您的账号?</label>
+              </div>
             </div>
-            <div class="field-uline">
-              <label for="loginPassword">密码</label>
-              <input id="loginPassword" name="password" type="password" maxlength="64" placeholder="请输入您的密码" autocomplete="current-password" required />
-            </div>
-            <div class="login-row">
-              <label><input type="checkbox" id="rememberLogin" checked /> 记住您的账号?</label>
+            <div id="wrapSmsLogin" class="hidden">
+              <div class="field-uline">
+                <label for="phone">手机号</label>
+                <input id="phone" name="tel" maxlength="11" inputmode="numeric" placeholder="请输入 11 位手机号" autocomplete="tel" />
+              </div>
+              <div class="field-uline">
+                <label for="smsCode">验证码</label>
+                <div class="login-row" style="gap:10px;align-items:flex-end">
+                  <input id="smsCode" maxlength="6" inputmode="numeric" placeholder="6 位验证码" autocomplete="one-time-code" style="flex:1" />
+                  <button type="button" id="btnSend" class="btn-ghost" style="white-space:nowrap;min-width:112px">获取验证码</button>
+                </div>
+              </div>
+              <div id="wrapName" class="field-uline">
+                <label for="displayName">称呼（选填）</label>
+                <input id="displayName" maxlength="64" placeholder="首次登录可填，如：张经理" autocomplete="nickname" />
+              </div>
+              <div id="wrapCompany" class="field-uline">
+                <label for="company">公司 / 营销台名称（选填）</label>
+                <input id="company" maxlength="128" placeholder="如：星河科技年会抽奖台" autocomplete="organization" />
+              </div>
             </div>
             <button type="submit" class="btn-login" id="btnLogin">登录</button>
           </form>
-          <p class="login-note">当前仅支持账号密码登录。微信 / 短信登录稍后开通。</p>
-          <!-- 兼容旧脚本占位 -->
-          <input id="phone" class="hidden" tabindex="-1" aria-hidden="true" />
-          <input id="smsCode" class="hidden" tabindex="-1" aria-hidden="true" />
-          <input id="displayName" class="hidden" tabindex="-1" aria-hidden="true" />
-          <input id="company" class="hidden" tabindex="-1" aria-hidden="true" />
-          <button type="button" id="btnSend" class="hidden" tabindex="-1" aria-hidden="true">获取验证码</button>
+          <p class="login-note" id="loginNote">支持账号密码登录，或手机号验证码登录（未注册将自动创建主办账号）。</p>
           <button type="button" id="btnWxQrLogin" class="hidden" tabindex="-1" aria-hidden="true">微信扫码登录</button>
           <button type="button" id="btnWxOaLogin" class="hidden" tabindex="-1" aria-hidden="true">微信一键登录</button>
-          <div id="wrapName" class="hidden"></div>
-          <div id="wrapCompany" class="hidden"></div>
         </div>
       </div>
     </section>
@@ -872,12 +887,14 @@
             <input id="accPhone" disabled />
           </div>
           <div id="bindPhoneBox" class="hidden" style="grid-column:1/-1;padding:12px;border:1px solid rgba(0,0,0,.08);border-radius:12px">
-            <p class="muted" style="margin:0">短信通道开通后可在此绑定手机号；当前仅支持微信登录。</p>
-            <div class="hidden" aria-hidden="true">
-              <input id="bindPhone" maxlength="11" tabindex="-1" />
-              <button type="button" id="btnBindSend" tabindex="-1">获取验证码</button>
-              <input id="bindCode" maxlength="6" tabindex="-1" />
-              <button type="button" id="btnBindPhone" tabindex="-1">绑定手机号</button>
+            <p class="muted" style="margin:0 0 10px">未绑定手机号时可在此用短信验证码绑定，便于验证码登录。</p>
+            <div style="display:grid;gap:10px">
+              <input id="bindPhone" maxlength="11" placeholder="手机号" inputmode="numeric" />
+              <div style="display:flex;gap:8px">
+                <input id="bindCode" maxlength="6" placeholder="验证码" inputmode="numeric" style="flex:1" />
+                <button type="button" id="btnBindSend">获取验证码</button>
+              </div>
+              <button type="button" class="btn-primary" id="btnBindPhone">绑定手机号</button>
             </div>
           </div>
           <div>
@@ -1189,8 +1206,10 @@
       if (phone) phone.value = account.phoneBound ? (account.phone || '') : '未绑定（微信登录）'
       if (name) name.value = account.displayName || ''
       if (co) co.value = account.company || ''
-      // 短信未开通：仅提示，不展示绑手机表单
-      if (bindBox) bindBox.classList.add('hidden')
+      if (bindBox) {
+        const needBind = !(account && account.phoneBound)
+        bindBox.classList.toggle('hidden', !needBind)
+      }
     }
 
     function isWeChatUA() {
@@ -1230,19 +1249,41 @@
     }
 
     function setAuthMode(mode) {
-      authMode = 'login'
+      authMode = mode === 'register' || mode === 'sms' ? 'sms' : 'login'
+      const isSms = authMode === 'sms'
       const tabLogin = document.getElementById('tabLogin')
       const tabReg = document.getElementById('tabRegister')
-      if (tabLogin) tabLogin.setAttribute('aria-selected', 'true')
-      if (tabReg) tabReg.setAttribute('aria-selected', 'false')
+      if (tabLogin) tabLogin.setAttribute('aria-selected', isSms ? 'false' : 'true')
+      if (tabReg) tabReg.setAttribute('aria-selected', isSms ? 'true' : 'false')
+      const wrapPwd = document.getElementById('wrapPasswordLogin')
+      const wrapSms = document.getElementById('wrapSmsLogin')
+      if (wrapPwd) wrapPwd.classList.toggle('hidden', isSms)
+      if (wrapSms) wrapSms.classList.toggle('hidden', !isSms)
+      const acc = document.getElementById('loginAccount')
+      const pwd = document.getElementById('loginPassword')
+      const phone = document.getElementById('phone')
+      const code = document.getElementById('smsCode')
+      if (acc) acc.required = !isSms
+      if (pwd) pwd.required = !isSms
+      if (phone) phone.required = isSms
+      if (code) code.required = isSms
       const heading = document.getElementById('authHeading')
       if (heading) heading.textContent = '欢迎来到！抽奖营销台'
       const lead = document.getElementById('authLead')
-      if (lead) lead.textContent = '登录后进入场次管理与现场控场。'
+      if (lead) {
+        lead.textContent = isSms
+          ? '输入手机号获取验证码登录；未注册将自动创建主办账号。'
+          : '登录后进入场次管理与现场控场。'
+      }
+      const note = document.getElementById('loginNote')
+      if (note) {
+        note.textContent = isSms
+          ? '验证码 5 分钟有效；同一手机号 60 秒内请勿重复获取。'
+          : '支持账号密码登录，或切换到「验证码登录」。'
+      }
       const btn = document.getElementById('btnLogin')
-      if (btn) btn.textContent = '登录'
+      if (btn) btn.textContent = isSms ? '验证码登录' : '登录'
       setAuthError('')
-      if (mode === 'register') toast('验证码登录暂未开放，请使用账号密码')
     }
 
     function syncDeskChrome() {
@@ -1853,32 +1894,83 @@
       renderEventDesk()
     }
 
-    // auth · 账号密码
+    // auth · 账号密码 / 短信验证码
     const REMEMBER_KEY = 'gala_host_remember_account'
     document.getElementById('tabLogin').onclick = () => setAuthMode('login')
-    document.getElementById('tabRegister').onclick = () => setAuthMode('register')
+    document.getElementById('tabRegister').onclick = () => setAuthMode('sms')
     try {
       const remembered = localStorage.getItem(REMEMBER_KEY) || ''
       const accInput = document.getElementById('loginAccount')
       if (accInput && remembered) accInput.value = remembered
     } catch (_) {}
+
+    let smsCooldown = 0
+    const btnSend = document.getElementById('btnSend')
+    if (btnSend) {
+      btnSend.onclick = async () => {
+        if (smsCooldown > 0) return
+        try {
+          const phone = document.getElementById('phone').value.trim()
+          if (!/^1\d{10}$/.test(phone)) throw new Error('请输入正确的 11 位手机号')
+          const data = await api('/auth/sms/send', {
+            method: 'POST',
+            body: JSON.stringify({ phone }),
+          })
+          toast((data && data.hint) || '验证码已发送')
+          smsCooldown = Number((data && data.cooldownSec) || 60)
+          btnSend.disabled = true
+          const tick = () => {
+            if (smsCooldown <= 0) {
+              btnSend.disabled = false
+              btnSend.textContent = '获取验证码'
+              return
+            }
+            btnSend.textContent = smsCooldown + 's'
+            smsCooldown -= 1
+            setTimeout(tick, 1000)
+          }
+          tick()
+        } catch (e) {
+          setAuthError(e.message)
+          toast(e.message)
+        }
+      }
+    }
+
     document.getElementById('authForm').onsubmit = async (ev) => {
       ev.preventDefault()
       try {
         setAuthError('')
-        const accountVal = document.getElementById('loginAccount').value.trim()
-        const password = document.getElementById('loginPassword').value
-        if (!accountVal) throw new Error('请输入账号')
-        if (!password) throw new Error('请输入密码')
-        const data = await api('/auth/password/login', {
-          method: 'POST',
-          body: JSON.stringify({ account: accountVal, password }),
-        })
+        let data
+        if (authMode === 'sms') {
+          const phone = document.getElementById('phone').value.trim()
+          const code = document.getElementById('smsCode').value.trim()
+          if (!/^1\d{10}$/.test(phone)) throw new Error('请输入正确的手机号')
+          if (!code) throw new Error('请输入验证码')
+          data = await api('/auth/sms/login', {
+            method: 'POST',
+            body: JSON.stringify({
+              phone,
+              code,
+              displayName: (document.getElementById('displayName') || {}).value || '',
+              company: (document.getElementById('company') || {}).value || '',
+            }),
+          })
+        } else {
+          const accountVal = document.getElementById('loginAccount').value.trim()
+          const password = document.getElementById('loginPassword').value
+          if (!accountVal) throw new Error('请输入账号')
+          if (!password) throw new Error('请输入密码')
+          data = await api('/auth/password/login', {
+            method: 'POST',
+            body: JSON.stringify({ account: accountVal, password }),
+          })
+          const remember = document.getElementById('rememberLogin')
+          if (remember && remember.checked) localStorage.setItem(REMEMBER_KEY, accountVal)
+          else localStorage.removeItem(REMEMBER_KEY)
+        }
         token = data.token
         localStorage.setItem(TOKEN_KEY, token)
-        const remember = document.getElementById('rememberLogin')
-        if (remember && remember.checked) localStorage.setItem(REMEMBER_KEY, accountVal)
-        else localStorage.removeItem(REMEMBER_KEY)
         toast('登录成功')
         location.hash = '#/'
         refreshMe()
