@@ -4056,16 +4056,17 @@ app.put(
   })
 )
 
-app.delete(
-  '/api/traffic/v1/admin/votes/:id',
-  adminSync((req, res) => {
-    try {
-      ok(res, require('./services/voteService').deleteCampaignAdmin(Number(req.params.id), req.cmsAdmin))
-    } catch (e) {
-      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '删除失败')
-    }
-  })
-)
+function adminDeleteVote(req, res) {
+  try {
+    ok(res, require('./services/voteService').deleteCampaignAdmin(Number(req.params.id), req.cmsAdmin))
+  } catch (e) {
+    fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '删除失败')
+  }
+}
+
+app.delete('/api/traffic/v1/admin/votes/:id', adminSync(adminDeleteVote))
+// 部分网关对 DELETE 不友好：同语义 POST 兜底
+app.post('/api/traffic/v1/admin/votes/:id/delete', adminSync(adminDeleteVote))
 
 app.get(
   '/api/traffic/v1/admin/votes/:id/entries',

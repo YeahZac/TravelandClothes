@@ -1047,18 +1047,17 @@ function getAdmin(id, actor = null) {
 function deleteCampaignAdmin(id, actor = null) {
   ensureSchema()
   const aid = Number(id)
+  if (!Number.isFinite(aid) || aid <= 0) throw new Error('无效的投票 ID')
   const row = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(aid)
   if (!row) throw new Error('投票活动不存在')
   assertCampaignActorAccess(row, actor)
-  const tx = db().transaction(() => {
-    db().prepare(`DELETE FROM vote_ballot WHERE campaign_id=?`).run(aid)
-    db().prepare(`DELETE FROM vote_quota WHERE campaign_id=?`).run(aid)
-    db().prepare(`DELETE FROM vote_entry WHERE campaign_id=?`).run(aid)
-    db().prepare(`DELETE FROM vote_group WHERE campaign_id=?`).run(aid)
-    db().prepare(`DELETE FROM vote_campaign WHERE id=?`).run(aid)
-  })
-  tx()
-  return { ok: true }
+  // 与活动删除一致：顺序删子表，避免部分环境下 transaction 同步包装异常
+  db().prepare(`DELETE FROM vote_ballot WHERE campaign_id=?`).run(aid)
+  db().prepare(`DELETE FROM vote_quota WHERE campaign_id=?`).run(aid)
+  db().prepare(`DELETE FROM vote_entry WHERE campaign_id=?`).run(aid)
+  db().prepare(`DELETE FROM vote_group WHERE campaign_id=?`).run(aid)
+  db().prepare(`DELETE FROM vote_campaign WHERE id=?`).run(aid)
+  return { ok: true, id: aid }
 }
 
 function setCampaignStatusAdmin(id, status, actor = null) {

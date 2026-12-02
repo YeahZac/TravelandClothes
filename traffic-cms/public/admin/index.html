@@ -799,7 +799,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-cover-hint-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-del-fix-v1</div>
   </aside>
 
   <div class="workspace">
@@ -7349,13 +7349,28 @@
       })
       box.querySelectorAll('[data-vote-del]').forEach((b) => {
         b.onclick = async () => {
-          const title = b.dataset.voteTitle || `#${b.dataset.voteDel}`
-          // 二次确认：先问是否删除，再强调不可恢复
-          if (!confirm(`确定删除投票「${title}」吗？`)) return
-          if (!confirm(`再次确认：选手、票数和投票记录将一并删除且无法恢复。仍要删除「${title}」？`)) return
+          const id = Number(b.dataset.voteDel || 0)
+          const title = b.dataset.voteTitle || `#${id}`
+          if (!id) return toast('无效的投票 ID')
+          // 二次确认（一次对话框写清后果）
+          if (
+            !confirm(
+              `确定删除投票「${title}」？\n\n选手、票数和投票记录会一并删除，且无法恢复。`
+            )
+          ) {
+            return
+          }
           try {
             b.disabled = true
-            await api(`/api/traffic/v1/admin/votes/${b.dataset.voteDel}`, { method: 'DELETE' })
+            // 优先 POST（云托管网关对 DELETE 偶发不友好），失败再试 DELETE
+            try {
+              await api(`/api/traffic/v1/admin/votes/${id}/delete`, {
+                method: 'POST',
+                body: '{}',
+              })
+            } catch (_) {
+              await api(`/api/traffic/v1/admin/votes/${id}`, { method: 'DELETE' })
+            }
             toast('已删除')
             loadVotes().catch((e) => toast(e.message))
           } catch (e) {
