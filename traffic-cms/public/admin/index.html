@@ -320,6 +320,17 @@
     .num.up { color: var(--sage); }
     .num.down { color: #be123c; }
     table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+    .table-scroll table { width: max-content; min-width: 100%; }
+    .table-scroll th, .table-scroll td { white-space: nowrap; }
+    .cell-ellipsis {
+      max-width: 120px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: default;
+    }
+    .cell-ellipsis .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
     th {
       color: var(--mute);
@@ -6738,7 +6749,7 @@
     }
 
     let actRegCache = []
-    let actRegMeta = { id: 0, title: '' }
+    let actRegMeta = { id: 0, title: '', formFields: [] }
 
     async function loadActivities() {
       const panel = document.getElementById('view-activities')
@@ -6855,13 +6866,21 @@
     async function openActivityRegs(id, title) {
       const aid = Number(id)
       if (!aid) throw new Error('缺少活动 id')
-      actRegMeta = { id: aid, title: String(title || '') }
+      actRegMeta = { id: aid, title: String(title || ''), formFields: [] }
       document.getElementById('actRegActivityId').value = String(aid)
       const h = document.getElementById('actRegTitle')
       if (h) h.textContent = actRegMeta.title ? `报名 · ${actRegMeta.title}` : `报名 · #${aid}`
       const hint = document.getElementById('actRegHint')
       if (hint) hint.textContent = `活动 #${aid}${actRegMeta.title ? ' · ' + actRegMeta.title : ''} · 财务统计 / 审核退款 / 导出 CSV`
       showSub('activities', 'regs')
+      try {
+        const a = await api(`/api/traffic/v1/admin/activities/${aid}`)
+        actRegMeta.formFields = Array.isArray(a && a.formFields) ? a.formFields : []
+        if (a && a.title) actRegMeta.title = String(a.title)
+        if (h && actRegMeta.title) h.textContent = `报名 · ${actRegMeta.title}`
+      } catch (_) {
+        actRegMeta.formFields = []
+      }
       await Promise.all([loadActFinance(aid), loadActRegs(aid)])
     }
 
@@ -6973,11 +6992,28 @@
       document.querySelectorAll('#view-activities [data-img-input]').forEach((el) => el._sync && el._sync())
     }
 
-    function formatActFormCell(form) {
-      const f = form && typeof form === 'object' ? form : {}
-      const keys = Object.keys(f)
-      if (!keys.length) return '—'
-      return keys.map((k) => `${k}: ${Array.isArray(f[k]) ? f[k].join('/') : f[k]}`).join('；')
+    function formatActFormValue(v) {
+      if (v == null || v === '') return '—'
+      if (Array.isArray(v)) return v.length ? v.join('/') : '—'
+      return String(v)
+    }
+
+    function collectActFormColumns(list) {
+      const labelByKey = {}
+      ;(actRegMeta.formFields || []).forEach((f) => {
+        const k = String((f && (f.key || f.fieldKey || f.field_key)) || '').trim()
+        if (!k) return
+        labelByKey[k] = String((f && f.label) || k)
+      })
+      const keys = []
+      const pushKey = (k) => {
+        const key = String(k || '').trim()
+        if (!key || keys.includes(key)) return
+        keys.push(key)
+      }
+      ;(actRegMeta.formFields || []).forEach((f) => pushKey(f && (f.key || f.fieldKey || f.field_key)))
+      ;(list || []).forEach((r) => Object.keys((r && r.form) || {}).forEach(pushKey))
+      return keys.map((key) => ({ key, label: labelByKey[key] || key }))
     }
 
     async function fetchAllActRegs(activityId, q) {
@@ -7014,9 +7050,12 @@
         (r.payStatus === 'paid' || r.payStatus === 'refunded') &&
         r.refundStatus !== 'success' &&
         r.refundStatus !== 'refunded'
+      const formCols = collectActFormColumns(data.list || [])
+      const colCount = 10 + formCols.length
+      const formHead = formCols.map((c) => `<th title="${esc(c.key)}">${esc(c.label)}</th>`).join('')
       box.innerHTML = `
-        <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>用户/订单</th><th>票种</th><th>表单</th><th>金额</th><th>支付</th><th>审核</th><th>退款</th><th>微信流水</th><th>时间</th><th>操作</th></tr></thead>
+        <div class="table-scroll"><table>
+          <thead><tr><th>ID</th><th>用户/订单</th><th>票种</th>${formHead}<th>金额</th><th>支付</th><th>审核</th><th>退款</th><th>微信流水</th><th>时间</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((r) => {
             const pending = r.auditStatus === 'pending'
             const paidCash = Number(r.payCashCent) > 0 && (r.payStatus === 'paid' || r.payStatus === 'refunded')
@@ -7033,21 +7072,32 @@
               ops.push(`<button type="button" class="ghost" data-reconcile="${r.id}">核对</button>`)
             }
             if (!ops.length) ops.push('<span class="muted">—</span>')
+            const userFull = `用户 ${r.userId}${r.orderNo ? ' · 订单 ' + r.orderNo : ''}`
+            const orderShort = r.orderNo
+              ? (String(r.orderNo).length > 14 ? String(r.orderNo).slice(0, 10) + '…' + String(r.orderNo).slice(-4) : r.orderNo)
+              : ''
+            const formCells = formCols
+              .map((c) => {
+                const raw = formatActFormValue((r.form || {})[c.key])
+                const full = raw === '—' ? '' : raw
+                return `<td class="cell-ellipsis" title="${esc(full)}">${esc(raw)}</td>`
+              })
+              .join('')
             return `
             <tr>
               <td>${r.id}</td>
-              <td>${r.userId}<div class="muted" style="font-size:11px">${esc(r.orderNo || '')}</div></td>
+              <td class="cell-ellipsis" title="${esc(userFull)}">${esc(String(r.userId))}${orderShort ? `<div class="muted" style="font-size:11px">${esc(orderShort)}</div>` : ''}</td>
               <td>${esc(r.ticketNames || '')} ×${r.qty}</td>
-              <td style="max-width:280px;font-size:12px">${esc(formatActFormCell(r.form))}</td>
+              ${formCells}
               <td>${Number(r.payCashCent) <= 0 ? '免费' : ('¥' + (Number(r.payCashCent) / 100).toFixed(2))}</td>
               <td>${esc(r.payStatus)}</td>
               <td><span class="badge ${r.auditStatus === 'approved' ? 'on' : r.auditStatus === 'rejected' ? 'off' : ''}">${esc(auditLab(r.auditStatus))}</span></td>
               <td>${esc(refundLab(r.refundStatus))}${Number(r.refundCent) > 0 ? `<div class="muted">¥${(Number(r.refundCent)/100).toFixed(2)}</div>` : ''}${needRefund && r.auditStatus === 'rejected' ? '<div class="muted">待退款</div>' : ''}</td>
-              <td style="font-size:11px;max-width:140px;word-break:break-all">${esc(r.wxTransactionId || '—')}${r.wxRefundId ? `<div class="muted">退:${esc(r.wxRefundId)}</div>` : ''}</td>
+              <td class="cell-ellipsis" style="font-size:11px;max-width:120px" title="${esc(r.wxTransactionId || '')}">${esc(r.wxTransactionId ? (String(r.wxTransactionId).length > 16 ? String(r.wxTransactionId).slice(0, 8) + '…' + String(r.wxTransactionId).slice(-4) : r.wxTransactionId) : '—')}${r.wxRefundId ? `<div class="muted" title="${esc(r.wxRefundId)}">退:${esc(String(r.wxRefundId).length > 12 ? String(r.wxRefundId).slice(0, 6) + '…' : r.wxRefundId)}</div>` : ''}</td>
               <td>${esc(shortTime(r.createdAt))}</td>
               <td style="white-space:nowrap">${ops.join(' ')}</td>
             </tr>`
-          }).join('') || '<tr><td colspan="11">暂无报名</td></tr>'}
+          }).join('') || `<tr><td colspan="${colCount}">暂无报名</td></tr>`}
           </tbody></table></div>`
       const refresh = () =>
         Promise.all([loadActFinance(activityId), loadActRegs(activityId)]).catch((e) => toast(e.message))
