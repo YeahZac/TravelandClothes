@@ -661,8 +661,10 @@ function getOwned(userId, id) {
     e.status = 403
     throw e
   }
+  const campaign = mapCampaignPublic(row, { includeOwner: true })
+  campaign.coverUrlRaw = mediaUrl.clientMediaPath(row.cover_url) || row.cover_url || ''
   return {
-    campaign: mapCampaignAdmin(row),
+    campaign,
     groups: listGroups(row.id),
   }
 }
@@ -1214,6 +1216,13 @@ function upsertCampaignAdmin(body = {}, actor = null) {
         campaignId
       )
   }
+
+  if (payload.group_enabled && Array.isArray(body.groups)) {
+    replaceGroups(campaignId, body.groups)
+  } else if (!payload.group_enabled) {
+    replaceGroups(campaignId, [])
+  }
+
   return getAdmin(campaignId, actor)
 }
 

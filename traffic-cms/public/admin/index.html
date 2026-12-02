@@ -799,7 +799,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-del-fix-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-form-align-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1464,8 +1464,9 @@
               <h2 id="voteEditTitle">新建投票</h2>
             </div>
             <input type="hidden" id="voteEditId" value="" />
+            <p class="hint">字段与小程序「创建投票」三步一致：基础 → 时间与报名 → 高级设置。</p>
             <div class="form-grid">
-              <div class="full"><label>标题</label><input id="voteTitle" maxlength="120" placeholder="投票活动名称" /></div>
+              <div class="full"><label class="req">活动标题</label><input id="voteTitle" maxlength="120" placeholder="投票活动名称" /></div>
               <div class="full">
                 <label class="req">封面图（必填）</label>
                 <div data-img-input="voteCover" data-img-folder="vote" data-img-preview="voteCoverPreview" data-img-default-mode="file"></div>
@@ -1473,16 +1474,50 @@
                 <div class="preview-box" id="voteCoverPreview"><span class="muted">必填 · 建议 750×420</span></div>
                 <p class="entry-size-hint">小程序活动列表封面宽满屏 <code>widthFix</code>；请上传 <b>750×420</b> JPG/PNG（≤1MB），与列表展示比例一致。</p>
               </div>
+              <div class="full"><label>活动介绍（选填）</label><textarea id="voteIntroHtml" rows="3" maxlength="500" placeholder="简要介绍规则、奖励等"></textarea></div>
               <div id="voteOrgWrap"><label>所属组织</label><select id="voteOrganizationId"></select></div>
               <div><label>状态</label>
                 <select id="voteStatus"><option value="on">上架</option><option value="draft">草稿</option><option value="off">下架</option></select>
               </div>
-              <div><label>投票开始</label><input id="voteStartAt" type="datetime-local" /></div>
-              <div><label>投票结束</label><input id="voteEndAt" type="datetime-local" /></div>
-              <div><label>每日可投票数</label><input id="voteLimit" type="number" value="3" min="1" max="100" /></div>
-              <div><label>投票按钮文案</label><input id="voteBtnText" value="投票" maxlength="16" /></div>
-              <div class="full"><label>简介 HTML</label><textarea id="voteIntroHtml" rows="5" placeholder="可选"></textarea></div>
-              <div class="full"><label>公告条</label><input id="voteAnnouncement" maxlength="100" placeholder="首页滚动公告，可选" /></div>
+              <div><label class="req">投票开始</label><input id="voteStartAt" type="datetime-local" /></div>
+              <div><label class="req">投票结束</label><input id="voteEndAt" type="datetime-local" /></div>
+              <div class="full">
+                <label><input type="checkbox" id="voteGroupEnabled" /> 投票分组</label>
+                <input id="voteGroups" placeholder="分组名称，逗号分隔，如：最美教师,最美辅导员" style="margin-top:8px" />
+              </div>
+              <div class="full">
+                <label><input type="checkbox" id="voteRegEnabled" checked /> 开放报名</label>
+              </div>
+              <div class="full" id="voteFieldsWrap">
+                <label>作品信息（报名表单字段）</label>
+                <div id="voteFieldsBox" class="muted" style="margin-top:8px"></div>
+              </div>
+              <div>
+                <label>投票次数周期</label>
+                <select id="votePeriod"><option value="daily">每天</option><option value="total">全程</option></select>
+              </div>
+              <div><label>可投票次数</label><input id="voteLimit" type="number" value="3" min="1" max="100" /></div>
+              <div class="full">
+                <label><input type="checkbox" id="voteMultiSelect" /> 投票选项多选</label>
+                &nbsp;&nbsp;
+                <label><input type="checkbox" id="voteAntiCheat" checked /> 智能防刷</label>
+                &nbsp;&nbsp;
+                <label><input type="checkbox" id="voteHideVotes" /> 隐藏选手票数</label>
+                &nbsp;&nbsp;
+                <label><input type="checkbox" id="voteHideRank" /> 隐藏排行榜</label>
+              </div>
+              <div><label>地区限定</label><input id="voteRegionLimit" value="全国" maxlength="64" /></div>
+              <div>
+                <label>默认列表</label>
+                <select id="voteDefaultSort">
+                  <option value="latest">最新</option>
+                  <option value="votes">票数</option>
+                  <option value="no">编号</option>
+                </select>
+              </div>
+              <div><label>投票按钮名称</label><input id="voteBtnText" value="投票" maxlength="8" /></div>
+              <div><label>票数单位</label><input id="voteUnit" value="票" maxlength="4" /></div>
+              <div class="full"><label>活动公告</label><input id="voteAnnouncement" maxlength="100" placeholder="选填，100字内" /></div>
             </div>
             <div class="edit-foot">
               <button type="button" class="primary" id="btnVoteSave">保存投票</button>
@@ -7381,6 +7416,102 @@
       })
     }
 
+    const VOTE_FIELD_KEYS = [
+      { key: 'name', label: '名称', lockRequired: true },
+      { key: 'images', label: '图片（最多9张）' },
+      { key: 'intro', label: '简介' },
+      { key: 'phone', label: '手机号（私密）' },
+      { key: 'wechat', label: '微信号（私密）' },
+    ]
+    const VOTE_FIELD_MODES = [
+      { v: 'required', t: '必选' },
+      { v: 'optional', t: '选填' },
+      { v: 'hidden', t: '隐藏' },
+    ]
+
+    function defaultVoteFields() {
+      return {
+        name: 'required',
+        images: 'required',
+        video: 'hidden',
+        intro: 'optional',
+        phone: 'hidden',
+        wechat: 'hidden',
+        customFields: [],
+      }
+    }
+
+    function renderVoteFieldsBox(fields) {
+      const box = document.getElementById('voteFieldsBox')
+      if (!box) return
+      const f = Object.assign(defaultVoteFields(), fields || {})
+      box.innerHTML = VOTE_FIELD_KEYS.map((item) => {
+        const cur = f[item.key] || 'optional'
+        const opts = VOTE_FIELD_MODES.map(
+          (m) =>
+            `<label style="margin-right:10px;font-weight:400"><input type="radio" name="voteField_${item.key}" value="${m.v}" ${
+              cur === m.v ? 'checked' : ''
+            } ${item.lockRequired && m.v !== 'required' ? 'disabled' : ''}/> ${m.t}</label>`
+        ).join('')
+        return `<div style="display:flex;align-items:center;gap:12px;margin:6px 0;flex-wrap:wrap"><span style="min-width:120px;color:var(--ink)">${esc(
+          item.label
+        )}</span>${opts}</div>`
+      }).join('')
+    }
+
+    function readVoteFieldsFromBox() {
+      const out = defaultVoteFields()
+      VOTE_FIELD_KEYS.forEach((item) => {
+        const hit = document.querySelector(`input[name="voteField_${item.key}"]:checked`)
+        out[item.key] = hit ? hit.value : out[item.key]
+      })
+      out.name = 'required'
+      out.video = 'hidden'
+      return out
+    }
+
+    function syncVoteRegFieldsVisibility() {
+      const on = !!(document.getElementById('voteRegEnabled') || {}).checked
+      const wrap = document.getElementById('voteFieldsWrap')
+      if (wrap) wrap.style.display = on ? '' : 'none'
+    }
+
+    function syncVoteGroupsVisibility() {
+      const on = !!(document.getElementById('voteGroupEnabled') || {}).checked
+      const inp = document.getElementById('voteGroups')
+      if (inp) inp.style.display = on ? '' : 'none'
+    }
+
+    function fillVoteForm(c, groups) {
+      document.getElementById('voteEditId').value = c && c.id ? String(c.id) : ''
+      document.getElementById('voteTitle').value = (c && c.title) || ''
+      document.getElementById('voteCover').value = (c && (c.coverUrlRaw || c.coverUrl)) || ''
+      document.getElementById('voteStatus').value = (c && c.status) || 'on'
+      document.getElementById('voteStartAt').value = toLocalInput((c && c.voteStartAt) || '')
+      document.getElementById('voteEndAt').value = toLocalInput((c && c.voteEndAt) || '')
+      document.getElementById('voteIntroHtml').value = (c && c.introHtml) || ''
+      document.getElementById('voteAnnouncement').value = (c && c.announcement) || ''
+      document.getElementById('voteGroupEnabled').checked = !!(c && c.groupEnabled)
+      document.getElementById('voteGroups').value = (groups || [])
+        .map((g) => g.name || '')
+        .filter(Boolean)
+        .join(',')
+      document.getElementById('voteRegEnabled').checked = c ? c.regEnabled !== false : true
+      document.getElementById('votePeriod').value = (c && c.votePeriod) === 'total' ? 'total' : 'daily'
+      document.getElementById('voteLimit').value = Number((c && c.voteLimit) || 3)
+      document.getElementById('voteMultiSelect').checked = !!(c && c.multiSelect)
+      document.getElementById('voteAntiCheat').checked = c ? c.antiCheat !== false : true
+      document.getElementById('voteHideVotes').checked = !!(c && c.hideVotes)
+      document.getElementById('voteHideRank').checked = !!(c && c.hideRank)
+      document.getElementById('voteRegionLimit').value = (c && c.regionLimit) || '全国'
+      document.getElementById('voteDefaultSort').value = (c && c.defaultSort) || 'latest'
+      document.getElementById('voteBtnText').value = (c && c.voteBtnText) || '投票'
+      document.getElementById('voteUnit').value = (c && c.voteUnit) || '票'
+      renderVoteFieldsBox((c && c.fields) || defaultVoteFields())
+      syncVoteRegFieldsVisibility()
+      syncVoteGroupsVisibility()
+    }
+
     async function openVoteEdit(id) {
       showSub('votes', 'edit')
       const title = document.getElementById('voteEditTitle')
@@ -7392,32 +7523,14 @@
       }
       if (!id) {
         if (title) title.textContent = '新建投票'
-        document.getElementById('voteEditId').value = ''
-        document.getElementById('voteTitle').value = ''
-        document.getElementById('voteCover').value = ''
-        document.getElementById('voteStatus').value = 'on'
-        document.getElementById('voteStartAt').value = ''
-        document.getElementById('voteEndAt').value = ''
-        document.getElementById('voteLimit').value = '3'
-        document.getElementById('voteBtnText').value = '投票'
-        document.getElementById('voteIntroHtml').value = ''
-        document.getElementById('voteAnnouncement').value = ''
+        fillVoteForm(null, [])
         document.querySelectorAll('#view-votes [data-img-input]').forEach((el) => el._sync && el._sync())
         return
       }
       if (title) title.textContent = `编辑投票 #${id}`
       const data = await api(`/api/traffic/v1/admin/votes/${id}`)
       const c = data.campaign || data || {}
-      document.getElementById('voteEditId').value = String(c.id || id)
-      document.getElementById('voteTitle').value = c.title || ''
-      document.getElementById('voteCover').value = c.coverUrl || ''
-      document.getElementById('voteStatus').value = c.status || 'on'
-      document.getElementById('voteStartAt').value = toLocalInput(c.voteStartAt)
-      document.getElementById('voteEndAt').value = toLocalInput(c.voteEndAt)
-      document.getElementById('voteLimit').value = Number(c.voteLimit) || 3
-      document.getElementById('voteBtnText').value = c.voteBtnText || '投票'
-      document.getElementById('voteIntroHtml').value = c.introHtml || ''
-      document.getElementById('voteAnnouncement').value = c.announcement || ''
+      fillVoteForm(c, data.groups || [])
       await fillOrganizationSelect('voteOrganizationId', c.organizationId || 0)
       document.querySelectorAll('#view-votes [data-img-input]').forEach((el) => el._sync && el._sync())
     }
@@ -7525,25 +7638,52 @@
     document.getElementById('btnVoteReload') && (document.getElementById('btnVoteReload').onclick = () => loadVotes().catch((e) => toast(e.message)))
     document.getElementById('btnVoteNew') &&
       (document.getElementById('btnVoteNew').onclick = () => openVoteEdit(0).catch((e) => toast(e.message)))
+    document.getElementById('voteRegEnabled') &&
+      (document.getElementById('voteRegEnabled').onchange = () => syncVoteRegFieldsVisibility())
+    document.getElementById('voteGroupEnabled') &&
+      (document.getElementById('voteGroupEnabled').onchange = () => syncVoteGroupsVisibility())
     document.getElementById('btnVoteSave') &&
       (document.getElementById('btnVoteSave').onclick = async () => {
         try {
           const id = Number((document.getElementById('voteEditId') || {}).value || 0)
+          const groupEnabled = !!(document.getElementById('voteGroupEnabled') || {}).checked
+          const groups = groupEnabled
+            ? String((document.getElementById('voteGroups') || {}).value || '')
+                .split(/[,，]/)
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .map((name) => ({ name }))
+            : []
           const body = {
             title: (document.getElementById('voteTitle') || {}).value || '',
             coverUrl: (document.getElementById('voteCover') || {}).value || '',
             status: (document.getElementById('voteStatus') || {}).value || 'draft',
             voteStartAt: fromLocalInput((document.getElementById('voteStartAt') || {}).value || ''),
             voteEndAt: fromLocalInput((document.getElementById('voteEndAt') || {}).value || ''),
-            voteLimit: Number((document.getElementById('voteLimit') || {}).value) || 3,
-            voteBtnText: (document.getElementById('voteBtnText') || {}).value || '投票',
             introHtml: (document.getElementById('voteIntroHtml') || {}).value || '',
             announcement: (document.getElementById('voteAnnouncement') || {}).value || '',
             organizationId: Number((document.getElementById('voteOrganizationId') || {}).value) || 0,
+            groupEnabled,
+            groups,
+            regEnabled: !!(document.getElementById('voteRegEnabled') || {}).checked,
+            fields: readVoteFieldsFromBox(),
+            votePeriod: (document.getElementById('votePeriod') || {}).value || 'daily',
+            voteLimit: Number((document.getElementById('voteLimit') || {}).value) || 3,
+            multiSelect: !!(document.getElementById('voteMultiSelect') || {}).checked,
+            antiCheat: !!(document.getElementById('voteAntiCheat') || {}).checked,
+            hideVotes: !!(document.getElementById('voteHideVotes') || {}).checked,
+            hideRank: !!(document.getElementById('voteHideRank') || {}).checked,
+            regionLimit: (document.getElementById('voteRegionLimit') || {}).value || '全国',
+            defaultSort: (document.getElementById('voteDefaultSort') || {}).value || 'latest',
+            voteBtnText: (document.getElementById('voteBtnText') || {}).value || '投票',
+            voteUnit: (document.getElementById('voteUnit') || {}).value || '票',
             publish: (document.getElementById('voteStatus') || {}).value === 'on',
           }
           if (!String(body.title).trim()) throw new Error('请填写投票标题')
           if (!String(body.coverUrl || '').trim()) throw new Error('请上传封面图（建议 750×420）')
+          if (body.status === 'on' && (!body.voteStartAt || !body.voteEndAt)) {
+            throw new Error('上架前请设置投票起止时间')
+          }
           if (id) {
             await api(`/api/traffic/v1/admin/votes/${id}`, { method: 'PUT', body: JSON.stringify(body) })
           } else {

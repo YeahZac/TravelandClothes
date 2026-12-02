@@ -114,7 +114,7 @@
     <view class="foot">
       <button v-if="step > 0" class="ghost" hover-class="none" @tap="step -= 1">上一步</button>
       <button v-if="step < 2" class="primary" hover-class="none" @tap="next">下一步</button>
-      <button v-else class="primary" hover-class="none" :loading="saving" @tap="publish">立即发布</button>
+      <button v-else class="primary" hover-class="none" :loading="saving" @tap="publish">{{ editId ? '保存并发布' : '立即发布' }}</button>
     </view>
     <LoginSheet />
   </view>
@@ -125,7 +125,7 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import CmsImage from '../../components/CmsImage.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
-import { saveMyVote } from '../../api/vote.js'
+import { getMyVote, saveMyVote } from '../../api/vote.js'
 import { uploadMediaFile } from '../../utils/uploadMedia.js'
 import { requireAuth } from '../../utils/loginGate.js'
 import { usePageShare } from '../../utils/share.js'
@@ -325,7 +325,7 @@ async function publish() {
     }
     const data = await saveMyVote(body)
     const id = data && data.campaign && data.campaign.id
-    uni.showToast({ title: '已发布', icon: 'success' })
+    uni.showToast({ title: editId.value ? '已保存' : '已发布', icon: 'success' })
     setTimeout(() => {
       if (id) uni.redirectTo({ url: `/pages/vote/home?id=${id}` })
       else uni.navigateBack()
@@ -337,9 +337,83 @@ async function publish() {
   }
 }
 
+function splitDateTime(raw) {
+  const s = String(raw || '').trim().replace('T', ' ')
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/)
+  if (!m) return { date: '', time: '10:00' }
+  return { date: m[1], time: m[2] }
+}
+
+function applyCampaign(c, groups) {
+  if (!c) return
+  form.title = c.title || ''
+  form.coverUrl = c.coverUrlRaw || c.coverUrl || ''
+  form.introHtml = c.introHtml || ''
+  form.groupEnabled = !!c.groupEnabled
+  form.regEnabled = c.regEnabled !== false
+  form.fields = Object.assign(
+    {
+      name: 'required',
+      images: 'required',
+      video: 'hidden',
+      intro: 'optional',
+      phone: 'hidden',
+      wechat: 'hidden',
+      customFields: [],
+    },
+    c.fields || {}
+  )
+  form.fields.name = 'required'
+  form.fields.video = 'hidden'
+  form.votePeriod = c.votePeriod === 'total' ? 'total' : 'daily'
+  form.voteLimit = Number(c.voteLimit) || 3
+  form.multiSelect = !!c.multiSelect
+  form.antiCheat = c.antiCheat !== false
+  form.regionLimit = c.regionLimit || '全国'
+  form.defaultSort = c.defaultSort || 'latest'
+  form.hideVotes = !!c.hideVotes
+  form.hideRank = !!c.hideRank
+  form.voteBtnText = c.voteBtnText || '投票'
+  form.voteUnit = c.voteUnit || '票'
+  form.announcement = c.announcement || ''
+  groupsText.value = (groups || [])
+    .map((g) => g.name || '')
+    .filter(Boolean)
+    .join(',')
+  const st = splitDateTime(c.voteStartAt)
+  const et = splitDateTime(c.voteEndAt)
+  if (st.date) {
+    voteStartDate.value = st.date
+    voteStartTime.value = st.time || '10:00'
+  }
+  if (et.date) {
+    voteEndDate.value = et.date
+    voteEndTime.value = et.time || '23:59'
+  }
+  syncVoteStart()
+  syncVoteEnd()
+}
+
+async function loadEdit(id) {
+  try {
+    uni.showLoading({ title: '加载中' })
+    const data = await getMyVote(id)
+    applyCampaign((data && data.campaign) || null, (data && data.groups) || [])
+    uni.setNavigationBarTitle({ title: '编辑投票' })
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
+  } finally {
+    uni.hideLoading()
+  }
+}
+
 onLoad((q) => {
   if (!requireAuth('/pages/vote/create', '请先登录')) return
   editId.value = Number((q && q.id) || 0) || 0
+  if (editId.value) {
+    loadEdit(editId.value)
+    return
+  }
   const d = new Date()
   const pad = (n) => String(n).padStart(2, '0')
   const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
