@@ -7641,7 +7641,7 @@
         <table>
           <thead><tr>
             <th>ID</th><th>头像</th><th>昵称 / 公司</th><th>手机</th>
-            <th>登录方式</th><th>注册</th><th>最近登录</th><th>登录 IP</th><th>场次数</th><th>操作</th>
+            <th>登录方式</th><th>注册</th><th>最近登录</th><th>登录 IP</th><th>活动数</th><th>操作</th>
           </tr></thead>
           <tbody>${(data.list || []).map((h) => `
             <tr>
@@ -7707,10 +7707,10 @@
             <div class="muted">最近登录 ${esc(shortTime(a.lastLoginAt))} · IP ${esc(a.lastLoginIp || '—')}</div>
           </div>
         </div>
-        <h3 style="margin:12px 0 8px">场次（${events.length}）</h3>
+        <h3 style="margin:12px 0 8px">抽奖活动（${events.length}）</h3>
         <div style="overflow:auto">
         <table>
-          <thead><tr><th>ID</th><th>名称</th><th>场次码</th><th>状态</th><th>签到人数</th><th>更新</th></tr></thead>
+          <thead><tr><th>ID</th><th>名称</th><th>活动码</th><th>状态</th><th>签到人数</th><th>更新</th></tr></thead>
           <tbody>${events.map((e) => `
             <tr>
               <td>${e.id}</td>
@@ -7719,7 +7719,7 @@
               <td>${esc(e.status || '')}</td>
               <td>${Number(e.checkinCount || 0)}</td>
               <td>${esc(shortTime(e.updatedAt || e.updated_at))}</td>
-            </tr>`).join('') || '<tr><td colspan="6">暂无场次</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="6">暂无活动</td></tr>'}
           </tbody>
         </table>
         </div>
@@ -11688,7 +11688,7 @@
               : '<span class="muted">未建账号</span>'
             const hostHtml = hosts.length
               ? hosts
-                  .map((h) => `${esc(h.displayName || h.phone || '#' + h.id)} · 场次${h.eventCount || 0}`)
+                  .map((h) => `${esc(h.displayName || h.phone || '#' + h.id)} · 活动${h.eventCount || 0}`)
                   .join('<br/>')
               : '<span class="muted">—</span>'
             const phoneHtml = hosts.length

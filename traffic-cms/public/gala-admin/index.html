@@ -669,10 +669,10 @@
 
     <div class="main">
     <header class="desk-header" aria-label="工作台顶栏">
-      <h1 id="deskTitle">今日场次预览</h1>
-      <input class="desk-search" id="deskSearch" type="search" placeholder="搜索场次主题 / 场次码" />
+      <h1 id="deskTitle">今日活动预览</h1>
+      <input class="desk-search" id="deskSearch" type="search" placeholder="搜索活动名称 / 活动码" />
       <div class="actions">
-        <button type="button" class="btn-primary" id="btnHeaderCreate">+ 快速新建</button>
+        <button type="button" class="btn-primary" id="btnHeaderCreate">+ 新建抽奖</button>
         <div class="desk-userchip" title="当前账号">
           <span class="desk-avatar" id="deskAvatar">主</span>
           <span id="deskUserName">主办方</span>
@@ -761,18 +761,18 @@
 <section id="view-home" class="hidden">
       <div class="page-head">
         <div>
-          <h2>场次总览</h2>
-          <p>建场 → 配奖 → 打开大屏。控场与签到上墙在同一场次里完成。</p>
+          <h2>活动总览</h2>
+          <p>新建 → 配奖 → 打开大屏。控场与签到上墙在同一活动里完成。</p>
         </div>
         <div class="actions">
-          <button type="button" class="btn-primary btn-lg" id="btnFocusCreate">新建场次</button>
+          <button type="button" class="btn-primary btn-lg" id="btnFocusCreate">新建活动</button>
         </div>
       </div>
-      <div class="stat-row" aria-label="场次统计">
+      <div class="stat-row" aria-label="活动统计">
         <div class="stat-card">
-          <p class="k">场次</p>
+          <p class="k">活动</p>
           <p class="v" id="hubEventCount">0</p>
-          <p class="d">全部场次</p>
+          <p class="d">全部活动</p>
         </div>
         <div class="stat-card">
           <p class="k">进行中</p>
@@ -787,10 +787,10 @@
       </div>
       <span id="hubTestCount" class="sr-only">0</span>
       <div class="composer" id="createComposer">
-        <h2>新建场次</h2>
+        <h2>新建活动</h2>
         <p class="hint">写好主题即可创建；创建后自动进入「奖项」去配奖。</p>
         <div class="create-title-field">
-          <label for="newTitle">场次主题</label>
+          <label for="newTitle">主题名称</label>
           <input id="newTitle" placeholder="例如：2026 星河科技年终盛典抽奖" maxlength="80" />
         </div>
         <div class="create-secondary">
@@ -808,7 +808,7 @@
       </div>
       <div class="panel">
         <div class="panel-head">
-          <h2>我的场次</h2>
+          <h2>我的活动</h2>
         </div>
         <div id="eventList" class="event-list muted">加载中…</div>
       </div>
@@ -818,7 +818,7 @@
       <div class="crumb" id="evCrumb"></div>
       <div class="status-banner" id="evBanner">
         <div style="flex:1;min-width:220px">
-          <p class="big" id="evTitle">场次</p>
+          <p class="big" id="evTitle">活动</p>
           <p class="hint" id="evHint"></p>
         </div>
         <div class="badge-row" id="evBadges"></div>
@@ -826,7 +826,7 @@
       <div class="desk-toolbar">
         <button type="button" class="btn-ghost btn-sm" id="btnEvBack">返回总览</button>
         <span class="grow"></span>
-        <button type="button" class="btn-danger btn-sm" id="btnEvDelete">删除场次</button>
+        <button type="button" class="btn-danger btn-sm" id="btnEvDelete">删除活动</button>
         <button type="button" class="btn-primary btn-lg" id="btnEvScreen">打开大屏</button>
       </div>
       <div class="next-step" id="nextStepBanner">
@@ -835,7 +835,7 @@
       </div>
       <p class="screen-hint" id="screenHint">请先在「奖项」中新增至少一个奖项，配置完成后才能打开抽奖大屏。</p>
 
-      <div class="desk-tabs" role="tablist" aria-label="场次工作台分区">
+      <div class="desk-tabs" role="tablist" aria-label="活动工作台分区">
         <button type="button" role="tab" data-desk-tab="ctrl" aria-selected="true">控场</button>
         <button type="button" role="tab" data-desk-tab="prizes" aria-selected="false">奖项</button>
         <button type="button" role="tab" data-desk-tab="lists" aria-selected="false">名单</button>
@@ -906,11 +906,11 @@
 
       <div class="desk-pane hidden" data-desk-pane="settings">
         <div class="panel">
-          <h3 class="section-title">场次设置</h3>
+          <h3 class="section-title">活动设置</h3>
           <div class="grid grid-2">
-            <div><label for="setTitle">场次标题</label><input id="setTitle" /></div>
+            <div><label for="setTitle">活动名称</label><input id="setTitle" /></div>
             <div>
-              <label for="setStatus">场次状态</label>
+              <label for="setStatus">活动状态</label>
               <select id="setStatus">
                 <option value="draft">草稿</option>
                 <option value="ready">就绪</option>
@@ -931,7 +931,7 @@
               <input class="toggle" type="checkbox" id="setAllowRedraw" />
             </div>
             <div class="switch-row">
-              <div><div class="lab">场次级允许一人多奖</div><div class="desc">开启后已中过正式奖的人仍可进其他奖项奖池。</div></div>
+              <div><div class="lab">活动内允许一人多奖</div><div class="desc">开启后已中过正式奖的人仍可进其他奖项奖池。</div></div>
               <input class="toggle" type="checkbox" id="setAllowRepeat" />
             </div>
             <div class="switch-row">
@@ -978,7 +978,7 @@
         </div>
         <div class="actions">
           <button type="button" class="btn-primary" id="btnSaveAccount">保存资料</button>
-          <button type="button" class="btn-ghost" id="btnAccountBack">返回场次总览</button>
+          <button type="button" class="btn-ghost" id="btnAccountBack">返回活动总览</button>
         </div>
       </div>
     </section>
@@ -1210,9 +1210,9 @@
       if (deskTitle) {
         deskTitle.textContent =
           viewId === 'view-account' ? '账号资料'
-            : viewId === 'view-event' ? '场次控场'
+            : viewId === 'view-event' ? '活动控场'
               : viewId === 'view-prize-form' ? '奖项配置'
-                : '今日场次预览'
+                : '今日活动预览'
       }
       const site = document.getElementById('siteBrand')
       if (site) {
@@ -1413,7 +1413,7 @@
       try {
         await loadEventDetail(route.eventId)
       } catch (e) {
-        toast(e.message || '场次加载失败')
+        toast(e.message || '活动加载失败')
         setHash('home', 0)
         return
       }
@@ -1441,7 +1441,7 @@
       })
       const box = document.getElementById('eventList')
       if (!list.length) {
-        box.innerHTML = '<div class="event-empty"><strong>还没有场次</strong><span class="muted">在上方写好主题，点「创建并进入配奖」。</span></div>'
+        box.innerHTML = '<div class="event-empty"><strong>还没有活动</strong><span class="muted">在上方写好主题，点「创建并进入配奖」。</span></div>'
         return
       }
       box.innerHTML = list.map((ev) => {
@@ -1474,13 +1474,13 @@
     }
 
     async function deleteEventById(eventId, title) {
-      const label = title || ('场次 #' + eventId)
+      const label = title || ('活动 #' + eventId)
       if (!(await confirmDialog(
-        '删除场次',
-        `确认删除「${label}」？将清除该场签到、奖项、中奖与弹幕，且不可恢复。`
+        '删除活动',
+        `确认删除「${label}」？将清除该活动签到、奖项、中奖与弹幕，且不可恢复。`
       ))) return
       await api(`/events/${eventId}`, { method: 'DELETE', body: '{}' })
-      toast('场次已删除')
+      toast('活动已删除')
       if (currentEvent && Number(currentEvent.id) === Number(eventId)) {
         currentEvent = null
         setHash('home', 0)
@@ -1505,10 +1505,10 @@
 
     function renderEventDesk() {
       const ev = currentEvent
-      crumb('evCrumb', [{ label: '场次列表', href: '#/' }, { label: ev.title }])
+      crumb('evCrumb', [{ label: '活动列表', href: '#/' }, { label: ev.title }])
       document.getElementById('evTitle').textContent = ev.title
       document.getElementById('evHint').textContent =
-        `场次码 ${ev.code} · 签到 ${ev.checkinCount || 0} · 大屏 ${modeLabel(ev.screenMode)}`
+        `活动码 ${ev.code} · 签到 ${ev.checkinCount || 0} · 大屏 ${modeLabel(ev.screenMode)}`
       document.getElementById('evBanner').classList.toggle('warn', !!ev.testMode)
       document.getElementById('evBanner').classList.toggle('danger', ev.status === 'closed')
       document.getElementById('evBadges').innerHTML = [
@@ -1893,7 +1893,7 @@
 
     async function openPrizeForm(prizeId) {
       crumb('pfCrumb', [
-        { label: '场次列表', href: '#/' },
+        { label: '活动列表', href: '#/' },
         { label: currentEvent.title, href: `#/e/${currentEvent.id}` },
         { label: prizeId ? '编辑奖项' : '新增奖项' },
       ])
@@ -2095,7 +2095,7 @@
     document.getElementById('btnCreate').onclick = async () => {
       try {
         const title = document.getElementById('newTitle').value.trim()
-        if (!title) throw new Error('请填写场次主题')
+        if (!title) throw new Error('请填写主题名称')
         const ev = await api('/events', {
           method: 'POST',
           body: JSON.stringify({
@@ -2103,7 +2103,7 @@
             requireRealName: document.getElementById('newRequireName').value === '1',
           }),
         })
-        toast('场次已创建，请先配置奖项')
+        toast('活动已创建，请先配置奖项')
         document.getElementById('newTitle').value = ''
         setHash('event', ev.id, 0, 'prizes')
       } catch (e) { toast(e.message) }
