@@ -1133,9 +1133,11 @@ function listRegistrationsAdmin(activityId, { page = 1, pageSize = 50, q = '', a
   const args = [Number(activityId)]
   const qq = String(q || '').trim()
   if (qq) {
-    where.push(`(form_json LIKE ? OR ticket_names LIKE ? OR order_no LIKE ?)`)
+    where.push(
+      `(form_json LIKE ? OR ticket_names LIKE ? OR order_no LIKE ? OR CAST(user_id AS CHAR) LIKE ? OR user_id IN (SELECT id FROM user_account WHERE nick_name LIKE ?))`
+    )
     const like = `%${qq}%`
-    args.push(like, like, like)
+    args.push(like, like, like, like, like)
   }
   const w = `WHERE ${where.join(' AND ')}`
   const ps = Math.min(100, Math.max(5, Number(pageSize) || 50))
@@ -1147,15 +1149,30 @@ function listRegistrationsAdmin(activityId, { page = 1, pageSize = 50, q = '', a
     )
     .all(...args, ps, (pg - 1) * ps)
   const refundMap = refundMetaByOrderNos(rows.map((r) => r.order_no))
+  const userMap = usersByIds(rows.map((r) => r.user_id))
   return {
     total,
     page: pg,
     pageSize: ps,
-    list: rows.map((r) => mapRegistrationAdmin(r, refundMap.get(r.order_no))),
+    list: rows.map((r) => mapRegistrationAdmin(r, refundMap.get(r.order_no), userMap.get(Number(r.user_id)))),
   }
 }
 
-function mapRegistrationAdmin(r, refundMeta = null) {
+function usersByIds(ids) {
+  const uniq = [...new Set((ids || []).map((x) => Number(x)).filter((n) => Number.isFinite(n) && n > 0))]
+  const map = new Map()
+  if (!uniq.length) return map
+  try {
+    const ph = uniq.map(() => '?').join(',')
+    const rows = db()
+      .prepare(`SELECT id, nick_name, avatar_url FROM user_account WHERE id IN (${ph})`)
+      .all(...uniq)
+    for (const u of rows) map.set(Number(u.id), u)
+  } catch (_) {}
+  return map
+}
+
+function mapRegistrationAdmin(r, refundMeta = null, user = null) {
   const refundStatus =
     (refundMeta && refundMeta.refund_status) ||
     (r.pay_status === 'refunded' ? 'success' : 'none')
@@ -1166,6 +1183,8 @@ function mapRegistrationAdmin(r, refundMeta = null) {
     id: r.id,
     activityId: r.activity_id,
     userId: r.user_id,
+    nickName: (user && user.nick_name) || '',
+    avatarUrl: adminMedia((user && user.avatar_url) || '') || '',
     orderNo: r.order_no || '',
     ticketIds: parseJson(r.ticket_ids_json, []),
     ticketNames: r.ticket_names || '',

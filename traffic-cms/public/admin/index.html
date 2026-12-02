@@ -7044,7 +7044,10 @@
       const box = document.getElementById('actRegTable')
       if (!box) return
       const auditLab = (s) => ({ pending: '待审核', approved: '已通过', rejected: '未通过', none: '—' }[s] || s)
+      const payLab = (s) => ({ paid: '已支付', free: '免费', unpaid: '未支付', refunded: '已退款' }[s] || s || '—')
       const refundLab = (s) => ({ success: '已退款', processing: '退款中', none: '—', refunded: '已退款' }[s] || s || '—')
+      const isRefunded = (r) =>
+        r.refundStatus === 'success' || r.refundStatus === 'refunded' || r.payStatus === 'refunded'
       const canRefund = (r) =>
         Number(r.payCashCent) > 0 &&
         (r.payStatus === 'paid' || r.payStatus === 'refunded') &&
@@ -7060,6 +7063,7 @@
             const pending = r.auditStatus === 'pending'
             const paidCash = Number(r.payCashCent) > 0 && (r.payStatus === 'paid' || r.payStatus === 'refunded')
             const needRefund = canRefund(r)
+            const refunded = isRefunded(r)
             const ops = []
             if (pending) {
               ops.push(`<button type="button" data-audit="${r.id}" data-st="approved">通过</button>`)
@@ -7071,8 +7075,10 @@
             if (r.orderNo && Number(r.payCashCent) > 0) {
               ops.push(`<button type="button" class="ghost" data-reconcile="${r.id}">核对</button>`)
             }
+            if (refunded && !needRefund) ops.push('<span class="badge off" title="已原路退回">已退款</span>')
             if (!ops.length) ops.push('<span class="muted">—</span>')
-            const userFull = `用户 ${r.userId}${r.orderNo ? ' · 订单 ' + r.orderNo : ''}`
+            const nick = String(r.nickName || '').trim() || '未设置昵称'
+            const userFull = `${nick} · #${r.userId}${r.orderNo ? ' · 订单 ' + r.orderNo : ''}`
             const orderShort = r.orderNo
               ? (String(r.orderNo).length > 14 ? String(r.orderNo).slice(0, 10) + '…' + String(r.orderNo).slice(-4) : r.orderNo)
               : ''
@@ -7083,16 +7089,32 @@
                 return `<td class="cell-ellipsis" title="${esc(full)}">${esc(raw)}</td>`
               })
               .join('')
+            const refundCell = refunded
+              ? `<span class="badge off">已退款</span>${Number(r.refundCent) > 0 ? `<div class="muted">¥${(Number(r.refundCent)/100).toFixed(2)}</div>` : ''}`
+              : needRefund && r.auditStatus === 'rejected'
+                ? `<span class="badge">待退款</span>`
+                : `${esc(refundLab(r.refundStatus))}${Number(r.refundCent) > 0 ? `<div class="muted">¥${(Number(r.refundCent)/100).toFixed(2)}</div>` : ''}`
+            const payCell = refunded
+              ? `<span class="badge off">已退款</span>`
+              : `<span class="badge ${r.payStatus === 'paid' ? 'on' : ''}">${esc(payLab(r.payStatus))}</span>`
             return `
             <tr>
               <td>${r.id}</td>
-              <td class="cell-ellipsis" title="${esc(userFull)}">${esc(String(r.userId))}${orderShort ? `<div class="muted" style="font-size:11px">${esc(orderShort)}</div>` : ''}</td>
+              <td title="${esc(userFull)}">
+                <div style="display:flex;align-items:center;gap:8px;min-width:140px">
+                  ${userAvatarHtml(r.avatarUrl, r.userId, 32)}
+                  <div style="min-width:0">
+                    <a href="#" data-open-user="${r.userId}" style="font-weight:600;display:block;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nick)}</a>
+                    <div class="muted" style="font-size:11px">#${r.userId}${orderShort ? ' · ' + esc(orderShort) : ''}</div>
+                  </div>
+                </div>
+              </td>
               <td>${esc(r.ticketNames || '')} ×${r.qty}</td>
               ${formCells}
               <td>${Number(r.payCashCent) <= 0 ? '免费' : ('¥' + (Number(r.payCashCent) / 100).toFixed(2))}</td>
-              <td>${esc(r.payStatus)}</td>
+              <td>${payCell}</td>
               <td><span class="badge ${r.auditStatus === 'approved' ? 'on' : r.auditStatus === 'rejected' ? 'off' : ''}">${esc(auditLab(r.auditStatus))}</span></td>
-              <td>${esc(refundLab(r.refundStatus))}${Number(r.refundCent) > 0 ? `<div class="muted">¥${(Number(r.refundCent)/100).toFixed(2)}</div>` : ''}${needRefund && r.auditStatus === 'rejected' ? '<div class="muted">待退款</div>' : ''}</td>
+              <td>${refundCell}</td>
               <td class="cell-ellipsis" style="font-size:11px;max-width:120px" title="${esc(r.wxTransactionId || '')}">${esc(r.wxTransactionId ? (String(r.wxTransactionId).length > 16 ? String(r.wxTransactionId).slice(0, 8) + '…' + String(r.wxTransactionId).slice(-4) : r.wxTransactionId) : '—')}${r.wxRefundId ? `<div class="muted" title="${esc(r.wxRefundId)}">退:${esc(String(r.wxRefundId).length > 12 ? String(r.wxRefundId).slice(0, 6) + '…' : r.wxRefundId)}</div>` : ''}</td>
               <td>${esc(shortTime(r.createdAt))}</td>
               <td style="white-space:nowrap">${ops.join(' ')}</td>
@@ -7101,6 +7123,12 @@
           </tbody></table></div>`
       const refresh = () =>
         Promise.all([loadActFinance(activityId), loadActRegs(activityId)]).catch((e) => toast(e.message))
+      box.querySelectorAll('[data-open-user]').forEach((a) => {
+        a.onclick = (ev) => {
+          ev.preventDefault()
+          openUserDetail(a.dataset.openUser).catch((err) => toast(err.message))
+        }
+      })
       box.querySelectorAll('[data-audit]').forEach((b) => {
         b.onclick = async () => {
           const st = b.dataset.st
@@ -7155,27 +7183,30 @@
       const q = (document.getElementById('actRegQ') || {}).value || ''
       const data = await fetchAllActRegs(aid, q)
       const auditLab = (s) => ({ pending: '待审核', approved: '已通过', rejected: '未通过', none: '—' }[s] || s)
+      const payLab = (s) => ({ paid: '已支付', free: '免费', unpaid: '未支付', refunded: '已退款' }[s] || s || '')
+      const refundLab = (s) => ({ success: '已退款', processing: '退款中', none: '', refunded: '已退款' }[s] || s || '')
       const formKeys = []
       ;(data.list || []).forEach((r) => {
         Object.keys(r.form || {}).forEach((k) => {
           if (!formKeys.includes(k)) formKeys.push(k)
         })
       })
-      const head = ['报名ID', '用户ID', '订单号', '微信流水号', '票种', '数量', '金额元', '支付状态', '审核状态', '退款状态', '退款金额元', '报名时间', ...formKeys]
+      const head = ['报名ID', '用户ID', '昵称', '订单号', '微信流水号', '票种', '数量', '金额元', '支付状态', '审核状态', '退款状态', '退款金额元', '报名时间', ...formKeys]
       const rows = [head]
       ;(data.list || []).forEach((r) => {
         const form = r.form || {}
         rows.push([
           r.id,
           r.userId,
+          r.nickName || '',
           r.orderNo || '',
           r.wxTransactionId || '',
           r.ticketNames || '',
           r.qty,
           Number(r.payCashCent) <= 0 ? '0' : (Number(r.payCashCent) / 100).toFixed(2),
-          r.payStatus || '',
+          payLab(r.payStatus) || r.payStatus || '',
           auditLab(r.auditStatus),
-          r.refundStatus || '',
+          refundLab(r.refundStatus) || r.refundStatus || '',
           Number(r.refundCent) > 0 ? (Number(r.refundCent) / 100).toFixed(2) : '',
           r.createdAt || '',
           ...formKeys.map((k) => (Array.isArray(form[k]) ? form[k].join('/') : (form[k] == null ? '' : form[k]))),
