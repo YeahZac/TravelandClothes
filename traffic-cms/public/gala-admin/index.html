@@ -69,8 +69,8 @@
     .shell { min-height: 100vh; }
     body.is-landing .shell {
       max-width: none; margin: 0; padding: 0;
-      display: grid; grid-template-columns: minmax(320px, 42%) minmax(0, 1fr);
-      min-height: 100vh;
+      display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.95fr);
+      height: 100dvh; min-height: 100dvh; max-height: 100dvh; overflow: hidden;
     }
     body.is-console .shell {
       max-width: none; margin: 0; padding: 0;
@@ -89,85 +89,104 @@
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
     .grow { flex: 1; min-width: 12px; }
 
-    /* ===== Login split ===== */
+    /* ===== Login split · one viewport · no image stretch ===== */
+    /* Hallmark · redesign: login split · tone: soft-tech · audience: B-end hosts */
     .login-hero {
-      position: relative; min-height: 100vh; color: var(--ink); overflow: hidden;
-      display: flex; flex-direction: column; justify-content: center;
-      padding: 40px clamp(28px, 4vw, 56px);
+      position: relative; height: 100%; min-height: 0; color: var(--ink); overflow: hidden;
+      display: flex; flex-direction: column; justify-content: center; gap: 10px;
+      padding: clamp(20px, 3vh, 36px) clamp(24px, 3.5vw, 48px);
     }
     .login-hero-logo {
-      position: absolute; top: 28px; left: clamp(28px, 4vw, 56px);
-      display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; color: var(--side);
+      position: absolute; top: clamp(16px, 2.2vh, 28px); left: clamp(24px, 3.5vw, 48px);
+      display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: var(--side);
     }
     .login-mark {
-      width: 36px; height: 36px; border-radius: 12px;
+      width: 32px; height: 32px; border-radius: 10px;
       background: linear-gradient(135deg, #38bdf8, #2563eb);
       box-shadow: 0 10px 24px -12px rgba(37,99,235,.85);
-      position: relative;
+      position: relative; flex: 0 0 auto;
     }
     .login-mark::after {
-      content: ""; position: absolute; inset: 9px; border: 2.5px solid #fff; border-radius: 4px;
+      content: ""; position: absolute; inset: 8px; border: 2.5px solid #fff; border-radius: 4px;
       border-right-color: transparent; border-bottom-color: transparent; transform: rotate(-20deg);
     }
     .login-hero-visual {
-      width: min(560px, 100%); margin: 0 auto 28px; position: relative;
+      width: min(420px, 88%);
+      max-height: min(38vh, 340px);
+      margin: 28px auto 0;
+      aspect-ratio: 1 / 1;
+      position: relative;
     }
     .login-hero-visual img {
-      width: 100%; display: block; border-radius: 28px;
-      box-shadow: var(--shadow-float); background: rgba(255,255,255,.55);
+      width: 100%; height: 100%; display: block; object-fit: contain; object-position: center;
+      border-radius: 22px; background: transparent;
+      filter: drop-shadow(0 18px 36px rgba(37, 99, 235, 0.22));
     }
     .login-float-tags {
-      display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 0 0 22px;
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 4px 0 0;
     }
     .login-float-tags span {
       display: inline-flex; align-items: center; gap: 6px;
-      padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      padding: 6px 12px; border-radius: 999px; font-size: 11px; font-weight: 600;
       color: var(--side-2); background: rgba(255,255,255,.78);
       border: 1px solid rgba(147,197,253,.65); box-shadow: var(--shadow-sm);
       backdrop-filter: blur(8px);
     }
     .login-hero h1 {
-      margin: 0 auto; text-align: center;
-      font-size: clamp(1.7rem, 3vw, 2.35rem); line-height: 1.35; font-weight: 750;
+      margin: 6px auto 0; text-align: center;
+      font-size: clamp(1.35rem, 2.2vw, 1.85rem); line-height: 1.35; font-weight: 750;
       letter-spacing: -0.02em; max-width: 12em; color: #0b1f4d;
     }
     .login-hero .lede {
-      margin: 14px auto 0; text-align: center; max-width: 40ch;
-      color: var(--muted); font-size: 14px; line-height: 1.7;
+      margin: 8px auto 0; text-align: center; max-width: 36ch;
+      color: var(--muted); font-size: 13px; line-height: 1.55;
     }
     .login-hero-foot {
-      position: absolute; bottom: 24px; left: clamp(28px, 4vw, 56px);
-      color: var(--muted); font-size: 12px; letter-spacing: 0.02em;
+      position: absolute; bottom: 14px; left: clamp(24px, 3.5vw, 48px);
+      color: var(--muted); font-size: 11px; letter-spacing: 0.02em;
     }
 
     .login-pane {
       display: flex; align-items: center; justify-content: center;
-      padding: clamp(28px, 5vw, 64px);
+      padding: clamp(16px, 3vh, 40px) clamp(20px, 4vw, 48px);
+      min-height: 0; overflow: auto;
     }
     .login-card {
-      width: min(420px, 100%);
+      width: min(400px, 100%);
       background: rgba(255,255,255,.92);
       border: 1px solid rgba(191,219,254,.8);
-      border-radius: 24px;
-      padding: 28px 28px 24px;
+      border-radius: 22px;
+      padding: 24px 24px 20px;
       box-shadow: var(--shadow-float);
       backdrop-filter: blur(12px);
     }
     .login-card h2 {
-      margin: 0 0 8px; font-size: clamp(1.45rem, 2.4vw, 1.85rem); font-weight: 750; letter-spacing: -0.02em;
+      margin: 0 0 6px; font-size: clamp(1.35rem, 2.2vw, 1.7rem); font-weight: 750; letter-spacing: -0.02em;
       color: #0b1f4d;
     }
-    .login-card .sub { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
-    .auth-tabs { display: none; }
-    .auth-error {
-      min-height: 0; margin: 0 0 12px; color: var(--danger); font-size: 13px; font-weight: 500;
+    .login-card .sub { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    .auth-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+      margin: 0 0 16px; padding: 4px; border-radius: 12px;
+      background: #f1f5f9; border: 1px solid var(--line);
     }
-    .field-uline { margin-bottom: 18px; }
+    .auth-tabs button {
+      height: 36px; border: 0; border-radius: 10px; background: transparent;
+      color: var(--muted); font-family: inherit; font-size: 13px; font-weight: 650;
+      cursor: pointer; transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+    }
+    .auth-tabs button[aria-selected="true"] {
+      background: #fff; color: var(--side-2); box-shadow: var(--shadow-sm);
+    }
+    .auth-error {
+      min-height: 0; margin: 0 0 10px; color: var(--danger); font-size: 13px; font-weight: 500;
+    }
+    .field-uline { margin-bottom: 14px; }
     .field-uline label {
-      display: block; font-size: 13px; color: var(--ink-2); font-weight: 600; margin-bottom: 8px;
+      display: block; font-size: 13px; color: var(--ink-2); font-weight: 600; margin-bottom: 6px;
     }
     .field-uline input {
-      width: 100%; height: 46px; border: 1px solid var(--line-strong);
+      width: 100%; height: 44px; border: 1px solid var(--line-strong);
       border-radius: 12px; padding: 0 14px; background: #f8fbff; font-size: 15px; color: var(--ink);
       font-family: inherit; outline: none;
       transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
@@ -179,16 +198,16 @@
     }
     .field-uline input::placeholder { color: #94a3b8; }
     .login-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
       margin: 0; font-size: 13px; color: var(--ink-2);
     }
     .login-row .btn-ghost {
-      height: 46px; border-radius: 12px; border-color: #93c5fd; color: var(--side-2); background: #eff6ff;
-      font-weight: 700;
+      height: 44px; border-radius: 12px; border-color: #93c5fd; color: var(--side-2); background: #eff6ff;
+      font-weight: 700; padding: 0 14px;
     }
     .login-row .btn-ghost:hover { background: #dbeafe; }
     .btn-login {
-      width: 100%; height: 48px; border: 0; border-radius: 14px; margin-top: 8px;
+      width: 100%; height: 46px; border: 0; border-radius: 14px; margin-top: 4px;
       background: linear-gradient(90deg, #2563eb, #3b82f6);
       color: #fff; font-size: 15px; font-weight: 700; letter-spacing: 0.02em;
       cursor: pointer; box-shadow: 0 14px 28px -14px rgba(37, 99, 235, 0.95);
@@ -196,13 +215,20 @@
     }
     .btn-login:hover { filter: brightness(1.05); box-shadow: 0 16px 32px -14px rgba(37, 99, 235, 1); }
     .btn-login:active { transform: translateY(1px); }
-    .login-note { margin-top: 16px; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; }
+    .login-note { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.55; text-align: center; }
     .login-legal {
-      margin-top: 14px; display: flex; gap: 8px; align-items: flex-start;
+      margin-top: 12px; display: flex; gap: 8px; align-items: flex-start;
       font-size: 12px; color: var(--muted); line-height: 1.5;
     }
     .login-legal input { width: 14px; height: 14px; margin-top: 2px; accent-color: var(--accent); }
     .login-legal a { color: var(--side-2); text-decoration: none; }
+    .login-switch {
+      margin-top: 10px; text-align: center; font-size: 13px; color: var(--muted);
+    }
+    .login-switch button {
+      border: 0; background: none; color: var(--side-2); font: inherit; font-weight: 650;
+      cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 3px;
+    }
 
     /* ===== Console rail ===== */
     .rail {
@@ -580,8 +606,18 @@
     .check-list li { color: rgba(255,255,255,.8); font-size: 13px; }
 
     @media (max-width: 960px) {
-      body.is-landing .shell { grid-template-columns: 1fr; }
-      .login-hero { min-height: 42vh; }
+      body.is-landing .shell {
+        grid-template-columns: 1fr;
+        height: auto; max-height: none; min-height: 100dvh; overflow: auto;
+      }
+      .login-hero {
+        height: auto; min-height: 0; padding-top: 64px; padding-bottom: 20px;
+      }
+      .login-hero-visual {
+        width: min(280px, 70%); max-height: 220px; margin-top: 8px;
+      }
+      .login-hero-foot { display: none; }
+      .login-pane { padding-top: 8px; padding-bottom: 28px; }
       body.is-console .shell { grid-template-columns: 1fr; }
       .rail {
         position: relative; height: auto; flex-direction: row; flex-wrap: wrap;
@@ -658,7 +694,7 @@
           <span>抽奖营销台</span>
         </div>
         <div class="login-hero-visual">
-          <img src="./assets/login-hero.jpg" alt="现场抽奖示意" width="1120" height="840" />
+          <img src="./assets/login-hero.jpg" alt="现场抽奖示意" width="1024" height="1024" />
         </div>
         <div class="login-float-tags" aria-hidden="true">
           <span>扫码签到</span>
@@ -673,10 +709,10 @@
       <div class="login-pane">
         <div class="login-card">
           <h2 id="authHeading">欢迎登录 👋</h2>
-          <p class="sub" id="authLead">仅支持手机号短信验证码登录；首次登录请填写公司信息。</p>
-          <div class="auth-tabs" role="tablist" aria-label="登录方式" hidden>
-            <button type="button" role="tab" id="tabLogin" aria-selected="false">账号登录</button>
-            <button type="button" role="tab" id="tabRegister" aria-selected="true">验证码登录</button>
+          <p class="sub" id="authLead">仅支持手机号短信验证码登录。</p>
+          <div class="auth-tabs" role="tablist" aria-label="登录或注册">
+            <button type="button" role="tab" id="tabLogin" aria-selected="true">登录</button>
+            <button type="button" role="tab" id="tabRegister" aria-selected="false">注册</button>
           </div>
           <div class="auth-error" id="authError" role="alert"></div>
           <form id="authForm" autocomplete="on">
@@ -694,14 +730,14 @@
                 <label for="smsCode">验证码</label>
                 <div class="login-row" style="gap:10px;align-items:stretch">
                   <input id="smsCode" maxlength="6" inputmode="numeric" placeholder="请输入验证码" autocomplete="one-time-code" style="flex:1" required />
-                  <button type="button" id="btnSend" class="btn-ghost" style="white-space:nowrap;min-width:96px">获取</button>
+                  <button type="button" id="btnSend" class="btn-ghost" style="white-space:nowrap;min-width:88px">获取</button>
                 </div>
               </div>
-              <div id="wrapName" class="field-uline">
+              <div id="wrapName" class="field-uline hidden">
                 <label for="displayName">称呼（选填）</label>
-                <input id="displayName" maxlength="64" placeholder="首次登录可填，如：张经理" autocomplete="nickname" />
+                <input id="displayName" maxlength="64" placeholder="如：张经理" autocomplete="nickname" />
               </div>
-              <div id="wrapCompany" class="field-uline">
+              <div id="wrapCompany" class="field-uline hidden">
                 <label for="company">公司 / 营销台名称</label>
                 <input id="company" maxlength="128" placeholder="如：星河科技年会抽奖台（与小程序后台组织同名）" autocomplete="organization" />
               </div>
@@ -712,7 +748,10 @@
             <input type="checkbox" id="agreeTerms" checked />
             <span>已阅读并同意服务协议与隐私政策</span>
           </label>
-          <p class="login-note" id="loginNote">未注册手机号将自动创建主办账号；公司名称会关联小程序后台「组织 / B端用户」。</p>
+          <p class="login-switch" id="authSwitch">
+            还没有账号？<button type="button" id="btnGoRegister">立即注册</button>
+          </p>
+          <p class="login-note" id="loginNote">验证码 5 分钟有效；同一手机号 60 秒内请勿重复获取。</p>
           <button type="button" id="btnWxQrLogin" class="hidden" tabindex="-1" aria-hidden="true">微信扫码登录</button>
           <button type="button" id="btnWxOaLogin" class="hidden" tabindex="-1" aria-hidden="true">微信一键登录</button>
         </div>
@@ -1039,7 +1078,7 @@
     let currentPrizes = []
     let currentRounds = []
     let currentWinners = []
-    let authMode = 'sms'
+    let authMode = 'login'
     let sendCooldown = 0
     let confirmResolver = null
     let draftItems = []
@@ -1279,30 +1318,53 @@
       }).join('')
     }
 
-    function setAuthMode(_mode) {
-      authMode = 'sms'
+    function setAuthMode(mode) {
+      authMode = mode === 'register' ? 'register' : 'login'
+      const isReg = authMode === 'register'
       const wrapPwd = document.getElementById('wrapPasswordLogin')
       const wrapSms = document.getElementById('wrapSmsLogin')
       if (wrapPwd) wrapPwd.classList.add('hidden')
       if (wrapSms) wrapSms.classList.remove('hidden')
-      const acc = document.getElementById('loginAccount')
-      const pwd = document.getElementById('loginPassword')
+      const tabLogin = document.getElementById('tabLogin')
+      const tabReg = document.getElementById('tabRegister')
+      if (tabLogin) tabLogin.setAttribute('aria-selected', isReg ? 'false' : 'true')
+      if (tabReg) tabReg.setAttribute('aria-selected', isReg ? 'true' : 'false')
+      const wrapName = document.getElementById('wrapName')
+      const wrapCompany = document.getElementById('wrapCompany')
+      if (wrapName) wrapName.classList.toggle('hidden', !isReg)
+      if (wrapCompany) wrapCompany.classList.toggle('hidden', !isReg)
+      const company = document.getElementById('company')
+      if (company) company.required = isReg
       const phone = document.getElementById('phone')
       const code = document.getElementById('smsCode')
-      if (acc) acc.required = false
-      if (pwd) pwd.required = false
       if (phone) phone.required = true
       if (code) code.required = true
       const heading = document.getElementById('authHeading')
-      if (heading) heading.textContent = '欢迎登录 👋'
+      if (heading) heading.textContent = isReg ? '注册主办账号' : '欢迎登录 👋'
       const lead = document.getElementById('authLead')
-      if (lead) lead.textContent = '仅支持手机号短信验证码登录；首次登录请填写公司信息。'
+      if (lead) {
+        lead.textContent = isReg
+          ? '填写公司信息后，可用短信验证码完成注册登录。'
+          : '仅支持手机号短信验证码登录。'
+      }
       const note = document.getElementById('loginNote')
       if (note) {
-        note.textContent = '验证码 5 分钟有效；公司名称会关联小程序后台组织 / B端用户。'
+        note.textContent = isReg
+          ? '公司名称会关联小程序后台「组织 / B端用户」，请与 /qmyx 组织同名。'
+          : '验证码 5 分钟有效；同一手机号 60 秒内请勿重复获取。'
       }
       const btn = document.getElementById('btnLogin')
-      if (btn) btn.textContent = '登录'
+      if (btn) btn.textContent = isReg ? '注册并登录' : '登录'
+      const sw = document.getElementById('authSwitch')
+      if (sw) {
+        sw.innerHTML = isReg
+          ? '已有账号？<button type="button" id="btnGoLogin">去登录</button>'
+          : '还没有账号？<button type="button" id="btnGoRegister">立即注册</button>'
+        const goLogin = document.getElementById('btnGoLogin')
+        const goReg = document.getElementById('btnGoRegister')
+        if (goLogin) goLogin.onclick = () => setAuthMode('login')
+        if (goReg) goReg.onclick = () => setAuthMode('register')
+      }
       setAuthError('')
     }
 
@@ -1914,8 +1976,12 @@
       renderEventDesk()
     }
 
-    // auth · 仅短信验证码
-    setAuthMode('sms')
+    // auth · 登录仅手机号+验证码；注册再填公司信息
+    setAuthMode('login')
+    const tabLoginEl = document.getElementById('tabLogin')
+    const tabRegEl = document.getElementById('tabRegister')
+    if (tabLoginEl) tabLoginEl.onclick = () => setAuthMode('login')
+    if (tabRegEl) tabRegEl.onclick = () => setAuthMode('register')
     let smsCooldown = 0
     const btnSend = document.getElementById('btnSend')
     if (btnSend) {
@@ -1958,24 +2024,37 @@
         const phone = document.getElementById('phone').value.trim()
         const code = document.getElementById('smsCode').value.trim()
         const company = String((document.getElementById('company') || {}).value || '').trim()
+        const displayName = String((document.getElementById('displayName') || {}).value || '').trim()
         if (!/^1\d{10}$/.test(phone)) throw new Error('请输入正确的手机号')
         if (!code) throw new Error('请输入验证码')
-        if (!company) throw new Error('请填写公司 / 营销台名称（与小程序后台组织同名）')
+        if (authMode === 'register' && !company) {
+          throw new Error('请填写公司 / 营销台名称（与小程序后台组织同名）')
+        }
+        const body = { phone, code }
+        if (authMode === 'register') {
+          body.displayName = displayName
+          body.company = company
+        }
         const data = await api('/auth/sms/login', {
           method: 'POST',
-          body: JSON.stringify({
-            phone,
-            code,
-            displayName: (document.getElementById('displayName') || {}).value || '',
-            company,
-          }),
+          body: JSON.stringify(body),
         })
         token = data.token
         localStorage.setItem(TOKEN_KEY, token)
-        toast('登录成功')
+        toast(authMode === 'register' ? '注册成功' : '登录成功')
         location.hash = '#/'
         refreshMe()
-      } catch (e) { setAuthError(e.message); toast(e.message) }
+      } catch (e) {
+        const msg = (e && e.message) || '登录失败'
+        if (authMode === 'login' && /首次登录|公司|营销台/.test(msg)) {
+          setAuthMode('register')
+          setAuthError('该手机号尚未注册，请填写公司信息完成注册')
+          toast('请先完成注册')
+          return
+        }
+        setAuthError(msg)
+        toast(msg)
+      }
     }
     const btnFocusCreate = document.getElementById('btnFocusCreate')
     const btnHeaderCreate = document.getElementById('btnHeaderCreate')
