@@ -46,7 +46,13 @@
       <swiper-item>
         <scroll-view scroll-y class="list" :style="{ height: scrollH + 'px' }" @scrolltolower="loadMoreReg">
           <view v-if="regLoading" class="tip">加载中…</view>
-          <view v-else-if="!regList.length" class="empty">暂无活动</view>
+          <EmptyState
+            v-else-if="regErr && !regList.length"
+            :scene="regNet ? 'network' : 'error'"
+            :desc="regErr"
+            @action="fetchReg(true)"
+          />
+          <EmptyState v-else-if="!regList.length" scene="activity" />
           <view v-for="item in regList" :key="item.id" class="row" @click="goActDetail(item.id)">
             <view class="thumb-wrap">
               <CmsImage class="thumb" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
@@ -69,14 +75,16 @@
       <!-- 投票 -->
       <swiper-item>
         <scroll-view scroll-y class="vote-list" :style="{ height: scrollH + 'px' }" @scrolltolower="loadMoreVote">
-          <view class="vote-tools">
-            <button class="create-btn" size="mini" @click="goCreate">创建投票</button>
-            <button class="ghost-btn" size="mini" @click="goMyVotes">我创建的</button>
-          </view>
           <view v-if="voteLoading" class="tip">加载中…</view>
-          <view v-else-if="!voteList.length" class="empty">暂无投票活动</view>
+          <EmptyState
+            v-else-if="voteErr && !voteList.length"
+            :scene="voteNet ? 'network' : 'error'"
+            :desc="voteErr"
+            @action="fetchVote(true)"
+          />
+          <EmptyState v-else-if="!voteList.length" scene="vote" />
           <view v-for="item in voteList" :key="item.id" class="vote-card" @click="goVoteHome(item.id)">
-            <CmsImage class="vote-cover" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
+            <CmsImage class="vote-cover" :src="item.coverUrl" mode="widthFix" :show-placeholder="true" />
             <view class="vote-body">
               <text class="vote-title">{{ item.title }}</text>
               <view class="vote-foot">
@@ -85,10 +93,17 @@
               </view>
             </view>
           </view>
-          <view class="safe" />
+          <view class="vote-end" />
         </scroll-view>
       </swiper-item>
     </swiper>
+
+    <view v-if="subIndex === 1" class="vote-fab" @click="goCreate">
+      <view class="vote-fab-ico">
+        <text class="vote-fab-plus">+</text>
+      </view>
+      <view class="vote-fab-lab">创建投票</view>
+    </view>
 
     <RewardPopup />
     <LoginSheet />
@@ -96,13 +111,15 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { getCurrentInstance, nextTick, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import RewardPopup from '../../components/RewardPopup.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
 import CmsImage from '../../components/CmsImage.vue'
+import EmptyState from '../../components/EmptyState.vue'
 import { request } from '../../api/request.js'
-import { listVotes, listActivityBanners } from '../../api/vote.js'
+import { listVotes } from '../../api/vote.js'
+import { listBanners } from '../../api/banners.js'
 import { syncTabBar } from '../../utils/tabbar.js'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
 import { usePageShare } from '../../utils/share.js'
@@ -126,25 +143,51 @@ const regLoading = ref(true)
 const regPage = ref(1)
 const regTotal = ref(0)
 const regBusy = ref(false)
+const regErr = ref('')
+const regNet = ref(false)
 
 const voteList = ref([])
 const voteLoading = ref(true)
 const votePage = ref(1)
 const voteTotal = ref(0)
 const voteBusy = ref(false)
+const voteErr = ref('')
+const voteNet = ref(false)
+
+function isNetworkErr(e) {
+  const m = String((e && e.message) || e || '')
+  return /network|超时|timeout|fail|连接|断网|502|503|云托管|繁忙|request:fail/i.test(m)
+}
 
 try {
   const sys = uni.getSystemInfoSync()
   statusBar.value = sys.statusBarHeight || 20
 } catch (_) {}
 
+const pageProxy = getCurrentInstance()
+
 function recalcScroll() {
-  try {
-    const sys = uni.getSystemInfoSync()
-    const navH = statusBar.value + 48
-    const bannerH = banners.value.length ? 168 : 0
-    scrollH.value = Math.max(280, (sys.windowHeight || 700) - navH - bannerH)
-  } catch (_) {}
+  nextTick(() => {
+    try {
+      const sys = uni.getSystemInfoSync()
+      const win = Number(sys.windowHeight) || 700
+      const q = uni.createSelectorQuery()
+      if (pageProxy && pageProxy.proxy) q.in(pageProxy.proxy)
+      q.select('.top')
+        .boundingClientRect((rect) => {
+          const top = rect && rect.height ? Number(rect.height) : 0
+          if (top > 0) {
+            scrollH.value = Math.max(280, Math.floor(win - top))
+            return
+          }
+          const rpx = (Number(sys.windowWidth) || 375) / 750
+          const bannerH = banners.value.length ? Math.ceil(304 * rpx) : 0
+          const navH = Math.ceil(88 * rpx)
+          scrollH.value = Math.max(280, Math.floor(win - (statusBar.value || 0) - bannerH - navH))
+        })
+        .exec()
+    } catch (_) {}
+  })
 }
 
 function switchTab(i) {
@@ -156,10 +199,15 @@ function onPaneChange(e) {
   if (Number.isFinite(i)) subIndex.value = i
 }
 
+function usableBannerImage(url) {
+  const u = String(url || '').trim()
+  return !!u && !u.startsWith('/static/')
+}
+
 async function loadBanners() {
   try {
-    const data = await listActivityBanners()
-    banners.value = (data && data.list) || []
+    const data = await listBanners('activity')
+    banners.value = ((data && data.list) || []).filter((b) => usableBannerImage(b && b.imageUrl))
   } catch (_) {
     banners.value = []
   }
@@ -181,8 +229,12 @@ async function fetchReg(reset = false) {
     const rows = (data && data.list) || []
     regTotal.value = Number((data && data.total) || 0)
     regList.value = reset ? rows : regList.value.concat(rows)
+    regErr.value = ''
+    regNet.value = false
   } catch (e) {
-    uni.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
+    regErr.value = (e && e.message) || '加载失败'
+    regNet.value = isNetworkErr(e)
+    if (regList.value.length) uni.showToast({ title: regErr.value, icon: 'none' })
   } finally {
     regLoading.value = false
     regBusy.value = false
@@ -202,8 +254,12 @@ async function fetchVote(reset = false) {
     const rows = (data && data.list) || []
     voteTotal.value = Number((data && data.total) || 0)
     voteList.value = reset ? rows : voteList.value.concat(rows)
+    voteErr.value = ''
+    voteNet.value = false
   } catch (e) {
-    uni.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
+    voteErr.value = (e && e.message) || '加载失败'
+    voteNet.value = isNetworkErr(e)
+    if (voteList.value.length) uni.showToast({ title: voteErr.value, icon: 'none' })
   } finally {
     voteLoading.value = false
     voteBusy.value = false
@@ -234,11 +290,6 @@ function goVoteHome(id) {
 function goCreate() {
   if (!requireAuth('/pages/vote/create', '创建投票需要先登录')) return
   uni.navigateTo({ url: '/pages/vote/create' })
-}
-
-function goMyVotes() {
-  if (!requireAuth('/pages/vote/manage', '请先登录')) return
-  uni.navigateTo({ url: '/pages/vote/manage' })
 }
 
 function onBanner(item) {
@@ -318,19 +369,58 @@ bindPullRefresh(() => {
 .bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 12rpx; }
 .price { font-size: 28rpx; color: #e85d04; font-weight: 600; }
 .status { font-size: 22rpx; color: #999; }
-.vote-tools { display: flex; gap: 16rpx; padding: 16rpx 24rpx 8rpx; background: #fff; }
-.create-btn { background: #3b82f6; color: #fff; border: none; }
-.ghost-btn { background: #fff; color: #3b82f6; border: 1px solid #3b82f6; }
-.vote-list { padding: 0 24rpx 16rpx; box-sizing: border-box; background: #f5f6f8; }
+.vote-list { padding: 16rpx 24rpx 0; box-sizing: border-box; background: #f5f6f8; }
 .vote-card {
   background: #fff; border-radius: 16rpx; overflow: hidden; margin-bottom: 20rpx;
   box-shadow: 0 2rpx 12rpx rgba(0,0,0,.04);
 }
-.vote-cover { width: 100%; height: 320rpx; background: #eee; display: block; }
+.vote-cover { width: 100%; height: auto; background: #eee; display: block; }
+.vote-cover.cms-img,
+.vote-cover :deep(.cms-img) { width: 100%; height: auto; display: block; }
+.vote-end { height: calc(280rpx + env(safe-area-inset-bottom)); }
 .vote-body { padding: 20rpx 22rpx 24rpx; }
 .vote-title { font-size: 30rpx; font-weight: 600; color: #111; line-height: 1.4; }
 .vote-foot { display: flex; justify-content: space-between; margin-top: 16rpx; }
 .vote-tag { font-size: 22rpx; color: #999; }
 .vote-pv { font-size: 22rpx; color: #999; }
 .safe { height: calc(24rpx + env(safe-area-inset-bottom)); }
+.vote-fab {
+  position: fixed;
+  right: 28rpx;
+  bottom: calc(140rpx + env(safe-area-inset-bottom));
+  z-index: 30;
+  width: 128rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.vote-fab-ico {
+  width: 104rpx;
+  height: 104rpx;
+  border-radius: 50%;
+  background: var(--accent, #d83068);
+  box-shadow: 0 12rpx 28rpx rgba(216, 48, 104, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 6rpx solid #fff;
+}
+.vote-fab-plus {
+  color: #fff;
+  font-size: 64rpx;
+  line-height: 1;
+  font-weight: 300;
+  margin-top: -4rpx;
+}
+.vote-fab-lab {
+  margin-top: -18rpx;
+  padding: 8rpx 18rpx;
+  background: #fff;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: var(--ink, #2b2520);
+  font-weight: 600;
+  box-shadow: 0 8rpx 20rpx rgba(43, 37, 32, 0.12);
+  white-space: nowrap;
+}
 </style>

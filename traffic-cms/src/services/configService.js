@@ -359,6 +359,57 @@ function publish() {
 }
 
 /**
+ * Banner 保存后即时生效：把 home/mall/activity 的 banner_swiper.items 写入草稿+已发布并升版本。
+ * pageItems: { home?: items[], mall?: items[], activity?: items[] }
+ */
+function publishBannerSnapshot(pageItems) {
+  const map = pageItems && typeof pageItems === 'object' ? pageItems : {}
+  const keys = ['home', 'mall', 'activity'].filter((k) => Object.prototype.hasOwnProperty.call(map, k))
+  if (!keys.length) return getPublished()
+
+  const apply = (cfg) => {
+    if (!cfg) return false
+    if (!cfg.pages) cfg.pages = {}
+    let touched = false
+    keys.forEach((pageKey) => {
+      const items = Array.isArray(map[pageKey]) ? map[pageKey] : []
+      if (!cfg.pages[pageKey]) {
+        if (pageKey !== 'activity') return
+        cfg.pages.activity = { navigationTitle: '活动', modules: [] }
+      }
+      const page = cfg.pages[pageKey]
+      const mods = page.modules || []
+      let idx = mods.findIndex((m) => m.type === 'banner_swiper')
+      if (idx < 0) {
+        mods.unshift({
+          id: `${pageKey}_banner`,
+          type: 'banner_swiper',
+          title: '',
+          payload: { pageKey, items: [] },
+        })
+        idx = 0
+        page.modules = mods
+      }
+      mods[idx].payload = mods[idx].payload || {}
+      mods[idx].payload.pageKey = pageKey
+      mods[idx].payload.items = items
+      touched = true
+    })
+    return touched
+  }
+
+  const draft = getDraft() || getPublished() || { pages: {} }
+  apply(draft)
+  saveDraft(draft)
+
+  const pub = getPublished() || { ...draft }
+  apply(pub)
+  pub.version = nextVersion(pub.version || draft.version || '0')
+  pub.publishedAt = dbMod.nowIso()
+  return writePublished(pub)
+}
+
+/**
  * 商城商品保存后即时生效：把 mall goods_grid / catalog.products 写入已发布配置并升版本，
  * 无需运营再点「发布」。
  */
@@ -543,6 +594,7 @@ module.exports = {
   assetManifest,
   assetManifestAsync,
   publishMallSnapshot,
+  publishBannerSnapshot,
   nextVersion,
   ensureQuickGridDefaults,
   DEFAULT_QUICK_ITEMS,

@@ -1,5 +1,6 @@
 <template>
   <swiper
+    v-if="items.length"
     class="banner"
     circular
     autoplay
@@ -13,9 +14,8 @@
       :key="item.id"
       @click="openLink(item.linkKey || item.link)"
     >
-      <view class="card" :class="'tone-' + (item.tone || 'orange')">
+      <view class="card">
         <CmsImage
-          v-if="item.imageUrl"
           class="bg"
           :src="item.imageUrl"
           mode="aspectFill"
@@ -27,13 +27,74 @@
 </template>
 
 <script setup>
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { openLink } from '../../utils/navigate.js'
 import { prefetchImages } from '../../utils/cloudImage.js'
+import { listBanners } from '../../api/banners.js'
 import CmsImage from '../CmsImage.vue'
 
 const props = defineProps({ mod: Object })
-const items = computed(() => (props.mod.payload && props.mod.payload.items) || [])
+
+const liveItems = ref([])
+
+function usableImage(url) {
+  const u = String(url || '').trim()
+  if (!u) return false
+  // 壳层种子 /static/ui/banner-*.png 多数已不进包，会露出色调底造成「空白」
+  if (u.startsWith('/static/')) return false
+  return true
+}
+
+function normalizeList(list) {
+  return (list || [])
+    .filter((it) => it && usableImage(it.imageUrl))
+    .map((it) => ({
+      id: it.id,
+      title: it.title || '',
+      sub: it.sub || '',
+      imageUrl: String(it.imageUrl || '').trim(),
+      tone: it.tone || 'orange',
+      linkKey: it.linkKey || it.link || '',
+    }))
+}
+
+function inferPageKey(mod) {
+  const pk = mod && mod.payload && mod.payload.pageKey
+  if (pk) return String(pk).trim()
+  const id = String((mod && mod.id) || '')
+  if (/mall/i.test(id)) return 'mall'
+  if (/activ/i.test(id)) return 'activity'
+  return 'home'
+}
+
+const pageKey = computed(() => inferPageKey(props.mod))
+
+const fallbackItems = computed(() =>
+  normalizeList((props.mod && props.mod.payload && props.mod.payload.items) || [])
+)
+
+const items = computed(() => {
+  const live = normalizeList(liveItems.value)
+  return live.length ? live : fallbackItems.value
+})
+
+async function refreshLive() {
+  const key = pageKey.value
+  try {
+    const data = await listBanners(key)
+    liveItems.value = (data && data.list) || []
+  } catch (_) {
+    liveItems.value = []
+  }
+}
+
+watch(
+  pageKey,
+  () => {
+    refreshLive()
+  },
+  { immediate: true }
+)
 
 watch(
   items,
@@ -56,10 +117,6 @@ watch(
   overflow: hidden;
   background: #dfe5ee;
 }
-.card.tone-orange { background: linear-gradient(135deg, #e8a87c, #c45c26); }
-.card.tone-day { background: linear-gradient(135deg, #e8eef8, #b8c4d8); }
-.card.tone-mint { background: linear-gradient(135deg, #c8e6d9, #0b6e4f); }
-.card.tone-blue { background: linear-gradient(135deg, #c5d4f0, #3b5bdb); }
 .bg {
   position: absolute;
   inset: 0;

@@ -1000,34 +1000,48 @@ function deleteBanner(id) {
   return { ok: true }
 }
 
-/** 写回 draft.pages.home|mall 的 banner_swiper.payload.items —— 发布后影响对应 Tab 首屏轮播 */
+function bannerItemsForPage(pageKey) {
+  return listBanners(pageKey)
+    .filter((b) => b.status === 'on')
+    .map((b) => {
+      const raw = mediaUrl.clientMediaPath(b.image_url_raw || b.image_url || '') || ''
+      return {
+        id: b.id,
+        title: b.title,
+        sub: b.sub,
+        imageUrl: raw.startsWith('/static/') ? '' : raw,
+        tone: b.tone,
+        linkKey: b.link_key,
+      }
+    })
+    .filter((it) => !!String(it.imageUrl || '').trim())
+}
+
+/** 写回草稿+已发布 banner_swiper（对齐商城商品即时生效）；无图项不进轮播 */
 function syncBannersIntoDraft() {
-  const draft = configService.getDraft()
-  if (!draft || !draft.pages) return
-  ;['home', 'mall', 'activity'].forEach((pageKey) => {
-    const page = draft.pages[pageKey]
-    if (!page) return
-    const items = listBanners(pageKey)
-      .filter((b) => b.status === 'on')
-      .map((b) => {
-        const raw = mediaUrl.clientMediaPath(b.image_url_raw || b.image_url || '')
-        return {
-          id: b.id,
-          title: b.title,
-          sub: b.sub,
-          imageUrl: raw,
-          tone: b.tone,
-          linkKey: b.link_key,
-        }
-      })
-    const mods = page.modules || []
-    const idx = mods.findIndex((m) => m.type === 'banner_swiper')
-    if (idx >= 0) {
+  const pageItems = {
+    home: bannerItemsForPage('home'),
+    mall: bannerItemsForPage('mall'),
+    activity: bannerItemsForPage('activity'),
+  }
+  try {
+    configService.publishBannerSnapshot(pageItems)
+  } catch (e) {
+    console.warn('[banner] publishBannerSnapshot', e && e.message)
+    // 兜底：至少写草稿
+    const draft = configService.getDraft()
+    if (!draft || !draft.pages) return
+    ;['home', 'mall', 'activity'].forEach((pageKey) => {
+      if (!draft.pages[pageKey]) return
+      const mods = draft.pages[pageKey].modules || []
+      const idx = mods.findIndex((m) => m.type === 'banner_swiper')
+      if (idx < 0) return
       mods[idx].payload = mods[idx].payload || {}
-      mods[idx].payload.items = items
-    }
-  })
-  configService.saveDraft(draft)
+      mods[idx].payload.pageKey = pageKey
+      mods[idx].payload.items = pageItems[pageKey]
+    })
+    configService.saveDraft(draft)
+  }
 }
 
 /* ——— 文案：影响全局合规脚注、兑礼/商城提示 ——— */

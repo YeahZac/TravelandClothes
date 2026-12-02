@@ -799,7 +799,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-bend-module-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-banner-live-v1</div>
   </aside>
 
   <div class="workspace">
@@ -899,7 +899,7 @@
         <div class="subview active" data-sub="list">
           <div class="card">
             <div class="toolbar">
-              <p class="hint" style="margin:0;flex:1">影响首页/商城 <code>banner_swiper</code>，以及活动 Tab（page=activity，小程序直接拉 Banner 接口）。建议图 750×320。</p>
+              <p class="hint" style="margin:0;flex:1">首页 / 商城 / 活动 Tab 均按「页面」字段直拉 Banner 接口。活动页必须选 <code>activity</code>，选 home/mall 不会出现在活动 Tab。建议图 750×320；无图不上轮播。</p>
               <button type="button" class="primary" id="btnBnAdd">新增 Banner</button>
             </div>
             <div id="bnTable"></div>
@@ -911,7 +911,7 @@
               <button type="button" class="ghost" data-back="banners">← 返回列表</button>
               <h2 id="bnEditTitle">新增 Banner</h2>
             </div>
-            <p class="hint">保存写入草稿；点「保存并发布」或右上角「发布上线」后小程序轮播才更新。图片经媒体代理加载，勿填公网直链。</p>
+            <p class="hint">保存后即时同步到已发布配置与小程序 Banner 接口（无需再点发布）。必须上传 Banner 图，无图不会展示。活动页请把「页面」设为 activity。图片经媒体代理加载，勿填公网直链。</p>
             <div class="form-grid">
               <div><label>ID</label><input id="bnId" placeholder="home_b4" /></div>
               <div><label>页面</label>
@@ -3025,6 +3025,35 @@
       el._hideTimer = setTimeout(() => {
         el.style.display = 'none'
       }, dur)
+    }
+
+    async function downloadEntryQr(kind, id, title) {
+      if (!id) return
+      const token = getCmsToken()
+      const path = kind === 'vote'
+        ? `/api/traffic/v1/admin/votes/${id}/qrcode`
+        : `/api/traffic/v1/admin/activities/${id}/qrcode`
+      const res = await fetch(path, {
+        cache: 'no-store',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      const type = String(res.headers.get('content-type') || '')
+      if (!res.ok || type.includes('json')) {
+        const text = await res.text()
+        let msg = `下载失败 HTTP ${res.status}`
+        try {
+          msg = (JSON.parse(text).msg) || msg
+        } catch (_) {}
+        throw new Error(msg)
+      }
+      const blob = await res.blob()
+      const safe = String(title || id).replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `${kind === 'vote' ? 'vote' : 'activity'}-${id}-${safe}.png`
+      a.click()
+      URL.revokeObjectURL(a.href)
+      toast('二维码已下载')
     }
 
     async function api(path, opts = {}) {
@@ -6814,6 +6843,7 @@
               <td><span class="badge ${a.status === 'on' ? 'on' : 'off'}">${a.status === 'on' ? '上架' : '下架'}</span></td>
               <td>
                 <button type="button" data-edit-act="${a.id}">编辑</button>
+                <button type="button" class="ghost" data-qr-act="${a.id}" data-qr-title="${esc(a.title || '')}">下载二维码</button>
                 <button type="button" class="ghost" data-toggle-act="${a.id}" data-st="${a.status === 'on' ? 'off' : 'on'}">${a.status === 'on' ? '下架' : '上架'}</button>
                 <button type="button" class="ghost" data-del-act="${a.id}" ${locked ? 'disabled title="已有人报名，不可删除"' : ''}>删除</button>
               </td>
@@ -6824,6 +6854,9 @@
         <p class="muted">共 ${Number(data.total || 0)} 场 · 已有人报名不可删除 · 下架后小程序不可见</p>`
       box.querySelectorAll('[data-edit-act]').forEach((b) => {
         b.onclick = () => openActivityEdit(Number(b.dataset.editAct)).catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-qr-act]').forEach((b) => {
+        b.onclick = () => downloadEntryQr('activity', Number(b.dataset.qrAct), b.dataset.qrTitle || '').catch((e) => toast(e.message))
       })
       box.querySelectorAll('[data-regs-act]').forEach((b) => {
         b.onclick = () => openActivityRegs(Number(b.dataset.regsAct), b.dataset.regsTitle || '').catch((e) => toast(e.message))
@@ -7284,14 +7317,19 @@
               <td class="muted">${esc(shortTime(c.voteStartAt))} ~ ${esc(shortTime(c.voteEndAt))}</td>
               <td>
                 <button type="button" class="ghost" data-vote-edit="${c.id}">编辑</button>
+                <button type="button" class="ghost" data-qr-vote="${c.id}" data-qr-title="${esc(c.title || '')}">下载二维码</button>
                 <button type="button" class="ghost" data-vote-entries="${c.id}" data-vote-title="${esc(c.title || '')}">选手</button>
                 <button type="button" class="ghost" data-vote-toggle="${c.id}" data-st="${c.status === 'on' ? 'off' : 'on'}">${c.status === 'on' ? '下架' : '上架'}</button>
+                <button type="button" class="danger" data-vote-del="${c.id}" data-vote-title="${esc(c.title || '')}">删除</button>
               </td>
             </tr>`).join('') || '<tr><td colspan="8">暂无投票活动</td></tr>'}
           </tbody></table></div>
-        <p class="muted">共 ${Number(data.total || 0)} 场</p>`
+        <p class="muted">共 ${Number(data.total || 0)} 场 · 删除会同时清掉选手和投票记录</p>`
       box.querySelectorAll('[data-vote-edit]').forEach((b) => {
         b.onclick = () => openVoteEdit(Number(b.dataset.voteEdit)).catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-qr-vote]').forEach((b) => {
+        b.onclick = () => downloadEntryQr('vote', Number(b.dataset.qrVote), b.dataset.qrTitle || '').catch((e) => toast(e.message))
       })
       box.querySelectorAll('[data-vote-entries]').forEach((b) => {
         b.onclick = () => openVoteEntries(Number(b.dataset.voteEntries), b.dataset.voteTitle || '').catch((e) => toast(e.message))
@@ -7306,6 +7344,19 @@
           })
           toast(next === 'on' ? '已上架' : '已下架')
           loadVotes().catch((e) => toast(e.message))
+        }
+      })
+      box.querySelectorAll('[data-vote-del]').forEach((b) => {
+        b.onclick = async () => {
+          const title = b.dataset.voteTitle || `#${b.dataset.voteDel}`
+          if (!confirm(`确认删除投票「${title}」？选手、票数和投票记录会一并删除，且无法恢复。`)) return
+          try {
+            await api(`/api/traffic/v1/admin/votes/${b.dataset.voteDel}`, { method: 'DELETE' })
+            toast('已删除')
+            loadVotes().catch((e) => toast(e.message))
+          } catch (e) {
+            toast((e && e.message) || '删除失败')
+          }
         }
       })
     }
@@ -10321,11 +10372,12 @@
       try {
         const body = readBannerPayload()
         if (!body.id) return toast('请填写 ID')
+        if (!String(body.imageUrl || '').trim()) return toast('请先上传 Banner 图（无图不上轮播）')
         await api('/api/traffic/v1/admin/banners', {
           method: 'PUT',
           body: JSON.stringify(body),
         })
-        toast('Banner 已写入草稿')
+        toast('Banner 已保存并即时生效')
         showSub('banners', 'list')
         loadBanners()
       } catch (e) { toast(e.message) }
@@ -10334,12 +10386,12 @@
       try {
         const body = readBannerPayload()
         if (!body.id) return toast('请填写 ID')
+        if (!String(body.imageUrl || '').trim()) return toast('请先上传 Banner 图')
         await api('/api/traffic/v1/admin/banners', {
           method: 'PUT',
           body: JSON.stringify(body),
         })
-        const pub = await api('/api/traffic/v1/admin/publish', { method: 'POST', body: '{}' })
-        toast(`Banner 已保存并发布 v${pub.version}`)
+        toast('Banner 已保存并即时生效')
         showSub('banners', 'list')
         loadBanners()
       } catch (e) { toast(e.message) }

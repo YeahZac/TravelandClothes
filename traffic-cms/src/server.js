@@ -160,6 +160,31 @@ function fail(res, code, msg, data = null) {
   res.status(code >= 400 && code < 600 ? code : 400).json({ code, msg, data })
 }
 
+function qrFileName(kind, id, title) {
+  const safe = String(title || '')
+    .replace(/[\\/:*?"<>|\r\n]/g, '_')
+    .trim()
+    .slice(0, 40)
+  return `${kind}-${id}${safe ? '-' + safe : ''}.png`
+}
+
+/** 活动 a=编号 → 活动详情；投票 v=编号 → 投票主页。scene 最长 32。 */
+async function sendEntryQr(res, { kind, id, title }) {
+  const vote = kind === 'vote'
+  const scene = `${vote ? 'v' : 'a'}=${id}`.slice(0, 32)
+  const page = vote ? 'pages/vote/home' : 'pages/activity/detail'
+  const buf = await require('./services/wxAuth').getWxaCodeUnlimited({ scene, page })
+  const filename = qrFileName(vote ? 'vote' : 'activity', id, title)
+  res.status(200)
+  res.set('Content-Type', 'image/png')
+  res.set('Cache-Control', 'private, no-store')
+  res.set(
+    'Content-Disposition',
+    `attachment; filename="${vote ? 'vote' : 'activity'}-${id}.png"; filename*=UTF-8''${encodeURIComponent(filename)}`
+  )
+  res.end(buf)
+}
+
 function isBusyError(e) {
   if (!e) return false
   if (e.code === 'DB_BUSY' || e.code === 'DB_TIMEOUT') return true
@@ -3494,6 +3519,28 @@ app.get(
   })
 )
 
+app.get(
+  '/api/traffic/v1/admin/activities/:id/qrcode',
+  wrap(async (req, res) => {
+    const id = Number(req.params.id)
+    let title = ''
+    try {
+      const detail = await dbMod.runSync(() =>
+        require('./services/activityService').getAdmin(id, req.cmsAdmin)
+      )
+      if (!detail) return fail(res, 404, '活动不存在')
+      title = (detail.activity && detail.activity.title) || ''
+    } catch (e) {
+      return fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+    try {
+      await sendEntryQr(res, { kind: 'activity', id, title })
+    } catch (e) {
+      if (!res.headersSent) fail(res, 500, (e && e.message) || '生成二维码失败')
+    }
+  })
+)
+
 app.post(
   '/api/traffic/v1/admin/activities',
   adminSync((req, res) => {
@@ -3654,14 +3701,18 @@ app.get(
       const rows = require('./services/opsService')
         .listBanners(pageKey)
         .filter((b) => b.status === 'on')
-        .map((b) => ({
-          id: b.id,
-          title: b.title || '',
-          sub: b.sub || '',
-          imageUrl: mediaUrl.clientMediaPath(b.image_url_raw || b.image_url || '') || '',
-          tone: b.tone || 'orange',
-          linkKey: b.link_key || '',
-        }))
+        .map((b) => {
+          const imageUrl = mediaUrl.clientMediaPath(b.image_url_raw || b.image_url || '') || ''
+          return {
+            id: b.id,
+            title: b.title || '',
+            sub: b.sub || '',
+            imageUrl: imageUrl.startsWith('/static/') ? '' : imageUrl,
+            tone: b.tone || 'orange',
+            linkKey: b.link_key || '',
+          }
+        })
+        .filter((b) => !!b.imageUrl)
       ok(res, { list: rows, pageKey })
     } catch (e) {
       fail(res, 500, (e && e.message) || 'banners failed')
@@ -3942,6 +3993,28 @@ app.get(
   })
 )
 
+app.get(
+  '/api/traffic/v1/admin/votes/:id/qrcode',
+  wrap(async (req, res) => {
+    const id = Number(req.params.id)
+    let title = ''
+    try {
+      const data = await dbMod.runSync(() =>
+        require('./services/voteService').getAdmin(id, req.cmsAdmin)
+      )
+      if (!data) return fail(res, 404, '投票不存在')
+      title = (data.campaign && data.campaign.title) || ''
+    } catch (e) {
+      return fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+    try {
+      await sendEntryQr(res, { kind: 'vote', id, title })
+    } catch (e) {
+      if (!res.headersSent) fail(res, 500, (e && e.message) || '生成二维码失败')
+    }
+  })
+)
+
 app.patch(
   '/api/traffic/v1/admin/votes/:id/status',
   adminSync((req, res) => {
@@ -3979,6 +4052,17 @@ app.put(
       ok(res, require('./services/voteService').upsertCampaignAdmin(body, req.cmsAdmin))
     } catch (e) {
       fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
+    }
+  })
+)
+
+app.delete(
+  '/api/traffic/v1/admin/votes/:id',
+  adminSync((req, res) => {
+    try {
+      ok(res, require('./services/voteService').deleteCampaignAdmin(Number(req.params.id), req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '删除失败')
     }
   })
 )

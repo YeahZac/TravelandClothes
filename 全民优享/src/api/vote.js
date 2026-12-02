@@ -82,6 +82,7 @@ export function auditVoteEntry(entryId, auditStatus) {
   })
 }
 
+/** @deprecated 请用 api/banners.listBanners('activity') */
 export function listActivityBanners() {
-  return request('/api/traffic/v1/banners?pageKey=activity', { method: 'GET' })
+  return request('/api/traffic/v1/banners?pageKey=activity', { method: 'GET', noCache: true })
 }
