@@ -1,42 +1,44 @@
 <template>
   <view class="page">
-    <view class="nav" :style="{ paddingTop: statusBar + 'px' }">
-      <view class="seg">
-        <view
-          v-for="(t, i) in tabs"
-          :key="t.key"
-          class="seg-item"
-          :class="{ on: subIndex === i }"
-          @click="switchTab(i)"
+    <view class="top" :style="{ paddingTop: statusBar + 'px' }">
+      <view v-if="banners.length" class="banner-wrap">
+        <swiper
+          class="banner"
+          circular
+          autoplay
+          :interval="4000"
+          indicator-dots
+          indicator-color="rgba(255,255,255,.35)"
+          indicator-active-color="#ffffff"
         >
-          <text class="seg-txt">{{ t.label }}</text>
-          <view v-if="subIndex === i" class="seg-line" />
+          <swiper-item v-for="item in banners" :key="item.id" @click="onBanner(item)">
+            <view class="banner-card">
+              <CmsImage
+                v-if="item.imageUrl"
+                class="banner-img"
+                :src="item.imageUrl"
+                mode="aspectFill"
+                :show-placeholder="false"
+              />
+            </view>
+          </swiper-item>
+        </swiper>
+      </view>
+
+      <view class="nav">
+        <view class="seg">
+          <view
+            v-for="(t, i) in tabs"
+            :key="t.key"
+            class="seg-item"
+            :class="{ on: subIndex === i }"
+            @click="switchTab(i)"
+          >
+            <text class="seg-txt">{{ t.label }}</text>
+            <view v-if="subIndex === i" class="seg-line" />
+          </view>
         </view>
       </view>
-    </view>
-
-    <view v-if="banners.length" class="banner-wrap">
-      <swiper
-        class="banner"
-        circular
-        autoplay
-        :interval="4000"
-        indicator-dots
-        indicator-color="rgba(255,255,255,.35)"
-        indicator-active-color="#ffffff"
-      >
-        <swiper-item v-for="item in banners" :key="item.id" @click="onBanner(item)">
-          <view class="banner-card">
-            <CmsImage
-              v-if="item.imageUrl"
-              class="banner-img"
-              :src="item.imageUrl"
-              mode="aspectFill"
-              :show-placeholder="false"
-            />
-          </view>
-        </swiper-item>
-      </swiper>
     </view>
 
     <swiper class="pane-swiper" :current="subIndex" :style="{ height: scrollH + 'px' }" @change="onPaneChange">
@@ -262,6 +264,7 @@ bindPullRefresh(() => {
 
 <style scoped>
 .page { min-height: 100vh; background: #f5f6f8; }
+.top { background: #fff; }
 .nav { background: #fff; padding: 0 24rpx 0; border-bottom: 1px solid #f0f0f0; }
 .seg {
   display: flex; align-items: flex-end; justify-content: center; gap: 56rpx;

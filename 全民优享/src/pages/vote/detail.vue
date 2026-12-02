@@ -41,7 +41,8 @@ import { usePageShare } from '../../utils/share.js'
 const id = ref(0)
 const loading = ref(true)
 const campaign = ref(null)
-const theme = computed(() => (campaign.value && campaign.value.themeColor) || '#3B82F6')
+const THEME = '#D83068'
+const theme = computed(() => THEME)
 const periodText = computed(() =>
   campaign.value && campaign.value.votePeriod === 'total' ? '全程' : '每天'
 )
@@ -75,11 +76,11 @@ onShareAppMessage(() => ({
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f7f7fb; padding: 24rpx 24rpx 160rpx; }
-.tip { padding: 80rpx; text-align: center; color: #999; }
-.card { background: #fff; border-radius: 16rpx; padding: 28rpx; }
-.sec { margin-bottom: 28rpx; }
-.h { display: block; font-weight: 700; font-size: 28rpx; margin-bottom: 12rpx; color: #111; }
-.p { display: block; font-size: 26rpx; color: #444; line-height: 1.6; margin-bottom: 6rpx; }
-.muted { color: #999; font-size: 26rpx; }
+.page { min-height: 100vh; background: var(--paper, #fbf8f4); padding: 24rpx 32rpx 160rpx; }
+.tip { padding: 80rpx; text-align: center; color: var(--ink-3, #a89b91); }
+.card { background: #fff; border-radius: var(--radius-card, 28rpx); padding: 32rpx; }
+.sec { margin-bottom: 32rpx; }
+.h { display: block; font-weight: 700; font-size: 30rpx; margin-bottom: 12rpx; color: var(--accent, #d83068); }
+.p { display: block; font-size: 28rpx; color: var(--ink-2, #6e6258); line-height: 1.6; margin-bottom: 6rpx; }
+.muted { color: var(--ink-3, #a89b91); font-size: 28rpx; }
 </style>

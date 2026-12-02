@@ -31,6 +31,7 @@
             <text class="no">{{ e.entryNo }}号</text>
           </view>
           <text class="name">{{ e.name }}</text>
+          <text v-if="e.intro" class="intro">{{ e.intro }}</text>
           <text v-if="!campaign.hideVotes" class="votes">{{ e.voteCount || 0 }}{{ campaign.voteUnit || '票' }}</text>
           <button class="vbtn" size="mini" @click="onVote(e)">{{ campaign.voteBtnText || '投票' }}</button>
         </view>
@@ -68,7 +69,8 @@ const groups = ref([])
 const entries = ref([])
 const groupId = ref(0)
 const q = ref('')
-const theme = computed(() => (campaign.value && campaign.value.themeColor) || '#3B82F6')
+const THEME = '#D83068'
+const theme = computed(() => THEME)
 
 usePageShare({
   title: () => (campaign.value ? `帮我投一票｜${campaign.value.title}` : '投票'),
@@ -105,8 +107,28 @@ async function reloadEntries() {
   }
 }
 
+function assertVoteWindow() {
+  const c = campaign.value
+  if (!c) return false
+  if (c.phase === 'ended') {
+    uni.showToast({ title: '投票时间已经结束', icon: 'none' })
+    return false
+  }
+  if (c.phase === 'upcoming') {
+    uni.showToast({ title: '投票尚未开始', icon: 'none' })
+    return false
+  }
+  const end = Date.parse(String(c.voteEndAt || '').replace(/-/g, '/'))
+  if (Number.isFinite(end) && Date.now() > end) {
+    uni.showToast({ title: '投票时间已经结束', icon: 'none' })
+    return false
+  }
+  return true
+}
+
 async function onVote(e) {
   if (!requireAuth(`/pages/vote/home?id=${id.value}`, '请先登录再投票')) return
+  if (!assertVoteWindow()) return
   try {
     const out = await castVote(id.value, e.id)
     uni.showToast({ title: '投票成功', icon: 'success' })
@@ -118,7 +140,11 @@ async function onVote(e) {
       campaign.value.voteCount = (Number(campaign.value.voteCount) || 0) + 1
     }
   } catch (err) {
-    uni.showToast({ title: (err && err.message) || '投票失败', icon: 'none' })
+    const msg = (err && err.message) || '投票失败'
+    uni.showToast({
+      title: /结束/.test(msg) ? '投票时间已经结束' : msg,
+      icon: 'none',
+    })
   }
 }
 
@@ -145,47 +171,59 @@ onShareAppMessage(() => ({
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f7f7fb; padding-bottom: 140rpx; }
-.tip, .empty { padding: 80rpx; text-align: center; color: #999; }
-.org { padding: 16rpx 24rpx; background: #fff; }
-.org-t { font-size: 26rpx; color: #666; }
-.hero { width: 100%; height: 320rpx; display: block; background: #ddd; }
+.page { min-height: 100vh; background: var(--paper, #fbf8f4); padding-bottom: 160rpx; }
+.tip, .empty { padding: 80rpx; text-align: center; color: var(--ink-3, #a89b91); }
+.org { padding: 20rpx 32rpx; background: #fff; }
+.org-t { font-size: 28rpx; color: var(--ink-2, #6e6258); font-weight: 600; }
+.hero { width: 100%; height: 360rpx; display: block; background: #ddd; }
 .stats {
-  margin: -40rpx 24rpx 0; background: #fff; border-radius: 16rpx;
-  display: flex; padding: 28rpx 12rpx; box-shadow: 0 8rpx 24rpx rgba(0,0,0,.06); position: relative; z-index: 1;
+  margin: -40rpx 32rpx 0; background: #fff; border-radius: var(--radius-card, 28rpx);
+  display: flex; padding: 28rpx 12rpx; box-shadow: var(--shadow-soft, 0 8rpx 24rpx rgba(0,0,0,.06)); position: relative; z-index: 1;
 }
 .st { flex: 1; text-align: center; }
-.n { display: block; font-size: 40rpx; font-weight: 700; color: var(--theme); }
-.l { font-size: 22rpx; color: #888; }
-.phase { display: block; text-align: center; color: #999; font-size: 24rpx; margin: 16rpx 0; }
-.ann { display: block; margin: 0 24rpx 12rpx; padding: 12rpx 16rpx; background: #fff7ed; color: #c2410c; font-size: 24rpx; border-radius: 8rpx; }
-.groups { white-space: nowrap; padding: 8rpx 24rpx; }
+.n { display: block; font-size: 40rpx; font-weight: 700; color: var(--accent, #d83068); }
+.l { font-size: 22rpx; color: var(--ink-3, #a89b91); }
+.phase { display: block; text-align: center; color: var(--ink-3, #a89b91); font-size: 24rpx; margin: 16rpx 0; }
+.ann {
+  display: block; margin: 0 32rpx 12rpx; padding: 16rpx 20rpx;
+  background: var(--accent-soft, #fce8f0); color: var(--accent-text, #c0285a);
+  font-size: 24rpx; border-radius: var(--radius-input, 16rpx);
+}
+.groups { white-space: nowrap; padding: 8rpx 32rpx; }
 .g {
-  display: inline-block; margin-right: 12rpx; padding: 10rpx 22rpx; border-radius: 999rpx;
-  background: #fff; font-size: 24rpx; color: #666;
+  display: inline-block; margin-right: 12rpx; padding: 0 24rpx; height: 56rpx; line-height: 56rpx;
+  border-radius: 999rpx; background: #fff; font-size: 24rpx; color: var(--ink-2, #6e6258);
 }
-.g.on { background: var(--theme); color: #fff; }
+.g.on { background: var(--accent, #d83068); color: #fff; }
 .search {
-  display: flex; gap: 12rpx; align-items: center; margin: 12rpx 24rpx; padding: 12rpx 16rpx;
-  background: #fff; border-radius: 999rpx;
+  display: flex; gap: 12rpx; align-items: center; margin: 12rpx 32rpx; padding: 8rpx 8rpx 8rpx 24rpx;
+  background: #fff; border-radius: 999rpx; min-height: 72rpx;
 }
-.search input { flex: 1; font-size: 26rpx; }
-.sbtn { background: var(--theme); color: #fff; border: none; }
-.grid { display: flex; flex-wrap: wrap; gap: 16rpx; padding: 12rpx 24rpx; }
+.search input { flex: 1; font-size: 28rpx; height: 56rpx; }
+.sbtn { background: var(--accent, #d83068); color: #fff; border: none; border-radius: 999rpx; }
+.grid { display: flex; flex-wrap: wrap; gap: 20rpx; padding: 12rpx 32rpx; }
 .card {
-  width: calc(50% - 8rpx); background: #fff; border-radius: 12rpx; overflow: hidden;
-  padding-bottom: 16rpx; box-sizing: border-box;
+  width: calc(50% - 10rpx); background: #fff; border-radius: var(--radius-card, 28rpx); overflow: hidden;
+  padding-bottom: 20rpx; box-sizing: border-box;
 }
 .pic-wrap { position: relative; height: 280rpx; }
 .pic { width: 100%; height: 100%; }
 .no {
-  position: absolute; right: 10rpx; bottom: 10rpx; background: var(--theme); color: #fff;
-  font-size: 20rpx; padding: 4rpx 12rpx; border-radius: 8rpx;
+  position: absolute; right: 10rpx; bottom: 10rpx; background: var(--accent, #d83068); color: #fff;
+  font-size: 20rpx; padding: 6rpx 14rpx; border-radius: 999rpx;
 }
-.name { display: block; padding: 12rpx 12rpx 4rpx; font-size: 26rpx; color: #222; }
-.votes { display: block; padding: 0 12rpx; font-size: 24rpx; color: var(--theme); font-weight: 600; }
+.name {
+  display: block; padding: 14rpx 16rpx 4rpx; font-size: 28rpx; color: var(--ink, #2b2520); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.intro {
+  display: block; padding: 0 16rpx 4rpx; font-size: 22rpx; color: var(--ink-2, #6e6258);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.votes { display: block; padding: 0 16rpx; font-size: 24rpx; color: var(--accent, #d83068); font-weight: 600; }
 .vbtn {
-  margin: 12rpx 12rpx 0; background: var(--theme); color: #fff; border: none; width: calc(100% - 24rpx);
+  margin: 14rpx 16rpx 0; background: var(--accent, #d83068); color: #fff; border: none;
+  width: calc(100% - 32rpx); height: 64rpx; line-height: 64rpx; border-radius: var(--radius-input, 16rpx);
 }
 .vbtn::after { border: none; }
 .pad { height: 20rpx; }

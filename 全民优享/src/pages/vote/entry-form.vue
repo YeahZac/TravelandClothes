@@ -2,11 +2,11 @@
   <view class="page">
     <view v-if="loading" class="tip">加载中…</view>
     <view v-else class="card">
-      <view v-if="show('name')" class="field">
+      <view v-if="show('name')" class="cell">
         <text class="lab" :class="{ req: required('name') }">名称</text>
-        <input v-model="form.name" placeholder="请输入名称" maxlength="40" />
+        <input class="ctrl" v-model="form.name" placeholder="请输入名称" maxlength="40" />
       </view>
-      <view v-if="show('images')" class="field">
+      <view v-if="show('images')" class="cell">
         <text class="lab" :class="{ req: required('images') }">图片（最多9张）</text>
         <view class="imgs">
           <view v-for="(u, i) in form.images" :key="i" class="img-item">
@@ -16,26 +16,22 @@
           <view v-if="form.images.length < 9" class="add" @click="pickImages">+</view>
         </view>
       </view>
-      <view v-if="show('video')" class="field">
-        <text class="lab" :class="{ req: required('video') }">短视频</text>
-        <button size="mini" @click="pickVideo">{{ form.videoUrl ? '已选视频，点击重选' : '上传短视频' }}</button>
-      </view>
-      <view v-if="show('intro')" class="field">
+      <view v-if="show('intro')" class="cell">
         <text class="lab" :class="{ req: required('intro') }">简介</text>
-        <textarea v-model="form.intro" maxlength="500" placeholder="介绍一下" />
+        <textarea class="ctrl area" v-model="form.intro" maxlength="500" placeholder="介绍一下" />
       </view>
-      <view v-if="show('phone')" class="field">
+      <view v-if="show('phone')" class="cell">
         <text class="lab" :class="{ req: required('phone') }">手机号（仅主办可见）</text>
-        <input v-model="form.phone" type="number" maxlength="11" placeholder="手机号" />
+        <input class="ctrl" v-model="form.phone" type="number" maxlength="11" placeholder="手机号" />
       </view>
-      <view v-if="show('wechat')" class="field">
+      <view v-if="show('wechat')" class="cell">
         <text class="lab" :class="{ req: required('wechat') }">微信号（仅主办可见）</text>
-        <input v-model="form.wechat" placeholder="微信号" />
+        <input class="ctrl" v-model="form.wechat" placeholder="微信号" />
       </view>
-      <view v-if="groups.length" class="field">
+      <view v-if="groups.length" class="cell">
         <text class="lab">分组</text>
         <picker :range="groups" range-key="name" @change="onGroup">
-          <view class="picker">{{ groupName || '选择分组' }}</view>
+          <view class="ctrl pick">{{ groupName || '选择分组' }}</view>
         </picker>
       </view>
       <button class="submit" :loading="busy" @click="submit">提交报名</button>
@@ -63,7 +59,6 @@ const groupName = ref('')
 const form = reactive({
   name: '',
   images: [],
-  videoUrl: '',
   intro: '',
   phone: '',
   wechat: '',
@@ -73,6 +68,7 @@ function mode(k) {
   return (fields.value && fields.value[k]) || 'optional'
 }
 function show(k) {
+  if (k === 'video') return false
   return mode(k) !== 'hidden'
 }
 function required(k) {
@@ -107,23 +103,6 @@ async function pickImages() {
   })
 }
 
-function pickVideo() {
-  uni.chooseVideo({
-    maxDuration: 360,
-    success: async (res) => {
-      try {
-        uni.showLoading({ title: '上传中' })
-        const out = await uploadMediaFile(res.tempFilePath, { folder: 'vote', kind: 'video' })
-        form.videoUrl = out.path
-      } catch (e) {
-        uni.showToast({ title: (e && e.message) || '上传失败', icon: 'none' })
-      } finally {
-        uni.hideLoading()
-      }
-    },
-  })
-}
-
 async function submit() {
   if (!requireAuth(`/pages/vote/entry-form?id=${id.value}`)) return
   busy.value = true
@@ -131,7 +110,6 @@ async function submit() {
     await submitVoteEntry(id.value, {
       name: form.name,
       images: form.images,
-      videoUrl: form.videoUrl,
       intro: form.intro,
       phone: form.phone,
       wechat: form.wechat,
@@ -162,32 +140,36 @@ onLoad(async (q) => {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f5f6f8; padding: 24rpx; }
-.tip { text-align: center; color: #999; padding: 80rpx; }
-.card { background: #fff; border-radius: 16rpx; padding: 24rpx; }
-.field { margin-bottom: 24rpx; }
-.lab { display: block; font-size: 26rpx; margin-bottom: 10rpx; color: #333; }
-.lab.req::before { content: '*'; color: #e11; margin-right: 4rpx; }
-input, textarea {
-  width: 100%; box-sizing: border-box; background: #f7f8fa; border-radius: 12rpx;
-  padding: 18rpx 20rpx; font-size: 28rpx;
+.page { min-height: 100vh; background: var(--paper, #fbf8f4); padding: 24rpx 32rpx; box-sizing: border-box; }
+.tip { text-align: center; color: var(--ink-3, #a89b91); padding: 80rpx; }
+.card {
+  background: #fff; border-radius: var(--radius-card, 28rpx); padding: 8rpx 32rpx 32rpx;
 }
-textarea { min-height: 140rpx; }
-.imgs { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.cell { padding: 24rpx 0; border-bottom: 1px solid var(--line-soft, #f0e8dd); }
+.lab { display: block; font-size: 28rpx; margin-bottom: 16rpx; color: var(--ink, #2b2520); font-weight: 500; }
+.lab.req::before { content: '*'; color: var(--warn, #c23a2a); margin-right: 6rpx; }
+.ctrl {
+  width: 100%; height: 88rpx; line-height: 88rpx; box-sizing: border-box;
+  background: var(--paper-soft, #f7f1ea); border-radius: var(--radius-input, 16rpx);
+  padding: 0 28rpx; font-size: 30rpx; color: var(--ink, #2b2520);
+}
+.ctrl.area { height: auto; min-height: 160rpx; line-height: 1.5; padding: 24rpx 28rpx; }
+.ctrl.pick { display: flex; align-items: center; }
+.imgs { display: flex; flex-wrap: wrap; gap: 16rpx; }
 .img-item { position: relative; width: 160rpx; height: 160rpx; }
-.img { width: 100%; height: 100%; border-radius: 8rpx; }
+.img { width: 100%; height: 100%; border-radius: var(--radius-input, 16rpx); }
 .del {
-  position: absolute; right: -6rpx; top: -6rpx; width: 36rpx; height: 36rpx;
-  background: #111; color: #fff; border-radius: 50%; text-align: center; line-height: 36rpx; font-size: 24rpx;
+  position: absolute; right: -8rpx; top: -8rpx; width: 40rpx; height: 40rpx;
+  background: #111; color: #fff; border-radius: 50%; text-align: center; line-height: 40rpx; font-size: 24rpx;
 }
 .add {
-  width: 160rpx; height: 160rpx; border-radius: 8rpx; background: #f0f0f0;
-  display: flex; align-items: center; justify-content: center; font-size: 48rpx; color: #999;
+  width: 160rpx; height: 160rpx; border-radius: var(--radius-input, 16rpx);
+  background: var(--paper-soft, #f7f1ea);
+  display: flex; align-items: center; justify-content: center; font-size: 48rpx; color: var(--ink-3, #a89b91);
 }
-.picker { padding: 16rpx 20rpx; background: #f7f8fa; border-radius: 12rpx; }
 .submit {
-  margin-top: 12rpx; background: #3b82f6; color: #fff; border: none; border-radius: 12rpx;
-  height: 84rpx; line-height: 84rpx;
+  margin-top: 32rpx; background: var(--accent, #d83068); color: #fff; border: none;
+  border-radius: var(--radius-input, 16rpx); height: 88rpx; line-height: 88rpx; font-size: 32rpx; font-weight: 600;
 }
 .submit::after { border: none; }
 </style>

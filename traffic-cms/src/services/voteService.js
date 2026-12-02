@@ -9,6 +9,8 @@ let schemaReady = false
 
 const MAX_ACTIVE_OWNED = 3
 const VOTE_DEDUP_MS = 3000
+/** 与小程序品牌主题色一致，投票不可自定义 */
+const APP_THEME_COLOR = '#D83068'
 
 function nowIso() {
   return dbMod.nowIso()
@@ -67,12 +69,20 @@ function defaultFieldsJson() {
   return {
     name: 'required',
     images: 'required',
-    video: 'optional',
+    video: 'hidden',
     intro: 'optional',
     phone: 'hidden',
     wechat: 'hidden',
     customFields: [],
   }
+}
+
+function normalizeImageList(list) {
+  const arr = Array.isArray(list) ? list : []
+  return arr
+    .map((u) => mediaUrl.normalizeStoredMedia(String(u || '').trim()) || String(u || '').trim())
+    .filter(Boolean)
+    .slice(0, 9)
 }
 
 function shanghaiDayKey(d = new Date()) {
@@ -305,7 +315,7 @@ function mapCampaignPublic(row, { includeOwner = false } = {}) {
     id: row.id,
     title: row.title || '',
     coverUrl: clientMedia(row.cover_url),
-    themeColor: row.theme_color || '#3B82F6',
+    themeColor: APP_THEME_COLOR,
     introHtml: row.intro_html || '',
     announcement: row.announcement || '',
     voteStartAt: row.vote_start_at || '',
@@ -329,7 +339,7 @@ function mapCampaignPublic(row, { includeOwner = false } = {}) {
     viewCount: Number(row.view_count) || 0,
     phase,
     phaseText:
-      phase === 'ended' ? '活动已经结束' : phase === 'upcoming' ? '投票未开始' : '投票进行中',
+      phase === 'ended' ? '投票时间已经结束' : phase === 'upcoming' ? '投票未开始' : '投票进行中',
     entryCount: stats.entryCount,
     voteCount: stats.voteCount,
     categoryLabel: '活动评选',
@@ -347,6 +357,7 @@ function mapCampaignAdmin(row) {
   const pub = mapCampaignPublic(row, { includeOwner: true })
   return {
     ...pub,
+    coverUrl: mediaUrl.adminDisplayUrl(row.cover_url) || pub.coverUrl || '',
     coverUrlRaw: mediaUrl.clientMediaPath(row.cover_url) || row.cover_url || '',
     fields: parseJson(row.fields_json, defaultFieldsJson()),
   }
@@ -372,10 +383,18 @@ function replaceGroups(campaignId, groups) {
   })
 }
 
-function mapEntryPublic(row, campaign, { privateOk = false } = {}) {
+function mapEntryPublic(row, campaign, { privateOk = false, forAdmin = false } = {}) {
   if (!row) return null
   const hideVotes = campaign && campaign.hideVotes
-  const images = parseJson(row.images_json, []).map(clientMedia).filter(Boolean)
+  const rawImages = parseJson(row.images_json, [])
+  const images = (forAdmin
+    ? rawImages.map((u) => mediaUrl.adminDisplayUrl(u) || clientMedia(u))
+    : rawImages.map(clientMedia)
+  ).filter(Boolean)
+  const coverRaw = row.cover_url || rawImages[0] || ''
+  const coverUrl = forAdmin
+    ? mediaUrl.adminDisplayUrl(coverRaw) || clientMedia(coverRaw)
+    : clientMedia(coverRaw)
   const out = {
     id: row.id,
     campaignId: row.campaign_id,
@@ -383,9 +402,9 @@ function mapEntryPublic(row, campaign, { privateOk = false } = {}) {
     entryNo: Number(row.entry_no) || 0,
     name: row.name || '',
     intro: row.intro || '',
-    coverUrl: clientMedia(row.cover_url || images[0] || ''),
+    coverUrl,
     images,
-    videoUrl: clientMedia(row.video_url),
+    videoUrl: '',
     voteCount: hideVotes ? null : Number(row.vote_count) || 0,
     auditStatus: row.audit_status || 'pending',
     status: row.status || 'on',
@@ -396,6 +415,12 @@ function mapEntryPublic(row, campaign, { privateOk = false } = {}) {
     out.wechat = row.wechat || ''
     out.private = parseJson(row.private_json, {})
     out.userId = Number(row.user_id) || 0
+  }
+  if (forAdmin) {
+    out.coverUrlRaw = mediaUrl.clientMediaPath(row.cover_url || rawImages[0] || '') || ''
+    out.imagesRaw = rawImages
+      .map((u) => mediaUrl.clientMediaPath(u) || String(u || '').trim())
+      .filter(Boolean)
   }
   return out
 }
@@ -460,6 +485,7 @@ function normalizeFields(input) {
     base[k] = modes.includes(v) ? v : base[k]
   }
   base.name = 'required'
+  base.video = 'hidden'
   base.customFields = Array.isArray(src.customFields)
     ? src.customFields
         .map((f, i) => ({
@@ -503,7 +529,7 @@ function upsertCampaignByOwner(userId, body = {}) {
   const payload = {
     title: title.slice(0, 120),
     cover_url: mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim(),
-    theme_color: String(body.themeColor || '#3B82F6').slice(0, 32),
+    theme_color: APP_THEME_COLOR,
     intro_html: String(body.introHtml || ''),
     announcement: String(body.announcement || '').slice(0, 100),
     vote_start_at: String(body.voteStartAt || ''),
@@ -752,12 +778,9 @@ function submitEntry(userId, campaignId, body = {}) {
   const fields = parseJson(camp.fields_json, defaultFieldsJson())
   const name = String(body.name || '').trim()
   if (fields.name === 'required' && !name) throw new Error('请填写名称')
-  const images = Array.isArray(body.images)
-    ? body.images.map((u) => String(u || '').trim()).filter(Boolean).slice(0, 9)
-    : []
+  const images = normalizeImageList(body.images)
   if (fields.images === 'required' && !images.length) throw new Error('请上传图片')
-  const videoUrl = String(body.videoUrl || '').trim()
-  if (fields.video === 'required' && !videoUrl) throw new Error('请上传短视频')
+  const videoUrl = ''
   const intro = String(body.intro || '').trim()
   if (fields.intro === 'required' && !intro) throw new Error('请填写简介')
   const phone = fields.phone === 'hidden' ? '' : String(body.phone || '').trim()
@@ -876,7 +899,7 @@ function setEntryAudit(userId, entryId, auditStatus, { actor = null } = {}) {
     .prepare(`UPDATE vote_entry SET audit_status=?, updated_at=? WHERE id=?`)
     .run(st, nowIso(), Number(entryId))
   const updated = db().prepare(`SELECT * FROM vote_entry WHERE id=?`).get(Number(entryId))
-  return mapEntryPublic(updated, mapCampaignPublic(camp), { privateOk: true })
+  return mapEntryPublic(updated, mapCampaignPublic(camp), { privateOk: true, forAdmin: !!actor })
 }
 
 function quotaDayKey(camp) {
@@ -911,7 +934,7 @@ function castVote(userId, campaignId, entryId) {
   const vs = Date.parse(camp.vote_start_at)
   const ve = Date.parse(camp.vote_end_at)
   if (Number.isFinite(vs) && now < vs) throw new Error('投票尚未开始')
-  if (Number.isFinite(ve) && now > ve) throw new Error('投票已结束')
+  if (Number.isFinite(ve) && now > ve) throw new Error('投票时间已经结束')
 
   const entry = db().prepare(`SELECT * FROM vote_entry WHERE id=? AND campaign_id=?`).get(Number(entryId), Number(campaignId))
   if (!entry || entry.audit_status !== 'approved' || entry.status !== 'on') {
@@ -1062,7 +1085,7 @@ function upsertCampaignAdmin(body = {}, actor = null) {
   const payload = {
     title: title.slice(0, 120),
     cover_url: mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim(),
-    theme_color: String(body.themeColor || '#3B82F6').slice(0, 32),
+    theme_color: APP_THEME_COLOR,
     intro_html: String(body.introHtml || ''),
     announcement: String(body.announcement || '').slice(0, 100),
     vote_start_at: String(body.voteStartAt || ''),
@@ -1194,8 +1217,93 @@ function listEntriesAdmin(campaignId, { auditStatus = '', page = 1, pageSize = 5
     total,
     page: pg,
     pageSize: ps,
-    list: rows.map((r) => mapEntryPublic(r, campaign, { privateOk: true })),
+    list: rows.map((r) => mapEntryPublic(r, campaign, { privateOk: true, forAdmin: true })),
   }
+}
+
+/**
+ * 运营台添加 / 编辑选手（字段对齐 C 端报名：名称、图片、介绍）
+ */
+function upsertEntryAdmin(campaignId, body = {}, { actor = null } = {}) {
+  ensureSchema()
+  const camp = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(campaignId))
+  if (!camp) throw new Error('投票活动不存在')
+  assertCampaignActorAccess(camp, actor)
+
+  const entryId = Number(body.id || body.entryId || 0) || 0
+  const name = String(body.name || '').trim()
+  if (!name) throw new Error('请填写名称')
+  const images = normalizeImageList(body.images)
+  if (!images.length && body.coverUrl) {
+    const one = mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim()
+    if (one) images.push(one)
+  }
+  const intro = String(body.intro || '').trim().slice(0, 2000)
+  const phone = String(body.phone || '').trim().slice(0, 32)
+  const wechat = String(body.wechat || '').trim().slice(0, 64)
+  if (phone && !/^1\d{10}$/.test(phone)) throw new Error('手机号格式不正确')
+  let groupId = Number(body.groupId || 0) || 0
+  if (groupId) {
+    const g = db()
+      .prepare(`SELECT id FROM vote_group WHERE id=? AND campaign_id=?`)
+      .get(groupId, Number(campaignId))
+    if (!g) throw new Error('分组无效')
+  }
+  const auditStatus = ['pending', 'approved', 'rejected'].includes(String(body.auditStatus || ''))
+    ? String(body.auditStatus)
+    : 'approved'
+  const cover = images[0] || ''
+  const t = nowIso()
+  const campaign = mapCampaignPublic(camp)
+
+  if (entryId) {
+    const row = db().prepare(`SELECT * FROM vote_entry WHERE id=? AND campaign_id=?`).get(entryId, Number(campaignId))
+    if (!row) throw new Error('选手不存在')
+    db()
+      .prepare(
+        `UPDATE vote_entry SET group_id=?, name=?, intro=?, cover_url=?, images_json=?, video_url='',
+         phone=?, wechat=?, audit_status=?, updated_at=? WHERE id=?`
+      )
+      .run(
+        groupId,
+        name.slice(0, 64),
+        intro,
+        cover,
+        JSON.stringify(images),
+        phone,
+        wechat,
+        auditStatus,
+        t,
+        entryId
+      )
+    const updated = db().prepare(`SELECT * FROM vote_entry WHERE id=?`).get(entryId)
+    return mapEntryPublic(updated, campaign, { privateOk: true, forAdmin: true })
+  }
+
+  const entryNo = nextEntryNo(campaignId)
+  const info = db()
+    .prepare(
+      `INSERT INTO vote_entry (
+        campaign_id, group_id, user_id, entry_no, name, intro, cover_url, images_json, video_url,
+        phone, wechat, private_json, vote_count, audit_status, status, created_at, updated_at
+      ) VALUES (?,?,0,?,?,?,?,?,'',?,?, '{}',0,?,'on',?,?)`
+    )
+    .run(
+      Number(campaignId),
+      groupId,
+      entryNo,
+      name.slice(0, 64),
+      intro,
+      cover,
+      JSON.stringify(images),
+      phone,
+      wechat,
+      auditStatus,
+      t,
+      t
+    )
+  const created = db().prepare(`SELECT * FROM vote_entry WHERE id=?`).get(Number(info.lastInsertRowid))
+  return mapEntryPublic(created, campaign, { privateOk: true, forAdmin: true })
 }
 
 module.exports = {
@@ -1218,5 +1326,7 @@ module.exports = {
   setCampaignStatusAdmin,
   upsertCampaignAdmin,
   listEntriesAdmin,
+  upsertEntryAdmin,
   defaultFieldsJson,
+  APP_THEME_COLOR,
 }

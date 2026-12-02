@@ -26,7 +26,7 @@ const props = defineProps({
   campaignId: { type: [Number, String], required: true },
   active: { type: String, default: 'home' },
   showPlus: { type: Boolean, default: false },
-  themeColor: { type: String, default: '#3B82F6' },
+  themeColor: { type: String, default: '#D83068' },
 })
 
 const emit = defineEmits(['plus'])
@@ -50,26 +50,27 @@ function onPlus() {
 <style scoped>
 .bar {
   position: fixed; left: 0; right: 0; bottom: 0;
-  display: flex; align-items: center; gap: 12rpx;
-  padding: 12rpx 20rpx calc(12rpx + env(safe-area-inset-bottom));
-  background: #fff; border-top: 1px solid #eee; z-index: 20;
+  display: flex; align-items: center; gap: 16rpx;
+  padding: 12rpx 24rpx calc(12rpx + env(safe-area-inset-bottom));
+  background: #fff; border-top: 1px solid var(--line, #eae0d5); z-index: 20;
+  min-height: 112rpx; box-sizing: border-box;
 }
 .tabs { flex: 1; display: flex; align-items: center; justify-content: space-around; }
-.item { display: flex; flex-direction: column; align-items: center; min-width: 80rpx; color: #888; }
+.item { display: flex; flex-direction: column; align-items: center; min-width: 88rpx; color: var(--ink-3, #a89b91); }
 .item.on { color: v-bind(themeColor); }
-.ico { font-size: 28rpx; line-height: 1; }
-.lab { font-size: 20rpx; margin-top: 4rpx; }
+.ico { font-size: 32rpx; line-height: 1; }
+.lab { font-size: 22rpx; margin-top: 6rpx; }
 .plus {
-  width: 72rpx; height: 72rpx; border-radius: 50%;
+  width: 80rpx; height: 80rpx; border-radius: 50%;
   background: v-bind(themeColor); color: #fff;
   display: flex; align-items: center; justify-content: center;
-  margin: 0 8rpx; box-shadow: 0 6rpx 16rpx rgba(59,130,246,.35);
+  margin: 0 8rpx; box-shadow: 0 8rpx 20rpx rgba(216,48,104,.28);
 }
-.plus-t { font-size: 44rpx; line-height: 1; font-weight: 300; }
+.plus-t { font-size: 48rpx; line-height: 1; font-weight: 300; }
 .share {
-  margin: 0; padding: 0 28rpx; height: 64rpx; line-height: 64rpx;
+  margin: 0; padding: 0 32rpx; height: 72rpx; line-height: 72rpx;
   border-radius: 999rpx; background: v-bind(themeColor); color: #fff;
-  font-size: 26rpx; border: none;
+  font-size: 28rpx; border: none;
 }
 .share::after { border: none; }
 </style>

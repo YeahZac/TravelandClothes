@@ -4006,15 +4006,38 @@ app.patch(
   '/api/traffic/v1/admin/vote-entries/:id',
   adminSync((req, res) => {
     try {
-      const entry = require('./services/voteService').setEntryAudit(
-        null,
+      const body = req.body || {}
+      const vote = require('./services/voteService')
+      if (body.auditStatus && body.name == null && body.images == null && body.intro == null) {
+        const entry = vote.setEntryAudit(null, Number(req.params.id), body.auditStatus, {
+          actor: req.cmsAdmin,
+        })
+        return ok(res, { entry })
+      }
+      const campId = Number(body.campaignId || 0)
+      if (!campId) throw new Error('缺少 campaignId')
+      const entry = vote.upsertEntryAdmin(campId, { ...body, id: Number(req.params.id) }, {
+        actor: req.cmsAdmin,
+      })
+      ok(res, { entry })
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/votes/:id/entries',
+  adminSync((req, res) => {
+    try {
+      const entry = require('./services/voteService').upsertEntryAdmin(
         Number(req.params.id),
-        (req.body && req.body.auditStatus) || '',
+        req.body || {},
         { actor: req.cmsAdmin }
       )
       ok(res, { entry })
     } catch (e) {
-      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
     }
   })
 )

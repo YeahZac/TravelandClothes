@@ -1505,6 +1505,39 @@
               </select>
               <button type="button" class="ghost" id="btnVoteEntryReload">刷新</button>
               <button type="button" class="primary" id="btnVoteEntryExport">导出 CSV</button>
+              <button type="button" class="primary" id="btnVoteEntryNew">添加选手</button>
+            </div>
+            <div class="card" id="voteEntryEditCard" style="margin-top:12px;display:none">
+              <div class="edit-head">
+                <h3 id="voteEntryEditTitle" style="margin:0;font-size:16px">添加选手</h3>
+                <button type="button" class="ghost" id="btnVoteEntryEditClose">关闭</button>
+              </div>
+              <input type="hidden" id="voteEntryEditId" value="" />
+              <div class="form-grid">
+                <div><label>名称 *</label><input id="voteEntryName" maxlength="64" placeholder="选手名称" /></div>
+                <div>
+                  <label>审核</label>
+                  <select id="voteEntryEditAudit">
+                    <option value="approved">已通过</option>
+                    <option value="pending">待审核</option>
+                    <option value="rejected">已拒绝</option>
+                  </select>
+                </div>
+                <div class="full">
+                  <label>封面图 *</label>
+                  <div data-img-input="voteEntryCover" data-img-folder="vote" data-img-preview="voteEntryCoverPreview" data-img-default-mode="file"></div>
+                  <input type="hidden" id="voteEntryCover" value="" />
+                  <div class="preview-box" id="voteEntryCoverPreview"><span class="muted">上传选手图片</span></div>
+                </div>
+                <div class="full">
+                  <label>更多图片路径（选填，逗号分隔，最多再 8 张）</label>
+                  <input id="voteEntryExtraImages" placeholder="/uploads/qmyx/vote/..." />
+                </div>
+                <div class="full"><label>介绍</label><textarea id="voteEntryIntro" rows="3" maxlength="2000" placeholder="选手简介，将展示在名称下方"></textarea></div>
+              </div>
+              <div class="edit-foot">
+                <button type="button" class="primary" id="btnVoteEntrySave">保存选手</button>
+              </div>
             </div>
             <div id="voteEntryTable" class="muted" style="margin-top:10px">加载中…</div>
           </div>
@@ -7329,6 +7362,24 @@
       await loadVoteEntries(vid)
     }
 
+    function openVoteEntryEdit(entry) {
+      const card = document.getElementById('voteEntryEditCard')
+      if (card) card.style.display = ''
+      const isEdit = !!(entry && entry.id)
+      const title = document.getElementById('voteEntryEditTitle')
+      if (title) title.textContent = isEdit ? `编辑选手 #${entry.entryNo || entry.id}` : '添加选手'
+      document.getElementById('voteEntryEditId').value = isEdit ? String(entry.id) : ''
+      document.getElementById('voteEntryName').value = (entry && entry.name) || ''
+      document.getElementById('voteEntryIntro').value = (entry && entry.intro) || ''
+      document.getElementById('voteEntryEditAudit').value = (entry && entry.auditStatus) || 'approved'
+      const imgs = (entry && entry.images) || []
+      const rawImgs = (entry && entry.imagesRaw) || imgs
+      const cover = (entry && entry.coverUrlRaw) || rawImgs[0] || ''
+      document.getElementById('voteEntryCover').value = cover || ''
+      document.getElementById('voteEntryExtraImages').value = (rawImgs || []).slice(1).join(',')
+      document.querySelectorAll('#voteEntryEditCard [data-img-input]').forEach((el) => el._sync && el._sync())
+    }
+
     async function loadVoteEntries(campaignId) {
       const aid = Number(campaignId || (document.getElementById('voteEntryCampaignId') || {}).value || 0)
       if (!aid) return
@@ -7338,22 +7389,24 @@
       )
       const box = document.getElementById('voteEntryTable')
       if (!box) return
+      window.__voteEntryCache = data.list || []
       const auditLab = (s) => ({ pending: '待审核', approved: '已通过', rejected: '已拒绝' }[s] || s)
       box.innerHTML = `
-        <div style="overflow:auto"><table>
-          <thead><tr><th>编号</th><th>封面</th><th>名称</th><th>票数</th><th>私密</th><th>审核</th><th>时间</th><th>操作</th></tr></thead>
+        <div class="table-scroll"><table>
+          <thead><tr><th>编号</th><th>封面</th><th>名称 / 介绍</th><th>票数</th><th>私密</th><th>审核</th><th>时间</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((e) => `
             <tr>
               <td>${e.entryNo}</td>
-              <td>${e.coverUrl ? `<img src="${esc(e.coverUrl)}" style="width:48px;height:48px;object-fit:cover;border-radius:6px" />` : '—'}</td>
-              <td>${esc(e.name)}<div class="muted">#${e.id}</div></td>
+              <td>${e.coverUrl ? `<img src="${esc(e.coverUrl)}" style="width:48px;height:48px;object-fit:cover;border-radius:6px" referrerpolicy="no-referrer" />` : '—'}</td>
+              <td>${esc(e.name)}<div class="muted" style="font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(e.intro || '')}">${esc(e.intro || '—')}</div></td>
               <td>${Number(e.voteCount || 0)}</td>
               <td style="font-size:12px">${esc(e.phone || '—')} / ${esc(e.wechat || '—')}</td>
               <td><span class="badge ${e.auditStatus === 'approved' ? 'on' : e.auditStatus === 'rejected' ? 'off' : ''}">${esc(auditLab(e.auditStatus))}</span></td>
               <td>${esc(shortTime(e.createdAt))}</td>
-              <td>
+              <td style="white-space:nowrap">
+                <button type="button" class="ghost" data-ve-edit="${e.id}">编辑</button>
                 ${e.auditStatus === 'pending' ? `<button type="button" data-ve-audit="${e.id}" data-st="approved">通过</button>
-                <button type="button" class="ghost" data-ve-audit="${e.id}" data-st="rejected">拒绝</button>` : '<span class="muted">—</span>'}
+                <button type="button" class="ghost" data-ve-audit="${e.id}" data-st="rejected">拒绝</button>` : ''}
               </td>
             </tr>`).join('') || '<tr><td colspan="8">暂无投稿</td></tr>'}
           </tbody></table></div>`
@@ -7365,6 +7418,12 @@
           })
           toast(b.dataset.st === 'approved' ? '已通过' : '已拒绝')
           loadVoteEntries(aid).catch((e) => toast(e.message))
+        }
+      })
+      box.querySelectorAll('[data-ve-edit]').forEach((b) => {
+        b.onclick = () => {
+          const hit = (window.__voteEntryCache || []).find((x) => String(x.id) === String(b.dataset.veEdit))
+          openVoteEntryEdit(hit || { id: Number(b.dataset.veEdit) })
         }
       })
     }
@@ -7428,6 +7487,58 @@
     document.getElementById('btnVoteEntryReload') && (document.getElementById('btnVoteEntryReload').onclick = () => loadVoteEntries().catch((e) => toast(e.message)))
     document.getElementById('voteEntryAudit') && (document.getElementById('voteEntryAudit').onchange = () => loadVoteEntries().catch((e) => toast(e.message)))
     document.getElementById('btnVoteEntryExport') && (document.getElementById('btnVoteEntryExport').onclick = () => exportVoteEntriesCsv().catch((e) => toast(e.message)))
+    document.getElementById('btnVoteEntryNew') &&
+      (document.getElementById('btnVoteEntryNew').onclick = () => openVoteEntryEdit(null))
+    document.getElementById('btnVoteEntryEditClose') &&
+      (document.getElementById('btnVoteEntryEditClose').onclick = () => {
+        const card = document.getElementById('voteEntryEditCard')
+        if (card) card.style.display = 'none'
+      })
+    document.getElementById('btnVoteEntrySave') &&
+      (document.getElementById('btnVoteEntrySave').onclick = async () => {
+        const aid = Number((document.getElementById('voteEntryCampaignId') || {}).value || voteEntryMeta.id || 0)
+        if (!aid) return toast('请先进入选手页')
+        const name = String((document.getElementById('voteEntryName') || {}).value || '').trim()
+        if (!name) return toast('请填写名称')
+        const cover = String((document.getElementById('voteEntryCover') || {}).value || '').trim()
+        const extras = String((document.getElementById('voteEntryExtraImages') || {}).value || '')
+          .split(/[,，\s]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+        const images = []
+        if (cover) images.push(cover)
+        extras.forEach((u) => {
+          if (!images.includes(u)) images.push(u)
+        })
+        if (!images.length) return toast('请上传封面图')
+        const entryId = Number((document.getElementById('voteEntryEditId') || {}).value || 0) || 0
+        const body = {
+          id: entryId || undefined,
+          name,
+          intro: String((document.getElementById('voteEntryIntro') || {}).value || '').trim(),
+          images,
+          auditStatus: (document.getElementById('voteEntryEditAudit') || {}).value || 'approved',
+        }
+        try {
+          if (entryId) {
+            await api(`/api/traffic/v1/admin/vote-entries/${entryId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ ...body, campaignId: aid }),
+            })
+          } else {
+            await api(`/api/traffic/v1/admin/votes/${aid}/entries`, {
+              method: 'POST',
+              body: JSON.stringify(body),
+            })
+          }
+          toast(entryId ? '已更新选手' : '已添加选手')
+          const card = document.getElementById('voteEntryEditCard')
+          if (card) card.style.display = 'none'
+          await loadVoteEntries(aid)
+        } catch (e) {
+          toast((e && e.message) || '保存失败')
+        }
+      })
     document.getElementById('btnActAddTicket') && (document.getElementById('btnActAddTicket').onclick = () => {
       actDraftTickets.push({ name: '', priceYuan: 0, needAudit: false, auditHint: '订购此票种需要主办方审核', stock: 9999 })
       renderActTickets()

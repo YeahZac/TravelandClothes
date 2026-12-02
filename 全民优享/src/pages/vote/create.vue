@@ -7,69 +7,54 @@
     </view>
 
     <scroll-view scroll-y class="body">
-      <!-- 基础 -->
       <view v-if="step === 0" class="card">
-        <view class="field">
+        <view class="cell">
           <text class="lab req">活动标题</text>
-          <input v-model="form.title" placeholder="请输入活动标题" maxlength="60" />
+          <input class="ctrl" v-model="form.title" placeholder="请输入活动标题" maxlength="60" />
         </view>
-        <view class="field">
+        <view class="cell">
           <text class="lab">封面图</text>
           <view class="cover" @click="pickCover">
             <CmsImage v-if="form.coverUrl" class="cover-img" :src="form.coverUrl" mode="aspectFill" />
             <text v-else class="cover-ph">点击上传封面</text>
           </view>
         </view>
-        <view class="field">
-          <text class="lab">主题色</text>
-          <view class="colors">
-            <view
-              v-for="c in colors"
-              :key="c"
-              class="dot"
-              :style="{ background: c }"
-              :class="{ on: form.themeColor === c }"
-              @click="form.themeColor = c"
-            />
-          </view>
-        </view>
-        <view class="field">
+        <view class="cell">
           <text class="lab">活动介绍（选填）</text>
-          <textarea v-model="form.introHtml" placeholder="介绍活动规则、奖励等" maxlength="2000" />
+          <textarea class="ctrl area" v-model="form.introHtml" placeholder="介绍活动规则、奖励等" maxlength="2000" />
         </view>
       </view>
 
-      <!-- 时间与报名 -->
       <view v-if="step === 1" class="card">
-        <view class="field">
+        <view class="cell">
           <text class="lab req">投票开始</text>
           <picker mode="date" :value="voteStartDate" @change="onVoteStartDate">
-            <view class="picker">{{ form.voteStartAt || '选择日期时间' }}</view>
+            <view class="ctrl pick">{{ form.voteStartAt || '选择日期' }}</view>
           </picker>
           <picker mode="time" :value="voteStartTime" @change="onVoteStartTime">
-            <view class="picker sub">时间 {{ voteStartTime }}</view>
+            <view class="ctrl pick sub">时间 {{ voteStartTime }}</view>
           </picker>
         </view>
-        <view class="field">
+        <view class="cell">
           <text class="lab req">投票结束</text>
           <picker mode="date" :value="voteEndDate" @change="onVoteEndDate">
-            <view class="picker">{{ form.voteEndAt || '选择日期时间' }}</view>
+            <view class="ctrl pick">{{ form.voteEndAt || '选择日期' }}</view>
           </picker>
           <picker mode="time" :value="voteEndTime" @change="onVoteEndTime">
-            <view class="picker sub">时间 {{ voteEndTime }}</view>
+            <view class="ctrl pick sub">时间 {{ voteEndTime }}</view>
           </picker>
         </view>
         <view class="row-sw">
-          <text>投票分组</text>
-          <switch :checked="form.groupEnabled" @change="(e) => (form.groupEnabled = !!e.detail.value)" color="#3B82F6" />
+          <text class="row-lab">投票分组</text>
+          <switch :checked="form.groupEnabled" @change="(e) => (form.groupEnabled = !!e.detail.value)" :color="THEME" />
         </view>
-        <view v-if="form.groupEnabled" class="field">
+        <view v-if="form.groupEnabled" class="cell">
           <text class="lab">分组名称（逗号分隔）</text>
-          <input v-model="groupsText" placeholder="如：最美教师,最美辅导员" />
+          <input class="ctrl" v-model="groupsText" placeholder="如：最美教师,最美辅导员" />
         </view>
         <view class="row-sw">
-          <text>开放报名</text>
-          <switch :checked="form.regEnabled" @change="(e) => (form.regEnabled = !!e.detail.value)" color="#3B82F6" />
+          <text class="row-lab">开放报名</text>
+          <switch :checked="form.regEnabled" @change="(e) => (form.regEnabled = !!e.detail.value)" :color="THEME" />
         </view>
         <view v-if="form.regEnabled">
           <text class="sec">作品信息</text>
@@ -88,32 +73,31 @@
         </view>
       </view>
 
-      <!-- 高级 -->
       <view v-if="step === 2" class="card">
-        <view class="field">
+        <view class="cell">
           <text class="lab">投票次数</text>
           <view class="inline">
             <picker :range="periodOpts" range-key="t" @change="onPeriod">
-              <view class="picker mini">{{ periodLabel }}</view>
+              <view class="ctrl pick mini">{{ periodLabel }}</view>
             </picker>
-            <input class="num" type="number" v-model="form.voteLimit" />
-            <text>次</text>
+            <input class="ctrl num" type="number" v-model="form.voteLimit" />
+            <text class="unit">次</text>
           </view>
         </view>
-        <view class="row-sw"><text>投票选项多选</text><switch :checked="form.multiSelect" @change="(e) => (form.multiSelect = !!e.detail.value)" /></view>
-        <view class="row-sw"><text>智能防刷</text><switch :checked="form.antiCheat" @change="(e) => (form.antiCheat = !!e.detail.value)" color="#3B82F6" /></view>
-        <view class="field"><text class="lab">地区限定</text><input v-model="form.regionLimit" placeholder="全国" /></view>
-        <view class="field">
+        <view class="row-sw"><text class="row-lab">投票选项多选</text><switch :checked="form.multiSelect" @change="(e) => (form.multiSelect = !!e.detail.value)" :color="THEME" /></view>
+        <view class="row-sw"><text class="row-lab">智能防刷</text><switch :checked="form.antiCheat" @change="(e) => (form.antiCheat = !!e.detail.value)" :color="THEME" /></view>
+        <view class="cell"><text class="lab">地区限定</text><input class="ctrl" v-model="form.regionLimit" placeholder="全国" /></view>
+        <view class="cell">
           <text class="lab">默认列表</text>
           <picker :range="sortOpts" range-key="t" @change="onSort">
-            <view class="picker">{{ sortLabel }}</view>
+            <view class="ctrl pick">{{ sortLabel }}</view>
           </picker>
         </view>
-        <view class="row-sw"><text>隐藏选手票数</text><switch :checked="form.hideVotes" @change="(e) => (form.hideVotes = !!e.detail.value)" /></view>
-        <view class="row-sw"><text>隐藏排行榜</text><switch :checked="form.hideRank" @change="(e) => (form.hideRank = !!e.detail.value)" /></view>
-        <view class="field"><text class="lab">投票按钮名称</text><input v-model="form.voteBtnText" maxlength="8" /></view>
-        <view class="field"><text class="lab">票数单位</text><input v-model="form.voteUnit" maxlength="4" /></view>
-        <view class="field"><text class="lab">活动公告</text><input v-model="form.announcement" maxlength="100" placeholder="选填，100字内" /></view>
+        <view class="row-sw"><text class="row-lab">隐藏选手票数</text><switch :checked="form.hideVotes" @change="(e) => (form.hideVotes = !!e.detail.value)" :color="THEME" /></view>
+        <view class="row-sw"><text class="row-lab">隐藏排行榜</text><switch :checked="form.hideRank" @change="(e) => (form.hideRank = !!e.detail.value)" :color="THEME" /></view>
+        <view class="cell"><text class="lab">投票按钮名称</text><input class="ctrl" v-model="form.voteBtnText" maxlength="8" /></view>
+        <view class="cell"><text class="lab">票数单位</text><input class="ctrl" v-model="form.voteUnit" maxlength="4" /></view>
+        <view class="cell"><text class="lab">活动公告</text><input class="ctrl" v-model="form.announcement" maxlength="100" placeholder="选填，100字内" /></view>
       </view>
     </scroll-view>
 
@@ -138,11 +122,13 @@ import { usePageShare } from '../../utils/share.js'
 
 usePageShare({ title: '创建投票' })
 
+/** 小程序品牌主题色（不可选） */
+const THEME = '#D83068'
+
 const step = ref(0)
 const saving = ref(false)
 const editId = ref(0)
 const groupsText = ref('')
-const colors = ['#3B82F6', '#F97316', '#EC4899', '#10B981', '#8B5CF6']
 const modes = [
   { v: 'required', t: '必选' },
   { v: 'optional', t: '选填' },
@@ -151,7 +137,6 @@ const modes = [
 const fieldKeys = [
   { key: 'name', label: '名称' },
   { key: 'images', label: '图片（最多9张）' },
-  { key: 'video', label: '短视频（6分钟内）' },
   { key: 'intro', label: '简介' },
   { key: 'phone', label: '手机号（私密）' },
   { key: 'wechat', label: '微信号（私密）' },
@@ -169,7 +154,7 @@ const sortOpts = [
 const form = reactive({
   title: '',
   coverUrl: '',
-  themeColor: '#3B82F6',
+  themeColor: THEME,
   introHtml: '',
   voteStartAt: '',
   voteEndAt: '',
@@ -178,7 +163,7 @@ const form = reactive({
   fields: {
     name: 'required',
     images: 'required',
-    video: 'optional',
+    video: 'hidden',
     intro: 'optional',
     phone: 'hidden',
     wechat: 'hidden',
@@ -238,6 +223,26 @@ function setFieldMode(key, mode) {
   form.fields[key] = mode
 }
 
+function validateTimes() {
+  syncVoteStart()
+  syncVoteEnd()
+  if (!form.voteStartAt || !form.voteEndAt) {
+    uni.showToast({ title: '请设置投票时间', icon: 'none' })
+    return false
+  }
+  const s = Date.parse(String(form.voteStartAt).replace(/-/g, '/'))
+  const e = Date.parse(String(form.voteEndAt).replace(/-/g, '/'))
+  if (!Number.isFinite(s) || !Number.isFinite(e)) {
+    uni.showToast({ title: '时间格式无效', icon: 'none' })
+    return false
+  }
+  if (e <= s) {
+    uni.showToast({ title: '结束时间须晚于开始时间', icon: 'none' })
+    return false
+  }
+  return true
+}
+
 function next() {
   if (step.value === 0) {
     if (!String(form.title || '').trim()) {
@@ -245,14 +250,7 @@ function next() {
       return
     }
   }
-  if (step.value === 1) {
-    syncVoteStart()
-    syncVoteEnd()
-    if (!form.voteStartAt || !form.voteEndAt) {
-      uni.showToast({ title: '请设置投票时间', icon: 'none' })
-      return
-    }
-  }
+  if (step.value === 1 && !validateTimes()) return
   step.value += 1
 }
 
@@ -279,8 +277,7 @@ async function pickCover() {
 
 async function publish() {
   if (!requireAuth('/pages/vote/create')) return
-  syncVoteStart()
-  syncVoteEnd()
+  if (!validateTimes()) return
   saving.value = true
   try {
     const groups = form.groupEnabled
@@ -290,6 +287,8 @@ async function publish() {
           .filter(Boolean)
           .map((name) => ({ name }))
       : []
+    form.themeColor = THEME
+    form.fields.video = 'hidden'
     const body = {
       id: editId.value || undefined,
       ...form,
@@ -329,63 +328,79 @@ onLoad((q) => {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f5f6f8; display: flex; flex-direction: column; }
+.page { min-height: 100vh; background: var(--paper, #fbf8f4); display: flex; flex-direction: column; }
 .steps {
-  display: flex; background: #fff; border-bottom: 1px solid #eee;
-  padding: 20rpx 12rpx;
+  display: flex; background: #fff; border-bottom: 1px solid var(--line, #eae0d5);
+  padding: 0 8rpx; height: 88rpx; align-items: stretch;
 }
-.s { flex: 1; text-align: center; font-size: 24rpx; color: #999; }
-.s.on { color: #3b82f6; font-weight: 600; border-bottom: 4rpx solid #3b82f6; padding-bottom: 8rpx; }
-.body { flex: 1; height: 0; padding: 20rpx 24rpx 140rpx; }
-.card { background: #fff; border-radius: 16rpx; padding: 24rpx; }
-.field { margin-bottom: 24rpx; }
-.lab { display: block; font-size: 26rpx; color: #333; margin-bottom: 10rpx; }
-.lab.req::before { content: '*'; color: #e11; margin-right: 4rpx; }
-input, textarea {
-  width: 100%; background: #f7f8fa; border-radius: 12rpx; padding: 18rpx 20rpx;
-  font-size: 28rpx; box-sizing: border-box;
+.s {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  font-size: 28rpx; color: var(--ink-3, #a89b91); position: relative;
 }
-textarea { min-height: 160rpx; }
+.s.on { color: var(--accent, #d83068); font-weight: 600; }
+.s.on::after {
+  content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+  width: 48rpx; height: 6rpx; border-radius: 999rpx; background: var(--accent, #d83068);
+}
+.body { flex: 1; height: 0; padding: 24rpx 32rpx 160rpx; box-sizing: border-box; }
+.card {
+  background: #fff; border-radius: var(--radius-card, 28rpx);
+  padding: 8rpx 32rpx 24rpx; box-shadow: var(--shadow-soft, none);
+}
+.cell { padding: 24rpx 0; border-bottom: 1px solid var(--line-soft, #f0e8dd); }
+.cell:last-child { border-bottom: none; }
+.lab {
+  display: block; font-size: 28rpx; color: var(--ink, #2b2520); margin-bottom: 16rpx; font-weight: 500;
+}
+.lab.req::before { content: '*'; color: var(--warn, #c23a2a); margin-right: 6rpx; }
+.ctrl {
+  width: 100%; height: 88rpx; line-height: 88rpx; box-sizing: border-box;
+  background: var(--paper-soft, #f7f1ea); border-radius: var(--radius-input, 16rpx);
+  padding: 0 28rpx; font-size: 30rpx; color: var(--ink, #2b2520);
+}
+.ctrl.area {
+  height: auto; min-height: 180rpx; line-height: 1.5; padding: 24rpx 28rpx;
+}
+.ctrl.pick { display: flex; align-items: center; }
+.ctrl.pick.sub { margin-top: 12rpx; height: 72rpx; line-height: 72rpx; font-size: 28rpx; color: var(--ink-2, #6e6258); }
+.ctrl.pick.mini { width: auto; min-width: 160rpx; display: inline-flex; }
+.ctrl.num { width: 160rpx; text-align: center; padding: 0 12rpx; }
 .cover {
-  height: 280rpx; border-radius: 12rpx; background: #eee;
+  height: 320rpx; border-radius: var(--radius-input, 16rpx); background: var(--paper-3, #f4ede6);
   display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .cover-img { width: 100%; height: 100%; }
-.cover-ph { color: #999; font-size: 26rpx; }
-.colors { display: flex; gap: 16rpx; }
-.dot { width: 48rpx; height: 48rpx; border-radius: 8rpx; border: 2rpx solid transparent; }
-.dot.on { border-color: #111; }
+.cover-ph { color: var(--ink-3, #a89b91); font-size: 28rpx; }
 .row-sw {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 18rpx 0; border-bottom: 1px solid #f3f3f3; font-size: 28rpx;
+  min-height: 96rpx; padding: 12rpx 0; border-bottom: 1px solid var(--line-soft, #f0e8dd);
 }
-.sec { display: block; margin: 24rpx 0 12rpx; font-weight: 600; font-size: 28rpx; }
-.field-mode { padding: 16rpx 0; border-bottom: 1px solid #f5f5f5; }
-.fm-lab { font-size: 26rpx; color: #333; }
-.fm-opts { display: flex; gap: 12rpx; margin-top: 12rpx; }
+.row-lab { font-size: 30rpx; color: var(--ink, #2b2520); }
+.sec { display: block; margin: 28rpx 0 8rpx; font-weight: 600; font-size: 30rpx; color: var(--ink, #2b2520); }
+.field-mode { padding: 20rpx 0; border-bottom: 1px solid var(--line-soft, #f0e8dd); }
+.fm-lab { font-size: 28rpx; color: var(--ink, #2b2520); }
+.fm-opts { display: flex; gap: 16rpx; margin-top: 16rpx; }
 .fm {
-  font-size: 22rpx; padding: 8rpx 18rpx; border-radius: 8rpx;
-  background: #f3f4f6; color: #666;
+  flex: 1; text-align: center; font-size: 26rpx; height: 64rpx; line-height: 64rpx;
+  border-radius: var(--radius-input, 16rpx); background: var(--paper-soft, #f7f1ea); color: var(--ink-2, #6e6258);
 }
-.fm.on { background: #dbeafe; color: #1d4ed8; }
-.fm.dis { opacity: 0.4; }
-.picker { padding: 16rpx 20rpx; background: #f7f8fa; border-radius: 12rpx; font-size: 28rpx; }
-.picker.sub { margin-top: 8rpx; font-size: 24rpx; color: #666; }
-.picker.mini { display: inline-block; min-width: 120rpx; }
-.inline { display: flex; align-items: center; gap: 12rpx; }
-.num { width: 120rpx; text-align: center; }
+.fm.on { background: var(--accent-soft, #fce8f0); color: var(--accent, #d83068); font-weight: 600; }
+.fm.dis { opacity: 0.35; }
+.inline { display: flex; align-items: center; gap: 16rpx; }
+.unit { font-size: 28rpx; color: var(--ink-2, #6e6258); }
 .foot {
   position: fixed; left: 0; right: 0; bottom: 0;
-  display: flex; gap: 16rpx; padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
-  background: #fff; border-top: 1px solid #eee;
+  display: flex; gap: 20rpx; padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: #fff; border-top: 1px solid var(--line, #eae0d5);
 }
 .primary {
-  flex: 1; background: #3b82f6; color: #fff; border: none; border-radius: 12rpx;
-  font-size: 30rpx; height: 84rpx; line-height: 84rpx;
+  flex: 1; background: var(--accent, #d83068); color: #fff; border: none;
+  border-radius: var(--radius-input, 16rpx); font-size: 32rpx; height: 88rpx; line-height: 88rpx; font-weight: 600;
 }
 .ghost {
-  width: 200rpx; background: #fff; color: #333; border: 1px solid #ddd; border-radius: 12rpx;
-  height: 84rpx; line-height: 84rpx; font-size: 28rpx;
+  width: 200rpx; background: #fff; color: var(--ink, #2b2520);
+  border: 1px solid var(--line, #eae0d5); border-radius: var(--radius-input, 16rpx);
+  height: 88rpx; line-height: 88rpx; font-size: 30rpx;
 }
 .primary::after, .ghost::after { border: none; }
 </style>
