@@ -1040,6 +1040,24 @@ function getAdmin(id, actor = null) {
   }
 }
 
+/** 删除整场投票，同时清掉分组、选手、选票和配额。 */
+function deleteCampaignAdmin(id, actor = null) {
+  ensureSchema()
+  const aid = Number(id)
+  const row = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(aid)
+  if (!row) throw new Error('投票活动不存在')
+  assertCampaignActorAccess(row, actor)
+  const tx = db().transaction(() => {
+    db().prepare(`DELETE FROM vote_ballot WHERE campaign_id=?`).run(aid)
+    db().prepare(`DELETE FROM vote_quota WHERE campaign_id=?`).run(aid)
+    db().prepare(`DELETE FROM vote_entry WHERE campaign_id=?`).run(aid)
+    db().prepare(`DELETE FROM vote_group WHERE campaign_id=?`).run(aid)
+    db().prepare(`DELETE FROM vote_campaign WHERE id=?`).run(aid)
+  })
+  tx()
+  return { ok: true }
+}
+
 function setCampaignStatusAdmin(id, status, actor = null) {
   ensureSchema()
   const st = String(status || '') === 'on' ? 'on' : 'off'
@@ -1323,6 +1341,7 @@ module.exports = {
   castVote,
   listAdmin,
   getAdmin,
+  deleteCampaignAdmin,
   setCampaignStatusAdmin,
   upsertCampaignAdmin,
   listEntriesAdmin,
