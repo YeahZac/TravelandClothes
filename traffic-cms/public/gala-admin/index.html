@@ -19,28 +19,28 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    /* CRM Console · violet glass · seeded from host reference comps */
+    /* Lottery Console · blue glass · AIGC SaaS reference */
     :root {
-      --ink: #1a1d2e;
-      --ink-2: #4b5168;
-      --muted: #8b92a8;
-      --line: #e8ebf5;
-      --line-strong: #d5dae8;
-      --paper: #f4f6fb;
+      --ink: #0f172a;
+      --ink-2: #334155;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --paper: #eef5ff;
       --card: #ffffff;
-      --side: #3a2f8c;
-      --side-2: #5b4cc4;
-      --side-3: #6f5ef0;
-      --accent: #6c63ff;
-      --accent-2: #8b7cff;
-      --accent-soft: #f0eeff;
-      --teal: #2ec4b6;
+      --side: #1d4ed8;
+      --side-2: #2563eb;
+      --side-3: #3b82f6;
+      --accent: #3b82f6;
+      --accent-2: #60a5fa;
+      --accent-soft: #eff6ff;
+      --teal: #38bdf8;
       --danger: #e5484d;
-      --ok: #1f9d74;
+      --ok: #059669;
       --warn: #d97706;
-      --shadow-sm: 0 1px 2px rgba(26, 29, 46, 0.04);
-      --shadow-card: 0 8px 28px -18px rgba(58, 47, 140, 0.35);
-      --shadow-float: 0 18px 48px -24px rgba(58, 47, 140, 0.4);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-card: 0 10px 30px -18px rgba(37, 99, 235, 0.35);
+      --shadow-float: 0 20px 48px -24px rgba(37, 99, 235, 0.4);
       --radius-sm: 10px;
       --radius: 14px;
       --radius-lg: 18px;
@@ -58,7 +58,10 @@
       background: var(--paper); -webkit-font-smoothing: antialiased;
     }
     body.is-landing {
-      background: #fff;
+      background:
+        radial-gradient(1200px 600px at 12% 18%, #dbeafe 0%, transparent 55%),
+        radial-gradient(900px 500px at 88% 82%, #e0e7ff 0%, transparent 50%),
+        linear-gradient(180deg, #f8fbff 0%, #eef5ff 100%);
     }
     body.is-console {
       background: var(--paper);
@@ -88,98 +91,129 @@
 
     /* ===== Login split ===== */
     .login-hero {
-      position: relative; min-height: 100vh; color: #fff; overflow: hidden;
-      background:
-        linear-gradient(160deg, rgba(26, 20, 78, 0.88) 0%, rgba(58, 47, 140, 0.78) 48%, rgba(46, 196, 182, 0.35) 100%),
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='1600' viewBox='0 0 1200 1600'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop stop-color='%23101838'/%3E%3Cstop offset='1' stop-color='%233a2f8c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect fill='url(%23g)' width='1200' height='1600'/%3E%3Cg fill='%23ffffff' fill-opacity='0.06'%3E%3Cpath d='M120 1200 L380 700 L520 900 L780 320 L980 620 L1200 180 L1200 1600 L120 1600Z'/%3E%3C/g%3E%3Cg stroke='%232ec4b6' stroke-opacity='0.35' stroke-width='2' fill='none'%3E%3Cpath d='M0 1180 L260 760 L420 940 L700 400 L900 660 L1200 220'/%3E%3C/g%3E%3C/svg%3E") center/cover no-repeat;
-      display: flex; flex-direction: column; justify-content: space-between;
-      padding: 36px 40px 40px;
+      position: relative; min-height: 100vh; color: var(--ink); overflow: hidden;
+      display: flex; flex-direction: column; justify-content: center;
+      padding: 40px clamp(28px, 4vw, 56px);
     }
-    .login-hero-logo { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; }
+    .login-hero-logo {
+      position: absolute; top: 28px; left: clamp(28px, 4vw, 56px);
+      display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; color: var(--side);
+    }
     .login-mark {
-      width: 36px; height: 36px; border-radius: 10px;
-      background: linear-gradient(135deg, #2ec4b6, #8b7cff);
-      box-shadow: 0 8px 20px -10px rgba(46,196,182,.8);
+      width: 36px; height: 36px; border-radius: 12px;
+      background: linear-gradient(135deg, #38bdf8, #2563eb);
+      box-shadow: 0 10px 24px -12px rgba(37,99,235,.85);
       position: relative;
     }
     .login-mark::after {
       content: ""; position: absolute; inset: 9px; border: 2.5px solid #fff; border-radius: 4px;
       border-right-color: transparent; border-bottom-color: transparent; transform: rotate(-20deg);
     }
-    .login-hero h1 {
-      margin: 0; font-size: clamp(1.8rem, 3vw, 2.4rem); line-height: 1.35; font-weight: 700;
-      letter-spacing: -0.02em; max-width: 10em;
+    .login-hero-visual {
+      width: min(560px, 100%); margin: 0 auto 28px; position: relative;
     }
-    .login-hero .lede { margin: 16px 0 0; max-width: 34ch; color: rgba(255,255,255,.78); font-size: 14px; line-height: 1.7; }
-    .login-hero-foot { color: rgba(255,255,255,.45); font-size: 12px; letter-spacing: 0.02em; }
+    .login-hero-visual img {
+      width: 100%; display: block; border-radius: 28px;
+      box-shadow: var(--shadow-float); background: rgba(255,255,255,.55);
+    }
+    .login-float-tags {
+      display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 0 0 22px;
+    }
+    .login-float-tags span {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      color: var(--side-2); background: rgba(255,255,255,.78);
+      border: 1px solid rgba(147,197,253,.65); box-shadow: var(--shadow-sm);
+      backdrop-filter: blur(8px);
+    }
+    .login-hero h1 {
+      margin: 0 auto; text-align: center;
+      font-size: clamp(1.7rem, 3vw, 2.35rem); line-height: 1.35; font-weight: 750;
+      letter-spacing: -0.02em; max-width: 12em; color: #0b1f4d;
+    }
+    .login-hero .lede {
+      margin: 14px auto 0; text-align: center; max-width: 40ch;
+      color: var(--muted); font-size: 14px; line-height: 1.7;
+    }
+    .login-hero-foot {
+      position: absolute; bottom: 24px; left: clamp(28px, 4vw, 56px);
+      color: var(--muted); font-size: 12px; letter-spacing: 0.02em;
+    }
 
     .login-pane {
       display: flex; align-items: center; justify-content: center;
-      padding: clamp(28px, 5vw, 64px); background: #fff;
+      padding: clamp(28px, 5vw, 64px);
     }
-    .login-card { width: min(420px, 100%); }
+    .login-card {
+      width: min(420px, 100%);
+      background: rgba(255,255,255,.92);
+      border: 1px solid rgba(191,219,254,.8);
+      border-radius: 24px;
+      padding: 28px 28px 24px;
+      box-shadow: var(--shadow-float);
+      backdrop-filter: blur(12px);
+    }
     .login-card h2 {
-      margin: 0 0 8px; font-size: clamp(1.45rem, 2.4vw, 1.85rem); font-weight: 700; letter-spacing: -0.02em;
+      margin: 0 0 8px; font-size: clamp(1.45rem, 2.4vw, 1.85rem); font-weight: 750; letter-spacing: -0.02em;
+      color: #0b1f4d;
     }
-    .login-card .sub { margin: 0 0 28px; color: var(--muted); font-size: 14px; }
-    .auth-tabs {
-      display: flex; gap: 22px; margin-bottom: 28px; border-bottom: 1px solid var(--line);
-    }
-    .auth-tabs button {
-      appearance: none; background: none; border: 0; border-bottom: 2px solid transparent;
-      padding: 0 0 12px; margin-bottom: -1px; height: auto; border-radius: 0;
-      font-size: 15px; font-weight: 600; color: var(--ink-2); cursor: pointer;
-      display: inline-flex; align-items: center; gap: 8px;
-    }
-    .auth-tabs button[aria-selected="true"] {
-      color: var(--teal); border-bottom-color: var(--teal);
-    }
-    .auth-tabs button .dot {
-      width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .35;
-    }
-    .auth-tabs button[aria-selected="true"] .dot { opacity: 1; }
+    .login-card .sub { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
+    .auth-tabs { display: none; }
     .auth-error {
       min-height: 0; margin: 0 0 12px; color: var(--danger); font-size: 13px; font-weight: 500;
     }
-    .field-uline { margin-bottom: 22px; }
+    .field-uline { margin-bottom: 18px; }
     .field-uline label {
       display: block; font-size: 13px; color: var(--ink-2); font-weight: 600; margin-bottom: 8px;
     }
     .field-uline input {
-      width: 100%; height: 44px; border: 0; border-bottom: 1px solid var(--line-strong);
-      border-radius: 0; padding: 0; background: transparent; font-size: 15px; color: var(--ink);
+      width: 100%; height: 46px; border: 1px solid var(--line-strong);
+      border-radius: 12px; padding: 0 14px; background: #f8fbff; font-size: 15px; color: var(--ink);
       font-family: inherit; outline: none;
-      transition: border-color var(--dur) var(--ease);
+      transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
     }
-    .field-uline input:focus { border-bottom-color: var(--accent); }
-    .field-uline input::placeholder { color: #b6bcd0; }
+    .field-uline input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(59,130,246,.15);
+      background: #fff;
+    }
+    .field-uline input::placeholder { color: #94a3b8; }
     .login-row {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      margin: 8px 0 28px; font-size: 13px; color: var(--ink-2);
+      margin: 0; font-size: 13px; color: var(--ink-2);
     }
-    .login-row label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-    .login-row input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
+    .login-row .btn-ghost {
+      height: 46px; border-radius: 12px; border-color: #93c5fd; color: var(--side-2); background: #eff6ff;
+      font-weight: 700;
+    }
+    .login-row .btn-ghost:hover { background: #dbeafe; }
     .btn-login {
-      width: 100%; height: 48px; border: 0; border-radius: var(--radius-pill);
-      background: linear-gradient(90deg, #7a6cff, #9b8cff);
+      width: 100%; height: 48px; border: 0; border-radius: 14px; margin-top: 8px;
+      background: linear-gradient(90deg, #2563eb, #3b82f6);
       color: #fff; font-size: 15px; font-weight: 700; letter-spacing: 0.02em;
-      cursor: pointer; box-shadow: 0 12px 28px -14px rgba(108, 99, 255, 0.9);
+      cursor: pointer; box-shadow: 0 14px 28px -14px rgba(37, 99, 235, 0.95);
       transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), filter var(--dur) var(--ease);
     }
-    .btn-login:hover { filter: brightness(1.05); box-shadow: 0 16px 32px -14px rgba(108, 99, 255, 1); }
+    .btn-login:hover { filter: brightness(1.05); box-shadow: 0 16px 32px -14px rgba(37, 99, 235, 1); }
     .btn-login:active { transform: translateY(1px); }
-    .login-note { margin-top: 18px; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; }
+    .login-note { margin-top: 16px; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; }
+    .login-legal {
+      margin-top: 14px; display: flex; gap: 8px; align-items: flex-start;
+      font-size: 12px; color: var(--muted); line-height: 1.5;
+    }
+    .login-legal input { width: 14px; height: 14px; margin-top: 2px; accent-color: var(--accent); }
+    .login-legal a { color: var(--side-2); text-decoration: none; }
 
     /* ===== Console rail ===== */
     .rail {
       display: none; flex-direction: column; gap: 18px;
       padding: 22px 14px 18px; color: #fff;
-      background: linear-gradient(180deg, #3a2f8c 0%, #4f3fba 55%, #5b4cc4 100%);
+      background: linear-gradient(180deg, #1e3a8a 0%, #1d4ed8 55%, #2563eb 100%);
       position: sticky; top: 0; height: 100vh; overflow: auto;
     }
     body.is-console .rail { display: flex; }
     .rail .brand { font-size: 1.05rem; color: #fff; line-height: 1.35; }
-    .rail .brand span { color: #b8f0ea; }
+    .rail .brand span { color: #bfdbfe; }
     .rail-meta { margin: 6px 0 0; font-size: 11px; color: rgba(255,255,255,.55); letter-spacing: 0.06em; }
     .rail-user {
       padding: 12px; border-radius: 12px; background: rgba(255,255,255,.1);
@@ -201,7 +235,7 @@
     }
     .rail-nav a[aria-current="page"]::before {
       content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px;
-      border-radius: 0 3px 3px 0; background: #b8f0ea;
+      border-radius: 0 3px 3px 0; background: #93c5fd;
     }
     .rail-nav .danger { color: #ffb4b4; }
     .rail-nav .danger:hover { background: rgba(229,72,77,.18); }
@@ -239,7 +273,7 @@
     }
     .desk-avatar {
       width: 28px; height: 28px; border-radius: 50%;
-      background: linear-gradient(135deg, #6c63ff, #2ec4b6); color: #fff;
+      background: linear-gradient(135deg, #2563eb, #38bdf8); color: #fff;
       display: grid; place-items: center; font-size: 12px; font-weight: 700;
     }
     .desk-body { padding: 20px clamp(18px, 2.5vw, 28px) 48px; flex: 1; }
@@ -294,12 +328,12 @@
     button:active { transform: translateY(1px); }
     button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
     .btn-primary {
-      background: linear-gradient(90deg, #6c63ff, #8b7cff); color: #fff;
-      box-shadow: 0 10px 22px -14px rgba(108,99,255,.95);
+      background: linear-gradient(90deg, #2563eb, #3b82f6); color: #fff;
+      box-shadow: 0 10px 22px -14px rgba(37,99,235,.95);
     }
     .btn-primary:hover { filter: brightness(1.04); }
     .btn-ghost { background: #fff; border-color: var(--line); color: var(--ink-2); }
-    .btn-ghost:hover { background: var(--accent-soft); border-color: #cfc8ff; color: var(--side-2); }
+    .btn-ghost:hover { background: var(--accent-soft); border-color: #93c5fd; color: var(--side-2); }
     .btn-danger { background: transparent; border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); color: var(--danger); }
     .btn-danger:hover { background: #fff1f1; }
     .btn-block { width: 100%; }
@@ -368,7 +402,7 @@
       border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06);
       color: #fff; border-radius: 12px; padding: 12px; text-align: left; height: auto;
     }
-    .round-chip[aria-current="true"] { border-color: #b8f0ea; background: rgba(46,196,182,.18); }
+    .round-chip[aria-current="true"] { border-color: #93c5fd; background: rgba(59,130,246,.14); }
     .auth-fields { display: grid; gap: 12px; }
     .code-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
     .toast {
@@ -436,7 +470,7 @@
       background: #fff; box-shadow: var(--shadow-sm);
       transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
     }
-    .award-row:hover { border-color: #cfc8ff; box-shadow: var(--shadow-card); }
+    .award-row:hover { border-color: #93c5fd; box-shadow: var(--shadow-card); }
     .award-thumb {
       width: 56px; height: 56px; border-radius: 12px; overflow: hidden;
       border: 1px solid var(--line); background: #f6f7fb; flex-shrink: 0;
@@ -623,51 +657,44 @@
           <span class="login-mark" aria-hidden="true"></span>
           <span>抽奖营销台</span>
         </div>
-        <div>
-          <h1>赋能现场抽奖，提升活动体验</h1>
-          <p class="lede">公司年会、校园晚会、品牌活动：扫码签到上墙、大屏开奖、奖品按人分配。浏览器即可用，零安装。</p>
-          <ul class="check-list" aria-label="核心能力">
-            <li>账号登录，马上建场</li>
-            <li>嘉宾扫码签到，实时上墙</li>
-            <li>主持人停止揭晓，节奏可控</li>
-            <li>测试模式可彩排，正式场不串号</li>
-          </ul>
+        <div class="login-hero-visual">
+          <img src="./assets/login-hero.jpg" alt="现场抽奖示意" width="1120" height="840" />
         </div>
-        <p class="login-hero-foot">Enable live lottery ops and improve event experience.</p>
+        <div class="login-float-tags" aria-hidden="true">
+          <span>扫码签到</span>
+          <span>大屏开奖</span>
+          <span>奖品分配</span>
+          <span>现场控场</span>
+        </div>
+        <h1>一体化现场抽奖营销台</h1>
+        <p class="lede">公司年会、校园晚会、品牌活动：短信登录即开场，签到上墙与大屏控场一站完成。</p>
+        <p class="login-hero-foot">SMS login · live lottery ops</p>
       </aside>
       <div class="login-pane">
         <div class="login-card">
-          <h2 id="authHeading">欢迎来到！抽奖营销台</h2>
-          <p class="sub" id="authLead">登录后进入场次管理与现场控场。</p>
-          <div class="auth-tabs" role="tablist" aria-label="登录方式">
-            <button type="button" role="tab" id="tabLogin" aria-selected="true"><span class="dot"></span>账号登录</button>
-            <button type="button" role="tab" id="tabRegister" aria-selected="false"><span class="dot"></span>验证码登录</button>
+          <h2 id="authHeading">欢迎登录 👋</h2>
+          <p class="sub" id="authLead">仅支持手机号短信验证码登录；首次登录请填写公司信息。</p>
+          <div class="auth-tabs" role="tablist" aria-label="登录方式" hidden>
+            <button type="button" role="tab" id="tabLogin" aria-selected="false">账号登录</button>
+            <button type="button" role="tab" id="tabRegister" aria-selected="true">验证码登录</button>
           </div>
           <div class="auth-error" id="authError" role="alert"></div>
           <form id="authForm" autocomplete="on">
-            <div id="wrapPasswordLogin">
-              <div class="field-uline">
-                <label for="loginAccount">账号</label>
-                <input id="loginAccount" name="username" maxlength="32" placeholder="请输入您的账号" autocomplete="username" />
-              </div>
-              <div class="field-uline">
-                <label for="loginPassword">密码</label>
-                <input id="loginPassword" name="password" type="password" maxlength="64" placeholder="请输入您的密码" autocomplete="current-password" />
-              </div>
-              <div class="login-row">
-                <label><input type="checkbox" id="rememberLogin" checked /> 记住您的账号?</label>
-              </div>
+            <div id="wrapPasswordLogin" class="hidden" aria-hidden="true">
+              <input id="loginAccount" tabindex="-1" />
+              <input id="loginPassword" type="password" tabindex="-1" />
+              <input type="checkbox" id="rememberLogin" tabindex="-1" />
             </div>
-            <div id="wrapSmsLogin" class="hidden">
+            <div id="wrapSmsLogin">
               <div class="field-uline">
                 <label for="phone">手机号</label>
-                <input id="phone" name="tel" maxlength="11" inputmode="numeric" placeholder="请输入 11 位手机号" autocomplete="tel" />
+                <input id="phone" name="tel" maxlength="11" inputmode="numeric" placeholder="请输入手机号" autocomplete="tel" required />
               </div>
               <div class="field-uline">
                 <label for="smsCode">验证码</label>
-                <div class="login-row" style="gap:10px;align-items:flex-end">
-                  <input id="smsCode" maxlength="6" inputmode="numeric" placeholder="6 位验证码" autocomplete="one-time-code" style="flex:1" />
-                  <button type="button" id="btnSend" class="btn-ghost" style="white-space:nowrap;min-width:112px">获取验证码</button>
+                <div class="login-row" style="gap:10px;align-items:stretch">
+                  <input id="smsCode" maxlength="6" inputmode="numeric" placeholder="请输入验证码" autocomplete="one-time-code" style="flex:1" required />
+                  <button type="button" id="btnSend" class="btn-ghost" style="white-space:nowrap;min-width:96px">获取</button>
                 </div>
               </div>
               <div id="wrapName" class="field-uline">
@@ -675,13 +702,17 @@
                 <input id="displayName" maxlength="64" placeholder="首次登录可填，如：张经理" autocomplete="nickname" />
               </div>
               <div id="wrapCompany" class="field-uline">
-                <label for="company">公司 / 营销台名称（选填）</label>
-                <input id="company" maxlength="128" placeholder="如：星河科技年会抽奖台" autocomplete="organization" />
+                <label for="company">公司 / 营销台名称</label>
+                <input id="company" maxlength="128" placeholder="如：星河科技年会抽奖台（与小程序后台组织同名）" autocomplete="organization" />
               </div>
             </div>
             <button type="submit" class="btn-login" id="btnLogin">登录</button>
           </form>
-          <p class="login-note" id="loginNote">支持账号密码登录，或手机号验证码登录（未注册将自动创建主办账号）。</p>
+          <label class="login-legal">
+            <input type="checkbox" id="agreeTerms" checked />
+            <span>已阅读并同意服务协议与隐私政策</span>
+          </label>
+          <p class="login-note" id="loginNote">未注册手机号将自动创建主办账号；公司名称会关联小程序后台「组织 / B端用户」。</p>
           <button type="button" id="btnWxQrLogin" class="hidden" tabindex="-1" aria-hidden="true">微信扫码登录</button>
           <button type="button" id="btnWxOaLogin" class="hidden" tabindex="-1" aria-hidden="true">微信一键登录</button>
         </div>
@@ -1008,7 +1039,7 @@
     let currentPrizes = []
     let currentRounds = []
     let currentWinners = []
-    let authMode = 'login'
+    let authMode = 'sms'
     let sendCooldown = 0
     let confirmResolver = null
     let draftItems = []
@@ -1248,41 +1279,30 @@
       }).join('')
     }
 
-    function setAuthMode(mode) {
-      authMode = mode === 'register' || mode === 'sms' ? 'sms' : 'login'
-      const isSms = authMode === 'sms'
-      const tabLogin = document.getElementById('tabLogin')
-      const tabReg = document.getElementById('tabRegister')
-      if (tabLogin) tabLogin.setAttribute('aria-selected', isSms ? 'false' : 'true')
-      if (tabReg) tabReg.setAttribute('aria-selected', isSms ? 'true' : 'false')
+    function setAuthMode(_mode) {
+      authMode = 'sms'
       const wrapPwd = document.getElementById('wrapPasswordLogin')
       const wrapSms = document.getElementById('wrapSmsLogin')
-      if (wrapPwd) wrapPwd.classList.toggle('hidden', isSms)
-      if (wrapSms) wrapSms.classList.toggle('hidden', !isSms)
+      if (wrapPwd) wrapPwd.classList.add('hidden')
+      if (wrapSms) wrapSms.classList.remove('hidden')
       const acc = document.getElementById('loginAccount')
       const pwd = document.getElementById('loginPassword')
       const phone = document.getElementById('phone')
       const code = document.getElementById('smsCode')
-      if (acc) acc.required = !isSms
-      if (pwd) pwd.required = !isSms
-      if (phone) phone.required = isSms
-      if (code) code.required = isSms
+      if (acc) acc.required = false
+      if (pwd) pwd.required = false
+      if (phone) phone.required = true
+      if (code) code.required = true
       const heading = document.getElementById('authHeading')
-      if (heading) heading.textContent = '欢迎来到！抽奖营销台'
+      if (heading) heading.textContent = '欢迎登录 👋'
       const lead = document.getElementById('authLead')
-      if (lead) {
-        lead.textContent = isSms
-          ? '输入手机号获取验证码登录；未注册将自动创建主办账号。'
-          : '登录后进入场次管理与现场控场。'
-      }
+      if (lead) lead.textContent = '仅支持手机号短信验证码登录；首次登录请填写公司信息。'
       const note = document.getElementById('loginNote')
       if (note) {
-        note.textContent = isSms
-          ? '验证码 5 分钟有效；同一手机号 60 秒内请勿重复获取。'
-          : '支持账号密码登录，或切换到「验证码登录」。'
+        note.textContent = '验证码 5 分钟有效；公司名称会关联小程序后台组织 / B端用户。'
       }
       const btn = document.getElementById('btnLogin')
-      if (btn) btn.textContent = isSms ? '验证码登录' : '登录'
+      if (btn) btn.textContent = '登录'
       setAuthError('')
     }
 
@@ -1894,16 +1914,8 @@
       renderEventDesk()
     }
 
-    // auth · 账号密码 / 短信验证码
-    const REMEMBER_KEY = 'gala_host_remember_account'
-    document.getElementById('tabLogin').onclick = () => setAuthMode('login')
-    document.getElementById('tabRegister').onclick = () => setAuthMode('sms')
-    try {
-      const remembered = localStorage.getItem(REMEMBER_KEY) || ''
-      const accInput = document.getElementById('loginAccount')
-      if (accInput && remembered) accInput.value = remembered
-    } catch (_) {}
-
+    // auth · 仅短信验证码
+    setAuthMode('sms')
     let smsCooldown = 0
     const btnSend = document.getElementById('btnSend')
     if (btnSend) {
@@ -1922,7 +1934,7 @@
           const tick = () => {
             if (smsCooldown <= 0) {
               btnSend.disabled = false
-              btnSend.textContent = '获取验证码'
+              btnSend.textContent = '获取'
               return
             }
             btnSend.textContent = smsCooldown + 's'
@@ -1941,34 +1953,23 @@
       ev.preventDefault()
       try {
         setAuthError('')
-        let data
-        if (authMode === 'sms') {
-          const phone = document.getElementById('phone').value.trim()
-          const code = document.getElementById('smsCode').value.trim()
-          if (!/^1\d{10}$/.test(phone)) throw new Error('请输入正确的手机号')
-          if (!code) throw new Error('请输入验证码')
-          data = await api('/auth/sms/login', {
-            method: 'POST',
-            body: JSON.stringify({
-              phone,
-              code,
-              displayName: (document.getElementById('displayName') || {}).value || '',
-              company: (document.getElementById('company') || {}).value || '',
-            }),
-          })
-        } else {
-          const accountVal = document.getElementById('loginAccount').value.trim()
-          const password = document.getElementById('loginPassword').value
-          if (!accountVal) throw new Error('请输入账号')
-          if (!password) throw new Error('请输入密码')
-          data = await api('/auth/password/login', {
-            method: 'POST',
-            body: JSON.stringify({ account: accountVal, password }),
-          })
-          const remember = document.getElementById('rememberLogin')
-          if (remember && remember.checked) localStorage.setItem(REMEMBER_KEY, accountVal)
-          else localStorage.removeItem(REMEMBER_KEY)
-        }
+        const agree = document.getElementById('agreeTerms')
+        if (agree && !agree.checked) throw new Error('请先同意服务协议与隐私政策')
+        const phone = document.getElementById('phone').value.trim()
+        const code = document.getElementById('smsCode').value.trim()
+        const company = String((document.getElementById('company') || {}).value || '').trim()
+        if (!/^1\d{10}$/.test(phone)) throw new Error('请输入正确的手机号')
+        if (!code) throw new Error('请输入验证码')
+        if (!company) throw new Error('请填写公司 / 营销台名称（与小程序后台组织同名）')
+        const data = await api('/auth/sms/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            phone,
+            code,
+            displayName: (document.getElementById('displayName') || {}).value || '',
+            company,
+          }),
+        })
         token = data.token
         localStorage.setItem(TOKEN_KEY, token)
         toast('登录成功')

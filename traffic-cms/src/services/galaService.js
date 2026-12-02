@@ -193,6 +193,7 @@ function migrateGalaColumns(d) {
     ['gala_account', 'last_login_ip', `TEXT NOT NULL DEFAULT ''`],
     ['gala_account', 'register_ip', `TEXT NOT NULL DEFAULT ''`],
     ['gala_account', 'password_hash', `TEXT NOT NULL DEFAULT ''`],
+    ['gala_account', 'organization_id', `INTEGER NOT NULL DEFAULT 0`],
   ]
   for (const [table, col, def] of alters) {
     try {
@@ -430,6 +431,7 @@ async function ensureSchemaAsync() {
     ['gala_account', 'last_login_ip', `VARCHAR(64) NOT NULL DEFAULT ''`],
     ['gala_account', 'register_ip', `VARCHAR(64) NOT NULL DEFAULT ''`],
     ['gala_account', 'password_hash', `VARCHAR(191) NOT NULL DEFAULT ''`],
+    ['gala_account', 'organization_id', `INT NOT NULL DEFAULT 0`],
   ]
   for (const [table, col, def] of mysqlAlters) {
     await run(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`)
@@ -663,6 +665,7 @@ function mapAccount(acc) {
     phoneBound: !isPlaceholderPhone(acc.phone),
     displayName: acc.display_name || '',
     company: acc.company || '',
+    organizationId: Number(acc.organization_id) || 0,
     wxOpenid: acc.wx_openid || '',
     wxUnionid: acc.wx_unionid || '',
     wxNickname: acc.wx_nickname || '',
@@ -673,6 +676,24 @@ function mapAccount(acc) {
     registerIp: acc.register_ip || '',
     createdAt: acc.created_at || '',
     updatedAt: acc.updated_at || '',
+  }
+}
+
+/** 公司名 → cms_organization（与 /qmyx 组织同名），写回 gala_account.organization_id */
+function linkAccountToOrganization(accountId, companyName) {
+  const co = String(companyName || '').trim()
+  if (!co || !accountId) return null
+  try {
+    const cmsAuth = require('./cmsAuthService')
+    const org = cmsAuth.createOrganization({ name: co })
+    if (!org || !org.id) return null
+    db()
+      .prepare(`UPDATE gala_account SET organization_id=?, company=?, updated_at=? WHERE id=?`)
+      .run(Number(org.id), co, nowIso(), Number(accountId))
+    return org
+  } catch (e) {
+    console.warn('[gala] link organization', e && e.message)
+    return null
   }
 }
 
@@ -730,10 +751,11 @@ function loginWithSms({ phone, code, displayName = '', company = '', ip = '', ua
   let acc = db().prepare(`SELECT * FROM gala_account WHERE phone=?`).get(mobile)
   const now = nowIso()
   let isNew = false
+  const co = String(company || '').trim()
   if (!acc) {
     isNew = true
+    if (!co) throw new Error('首次登录请填写公司 / 营销台名称')
     const name = String(displayName || '').trim() || `主办方${mobile.slice(-4)}`
-    const co = String(company || '').trim()
     const info = db()
       .prepare(
         `INSERT INTO gala_account
@@ -749,7 +771,13 @@ function loginWithSms({ phone, code, displayName = '', company = '', ip = '', ua
         `UPDATE gala_account SET display_name=COALESCE(NULLIF(?,''), display_name),
          company=COALESCE(NULLIF(?,''), company), updated_at=? WHERE id=?`
       )
-      .run(String(displayName || '').trim(), String(company || '').trim(), now, acc.id)
+      .run(String(displayName || '').trim(), co, now, acc.id)
+    acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(acc.id)
+  }
+
+  const companyForOrg = co || (acc && acc.company) || ''
+  if (companyForOrg) {
+    linkAccountToOrganization(acc.id, companyForOrg)
     acc = db().prepare(`SELECT * FROM gala_account WHERE id=?`).get(acc.id)
   }
 
@@ -963,7 +991,27 @@ function updateAccount(accountId, { displayName = '', company = '' } = {}) {
   db()
     .prepare(`UPDATE gala_account SET display_name=?, company=?, updated_at=? WHERE id=?`)
     .run(name, co, nowIso(), accountId)
+  linkAccountToOrganization(accountId, co)
   return getAccount(accountId)
+}
+
+function listHostsByOrganizationId(organizationId) {
+  ensureSchema()
+  const oid = Number(organizationId) || 0
+  if (!oid) return []
+  return db()
+    .prepare(
+      `SELECT a.*,
+         (SELECT COUNT(*) FROM gala_event e WHERE e.account_id=a.id) AS event_count
+       FROM gala_account a
+       WHERE a.organization_id=?
+       ORDER BY a.id DESC`
+    )
+    .all(oid)
+    .map((r) => ({
+      ...mapAccount(r),
+      eventCount: Number(r.event_count || 0),
+    }))
 }
 
 /* ---------- events / prizes / rounds ---------- */
@@ -1971,6 +2019,7 @@ module.exports = {
   getAccount,
   updateAccount,
   listLoginLogs,
+  listHostsByOrganizationId,
   listHostsAdmin,
   getHostAdminDetail,
   recordLogin,

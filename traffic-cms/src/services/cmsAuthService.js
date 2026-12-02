@@ -42,6 +42,7 @@ const MODULES = [
   { key: 'verifyStaff', group: '系统设置', label: '验票管理员' },
   { key: 'testlab', group: '系统设置', label: '测试账号' },
   { key: 'audit', group: '系统设置', label: '操作审计' },
+  { key: 'bendUsers', group: '系统设置', label: 'B端用户' },
   { key: 'staff', group: '系统设置', label: '账号与权限' },
 ]
 
@@ -76,6 +77,8 @@ const BUILTIN_ROLES = {
       'shell',
       'icons',
       'entries',
+      'bendUsers',
+      'galaHosts',
     ],
   },
   support: {
@@ -320,6 +323,17 @@ function seedDefaults() {
     } else if (code === 'super_admin') {
       // 超管始终补齐全部模块（新增 staff 等）
       setRolePerms(role.id, ALL_MODULE_KEYS)
+    } else {
+      // 内置角色：补齐 BUILTIN 新增模块（如 bendUsers），不删已有额外权限
+      const have = new Set(rolePerms(role.id))
+      let changed = false
+      for (const m of meta.modules || []) {
+        if (!have.has(m)) {
+          have.add(m)
+          changed = true
+        }
+      }
+      if (changed) setRolePerms(role.id, [...have])
     }
   }
 
@@ -665,6 +679,7 @@ function moduleForAdminPath(pathname) {
   if (rel.startsWith('channels')) return 'channels'
   if (rel.startsWith('users')) return 'users'
   if (rel.startsWith('gala-hosts')) return 'galaHosts'
+  if (rel.startsWith('bend-users')) return 'bendUsers'
   if (rel.startsWith('tasks') || rel.startsWith('task-')) return 'tasks'
   if (rel.startsWith('feedback')) return 'feedback'
   if (rel.startsWith('products') || rel.startsWith('skus') || rel.startsWith('listings')) return 'products'
@@ -940,6 +955,81 @@ function deleteRole(id, actor = null) {
   return { ok: true }
 }
 
+/**
+ * B端用户：非运营组织 + 其 /qmyx 登录账号；可创建活动并仅看本组织活动。
+ * 与抽奖台 gala_account 通过 company / organization_id 对齐。
+ */
+function listBendUsers(actor = null) {
+  ensureSchema()
+  ensureOpsOrganization()
+  assertStaffActor(actor)
+  if (!isOpsAdmin(actor)) {
+    const e = new Error('仅运营公司可管理 B 端用户')
+    e.status = 403
+    throw e
+  }
+  const orgs = db()
+    .prepare(`SELECT * FROM cms_organization WHERE is_ops=0 ORDER BY id DESC`)
+    .all()
+    .map(mapOrganization)
+  let activityCountByOrg = new Map()
+  try {
+    const rows = db()
+      .prepare(
+        `SELECT organization_id AS oid, COUNT(*) AS n FROM activity
+         WHERE organization_id>0 GROUP BY organization_id`
+      )
+      .all()
+    activityCountByOrg = new Map(rows.map((r) => [Number(r.oid), Number(r.n) || 0]))
+  } catch (_) {}
+  let gala = null
+  try {
+    gala = require('./galaService')
+  } catch (_) {}
+  return orgs.map((org) => {
+    const staff = db()
+      .prepare(`SELECT * FROM cms_admin WHERE organization_id=? ORDER BY id ASC`)
+      .all(Number(org.id))
+      .map((r) => mapAdmin(r, { withPerms: false }))
+    const galaHosts = gala && gala.listHostsByOrganizationId ? gala.listHostsByOrganizationId(org.id) : []
+    return {
+      organization: org,
+      staff,
+      galaHosts,
+      activityCount: activityCountByOrg.get(Number(org.id)) || 0,
+    }
+  })
+}
+
+function createBendUser(body = {}, actor = null) {
+  ensureSchema()
+  ensureOpsOrganization()
+  assertStaffActor(actor)
+  if (!isOpsAdmin(actor)) {
+    const e = new Error('仅运营公司可新建 B 端用户')
+    e.status = 403
+    throw e
+  }
+  const orgName = String(body.organizationName || body.company || body.orgName || '').trim()
+  if (!orgName) throw new Error('请填写公司 / 组织名称')
+  const org = createOrganization({ name: orgName, code: body.orgCode || body.code || '' }, actor)
+  const role =
+    db().prepare(`SELECT * FROM cms_role WHERE code='activity_ops'`).get() ||
+    db().prepare(`SELECT * FROM cms_role WHERE code='ops'`).get()
+  if (!role) throw new Error('缺少活动运营角色，请先初始化角色')
+  const admin = createAdmin(
+    {
+      username: body.username,
+      password: body.password,
+      displayName: body.displayName || body.display_name || '',
+      roleId: Number(body.roleId || role.id),
+      organizationId: org.id,
+    },
+    actor
+  )
+  return { organization: org, admin }
+}
+
 module.exports = {
   MODULES,
   ALL_MODULE_KEYS,
@@ -959,6 +1049,8 @@ module.exports = {
   listRoles,
   listOrganizations,
   createOrganization,
+  listBendUsers,
+  createBendUser,
   createAdmin,
   updateAdmin,
   deleteAdmin,

@@ -778,10 +778,11 @@
         <button class="nav" data-view="verifyStaff">验票管理员</button>
         <button class="nav" data-view="testlab">测试账号</button>
         <button class="nav" data-view="audit">操作审计</button>
+        <button class="nav" data-view="bendUsers">B端用户</button>
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-gala-bend-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1641,7 +1642,7 @@
         <div class="subview active" data-sub="list">
           <div class="card">
             <h2>B端抽奖用户</h2>
-            <p class="hint">主办方账号（gala-admin），含微信扫码/公众号登录与短信登录。非 C 端能量用户。</p>
+            <p class="hint">抽奖台（gala-admin）短信登录主办账号。公司名会关联「系统设置 · B端用户」组织；小程序后台账号请在该栏目开通。</p>
             <div class="toolbar">
               <input id="ghQ" placeholder="手机 / 昵称 / 公司 / ID" style="min-width:240px" />
               <button type="button" id="btnGhSearch">查询</button>
@@ -2592,6 +2593,51 @@
         </div>
       </section>
 
+      <!-- 系统设置 · B端用户（组织 + /qmyx 账号） -->
+      <section class="panel" id="view-bendUsers">
+        <div class="card">
+          <div class="edit-head" style="margin-bottom:12px">
+            <h2 style="margin:0">B端用户</h2>
+            <button type="button" class="primary" id="btnBendCreate">新建 B 端账号</button>
+          </div>
+          <p class="hint">
+            为合作公司创建小程序后台（/qmyx）登录账号。公司名称与抽奖台短信注册的「公司 / 营销台名称」对齐；
+            B 端账号默认「活动运营」角色，仅可创建并查看本组织活动。抽奖主办手机号见「B端抽奖用户」。
+          </p>
+          <div id="bendUsersTable" class="muted">加载中…</div>
+        </div>
+        <div class="card" id="bendEditCard" style="margin-top:14px; display:none">
+          <div class="edit-head">
+            <h2>新建 B 端账号</h2>
+            <button type="button" class="ghost" id="btnBendEditClose">关闭</button>
+          </div>
+          <div class="form-grid">
+            <div class="full">
+              <label>公司 / 组织名称（必填）</label>
+              <input id="bendOrgName" maxlength="128" placeholder="如：星河科技年会抽奖台（与抽奖台注册公司同名）" />
+            </div>
+            <div>
+              <label>登录用户名</label>
+              <input id="bendUsername" maxlength="32" placeholder="字母数字下划线，3–32 位" autocomplete="off" />
+            </div>
+            <div>
+              <label>登录密码</label>
+              <input id="bendPassword" type="password" maxlength="64" placeholder="至少 6 位" autocomplete="new-password" />
+            </div>
+            <div>
+              <label>显示名 / 称呼</label>
+              <input id="bendDisplayName" maxlength="64" placeholder="如：张经理" />
+            </div>
+            <div class="full muted" style="font-size:12px">
+              创建后使用用户名+密码登录 https://yx.linyio.com/qmyx/ ；仅能管理本组织活动。
+            </div>
+            <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="primary" id="btnBendSave">创建并开通</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- 系统设置 · 账号与权限 -->
       <section class="panel" id="view-staff">
         <div class="grid two">
@@ -2700,6 +2746,7 @@
       testlab: '测试账号',
       audit: '操作审计',
       galaHosts: 'B端抽奖用户',
+      bendUsers: 'B端用户',
       activities: '活动管理',
       votes: '网络投票',
       staff: '账号与权限',
@@ -2713,7 +2760,7 @@
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
       banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', activities: '内容与壳层', votes: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
-      entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', staff: '系统设置',
+      entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', bendUsers: '系统设置', staff: '系统设置',
     }
 
     const CMS_TOKEN_KEY = 'qmyx_cms_token'
@@ -3194,6 +3241,7 @@
         verifyStaff: loadVerifyStaff,
         testlab: loadTestLab,
         audit: loadAudit,
+        bendUsers: loadBendUsers,
         staff: loadStaffPage,
       }
       // 进入面板 / 点刷新：一律拉真数（后端已 async，不再靠前端藏数据「减压」）
@@ -11237,6 +11285,98 @@
       }
     }
 
+    async function loadBendUsers() {
+      const box = document.getElementById('bendUsersTable')
+      if (!box) return
+      box.textContent = '加载中…'
+      try {
+        const rows = await api('/api/traffic/v1/admin/bend-users')
+        if (!(rows || []).length) {
+          box.innerHTML = '<p class="muted">暂无 B 端组织。点击「新建 B 端账号」开通公司后台。</p>'
+          return
+        }
+        box.innerHTML = `<table><thead><tr>
+          <th>公司 / 组织</th><th>后台账号</th><th>本组织活动</th><th>关联抽奖主办</th><th>状态</th>
+        </tr></thead><tbody>${(rows || [])
+          .map((row) => {
+            const org = row.organization || {}
+            const staff = row.staff || []
+            const hosts = row.galaHosts || []
+            const staffHtml = staff.length
+              ? staff
+                  .map(
+                    (s) =>
+                      `${esc(s.username)}${s.displayName ? '（' + esc(s.displayName) + '）' : ''}${
+                        s.status === 'active' ? '' : '·停用'
+                      }`
+                  )
+                  .join('<br/>')
+              : '<span class="muted">未建账号</span>'
+            const hostHtml = hosts.length
+              ? hosts
+                  .map((h) => `${esc(h.displayName || h.phone || '#' + h.id)} · 场次${h.eventCount || 0}`)
+                  .join('<br/>')
+              : '<span class="muted">—</span>'
+            return `<tr>
+              <td><strong>${esc(org.name || '—')}</strong><div class="muted" style="font-size:12px">#${org.id} · ${esc(
+              org.code || ''
+            )}</div></td>
+              <td>${staffHtml}</td>
+              <td>${Number(row.activityCount) || 0}</td>
+              <td>${hostHtml}</td>
+              <td>${org.status === 'active' ? '启用' : '停用'}</td>
+            </tr>`
+          })
+          .join('')}</tbody></table>`
+      } catch (e) {
+        box.innerHTML = `<span class="muted">${esc((e && e.message) || '加载失败')}</span>`
+      }
+    }
+
+    function bindBendUsersUi() {
+      const btn = document.getElementById('btnBendCreate')
+      if (btn)
+        btn.onclick = () => {
+          const card = document.getElementById('bendEditCard')
+          if (card) card.style.display = ''
+          ;['bendOrgName', 'bendUsername', 'bendPassword', 'bendDisplayName'].forEach((id) => {
+            const el = document.getElementById(id)
+            if (el) el.value = ''
+          })
+        }
+      const close = document.getElementById('btnBendEditClose')
+      if (close)
+        close.onclick = () => {
+          const card = document.getElementById('bendEditCard')
+          if (card) card.style.display = 'none'
+        }
+      const save = document.getElementById('btnBendSave')
+      if (save)
+        save.onclick = async () => {
+          try {
+            const body = {
+              organizationName: (document.getElementById('bendOrgName') || {}).value || '',
+              username: (document.getElementById('bendUsername') || {}).value || '',
+              password: (document.getElementById('bendPassword') || {}).value || '',
+              displayName: (document.getElementById('bendDisplayName') || {}).value || '',
+            }
+            if (!String(body.organizationName).trim()) throw new Error('请填写公司 / 组织名称')
+            if (!String(body.username).trim()) throw new Error('请填写登录用户名')
+            if (!String(body.password).trim()) throw new Error('请设置登录密码')
+            await api('/api/traffic/v1/admin/bend-users', {
+              method: 'POST',
+              body: JSON.stringify(body),
+            })
+            toast('B 端账号已开通，可用该账号登录 /qmyx/')
+            const card = document.getElementById('bendEditCard')
+            if (card) card.style.display = 'none'
+            await loadBendUsers()
+          } catch (e) {
+            toast(e.message)
+          }
+        }
+    }
+
     function bindStaffUi() {
       const btnCreate = document.getElementById('btnStaffCreate')
       if (btnCreate) btnCreate.onclick = () => openStaffEditor(null)
@@ -11387,6 +11527,7 @@
     // init
     bindBackButtons()
     mountImageFields()
+    bindBendUsersUi()
     bindStaffUi()
 
     // 东八区自然日（禁止 toISOString().slice(0,10) 取 UTC 日）

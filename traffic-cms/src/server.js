@@ -290,6 +290,29 @@ app.post(
   })
 )
 
+/** 系统设置 · B端用户（非运营组织 + /qmyx 账号，仅本组织活动） */
+app.get(
+  '/api/traffic/v1/admin/bend-users',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.listBendUsers(req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '加载失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/bend-users',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.createBendUser(req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '创建失败')
+    }
+  })
+)
+
 app.post(
   '/api/traffic/v1/admin/staff',
   adminSync((req, res) => {
