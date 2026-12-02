@@ -93,6 +93,54 @@
       }
     },
     {
+      "path": "pages/vote/create",
+      "style": {
+        "navigationBarTitleText": "创建投票",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/vote/home",
+      "style": {
+        "navigationBarTitleText": "网络投票",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/vote/rank",
+      "style": {
+        "navigationBarTitleText": "排名",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/vote/detail",
+      "style": {
+        "navigationBarTitleText": "活动详情",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/vote/entry-form",
+      "style": {
+        "navigationBarTitleText": "报名投稿",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/vote/manage",
+      "style": {
+        "navigationBarTitleText": "我的投票",
+        "navigationBarBackgroundColor": "#F7F8FA",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
       "path": "pages/festival/index",
       "style": {
         "navigationStyle": "custom",

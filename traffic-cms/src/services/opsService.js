@@ -1004,7 +1004,7 @@ function deleteBanner(id) {
 function syncBannersIntoDraft() {
   const draft = configService.getDraft()
   if (!draft || !draft.pages) return
-  ;['home', 'mall'].forEach((pageKey) => {
+  ;['home', 'mall', 'activity'].forEach((pageKey) => {
     const page = draft.pages[pageKey]
     if (!page) return
     const items = listBanners(pageKey)

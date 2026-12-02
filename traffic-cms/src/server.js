@@ -3597,6 +3597,357 @@ app.patch(
   })
 )
 
+/** —— 网络投票（C 端） —— */
+app.get(
+  '/api/traffic/v1/banners',
+  wrap(async (req, res) => {
+    try {
+      const pageKey = String(req.query.pageKey || req.query.page || 'home').trim() || 'home'
+      const rows = require('./services/opsService')
+        .listBanners(pageKey)
+        .filter((b) => b.status === 'on')
+        .map((b) => ({
+          id: b.id,
+          title: b.title || '',
+          sub: b.sub || '',
+          imageUrl: mediaUrl.clientMediaPath(b.image_url_raw || b.image_url || '') || '',
+          tone: b.tone || 'orange',
+          linkKey: b.link_key || '',
+        }))
+      ok(res, { list: rows, pageKey })
+    } catch (e) {
+      fail(res, 500, (e && e.message) || 'banners failed')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/votes',
+  wrap(async (req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/voteService').listPublic({
+          q: req.query.q || '',
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 20),
+        })
+      )
+    } catch (e) {
+      fail(res, 500, (e && e.message) || 'votes failed')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/votes/:id',
+  wrap(async (req, res) => {
+    try {
+      const bump = String(req.query.bumpView || '1') !== '0'
+      const data = require('./services/voteService').getPublic(Number(req.params.id), { bumpView: bump })
+      if (!data) return fail(res, 404, '投票活动不存在')
+      ok(res, data)
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/votes/:id/entries',
+  wrap(async (req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/voteService').listEntriesPublic(Number(req.params.id), {
+          q: req.query.q || '',
+          groupId: Number(req.query.groupId || 0),
+          sort: req.query.sort || '',
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 20),
+        })
+      )
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/votes/:id/rank',
+  wrap(async (req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/voteService').rankEntries(Number(req.params.id), {
+          groupId: Number(req.query.groupId || 0),
+          limit: Number(req.query.limit || 50),
+        })
+      )
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/votes/:id/quota',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, require('./services/voteService').getQuota(uid, Number(req.params.id)))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/votes/:id/vote',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const entryId = Number((req.body && req.body.entryId) || req.query.entryId || 0)
+      ok(res, require('./services/voteService').castVote(uid, Number(req.params.id), entryId))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '投票失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/votes/:id/entries',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, require('./services/voteService').submitEntry(uid, Number(req.params.id), req.body || {}))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '报名失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/me/votes',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(
+        res,
+        require('./services/voteService').listMine(uid, {
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 20),
+        })
+      )
+    } catch (e) {
+      fail(res, 500, (e && e.message) || 'list failed')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/me/votes',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, require('./services/voteService').upsertCampaignByOwner(uid, req.body || {}))
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '保存失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/me/votes/:id',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const data = require('./services/voteService').getOwned(uid, Number(req.params.id))
+      if (!data) return fail(res, 404, '不存在')
+      ok(res, data)
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/me/votes/:id/entries',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(
+        res,
+        require('./services/voteService').listEntriesForOwner(uid, Number(req.params.id), {
+          auditStatus: req.query.auditStatus || '',
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 50),
+        })
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.patch(
+  '/api/traffic/v1/me/vote-entries/:id',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const entry = require('./services/voteService').setEntryAudit(
+        uid,
+        Number(req.params.id),
+        (req.body && req.body.auditStatus) || ''
+      )
+      ok(res, { entry })
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/me/upload',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const body = req.body || {}
+      const raw = String(body.base64 || body.data || '')
+      if (!raw) return fail(res, 400, '缺少文件数据')
+      const m = raw.match(/^data:([^;]+);base64,(.+)$/) || []
+      const mime = String(body.mime || m[1] || 'image/jpeg').slice(0, 64)
+      const b64 = m[2] || raw.replace(/^data:[^;]+;base64,/, '')
+      const buffer = Buffer.from(b64, 'base64')
+      const max = /video\//i.test(mime) ? 20 * 1024 * 1024 : 3 * 1024 * 1024
+      if (!buffer.length || buffer.length > max) return fail(res, 400, '文件过大或无效')
+      let outBuf = buffer
+      let outMime = mime
+      let ext = 'bin'
+      if (/^image\//i.test(mime)) {
+        const compressed = await compressImage(buffer, mime)
+        outBuf = compressed.buffer
+        outMime = compressed.mime
+        ext = outMime === 'image/webp' ? 'webp' : outMime === 'image/png' ? 'png' : 'jpg'
+      } else if (/video\//i.test(mime)) {
+        ext = 'mp4'
+        outMime = 'video/mp4'
+      } else {
+        return fail(res, 400, '仅支持图片或视频')
+      }
+      const folder = String(body.folder || 'vote').replace(/[^\w-]/g, '') || 'vote'
+      const key = `qmyx/${folder}/u${uid}_${Date.now()}.${ext}`
+      const put = await cos.putObject({
+        key,
+        buffer: outBuf,
+        mime: outMime,
+        originalName: `upload.${ext}`,
+      })
+      const storagePath = mediaUrl.toStoragePath(put.path) || `/uploads/${put.cosKey}`
+      ok(res, { path: storagePath, cosKey: put.cosKey })
+    } catch (e) {
+      console.error('[me/upload]', e && e.message)
+      fail(res, 500, e.message || '上传失败')
+    }
+  })
+)
+
+/** —— 运营台 · 网络投票 —— */
+app.get(
+  '/api/traffic/v1/admin/votes',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/voteService').listAdmin({
+          q: req.query.q || '',
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 30),
+          actor: req.cmsAdmin,
+        })
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/votes/:id',
+  adminSync((req, res) => {
+    try {
+      const data = require('./services/voteService').getAdmin(Number(req.params.id), req.cmsAdmin)
+      if (!data) return fail(res, 404, '不存在')
+      ok(res, data)
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.patch(
+  '/api/traffic/v1/admin/votes/:id/status',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/voteService').setCampaignStatusAdmin(
+          Number(req.params.id),
+          (req.body && req.body.status) || 'off',
+          req.cmsAdmin
+        )
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/votes/:id/entries',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/voteService').listEntriesAdmin(Number(req.params.id), {
+          auditStatus: req.query.auditStatus || '',
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 50),
+          actor: req.cmsAdmin,
+        })
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.patch(
+  '/api/traffic/v1/admin/vote-entries/:id',
+  adminSync((req, res) => {
+    try {
+      const entry = require('./services/voteService').setEntryAudit(
+        null,
+        Number(req.params.id),
+        (req.body && req.body.auditStatus) || '',
+        { actor: req.cmsAdmin }
+      )
+      ok(res, { entry })
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
 /** —— 运营台 · B端抽奖用户（gala 主办账号） —— */
 app.get(
   '/api/traffic/v1/admin/gala-hosts',

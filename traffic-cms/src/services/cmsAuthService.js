@@ -34,6 +34,7 @@ const MODULES = [
   { key: 'articles', group: '内容与壳层', label: '文章 / 公告' },
   { key: 'copy', group: '内容与壳层', label: '文案合规' },
   { key: 'activities', group: '内容与壳层', label: '活动管理' },
+  { key: 'votes', group: '内容与壳层', label: '网络投票' },
   { key: 'shell', group: '内容与壳层', label: '品牌 / Tab / 模块' },
   { key: 'icons', group: '内容与壳层', label: '图标素材' },
   { key: 'entries', group: '系统设置', label: '入口与模块' },
@@ -71,6 +72,7 @@ const BUILTIN_ROLES = {
       'articles',
       'copy',
       'activities',
+      'votes',
       'shell',
       'icons',
       'entries',
@@ -82,7 +84,7 @@ const BUILTIN_ROLES = {
   },
   activity_ops: {
     name: '活动运营',
-    modules: ['dash', 'activities', 'articles', 'banners', 'verifyStaff'],
+    modules: ['dash', 'activities', 'votes', 'articles', 'banners', 'verifyStaff'],
   },
 }
 
@@ -642,6 +644,7 @@ function moduleForAdminPath(pathname) {
     return 'staff'
   }
   if (rel.startsWith('activities') || rel.startsWith('activity-registrations')) return 'activities'
+  if (rel.startsWith('votes') || rel.startsWith('vote-entries')) return 'votes'
   if (
     rel.startsWith('activity-verify-staff') ||
     rel.startsWith('festival/verify-staff') ||

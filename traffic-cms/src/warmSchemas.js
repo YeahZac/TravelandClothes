@@ -290,6 +290,7 @@ async function warmAllSchemasAsync() {
     ['mediaBlob', () => require('./services/mediaBlobService').ensureTableAsync()],
     ['gala', () => require('./services/galaService').ensureSchemaAsync()],
     ['activity', () => require('./services/activityService').ensureSchemaAsync()],
+    ['vote', () => require('./services/voteService').ensureSchemaAsync()],
     ['cmsAuth', () => require('./services/cmsAuthService').ensureSchemaAsync()],
   ]
   for (const [name, fn] of steps) {

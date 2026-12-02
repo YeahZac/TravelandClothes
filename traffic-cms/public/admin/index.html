@@ -764,6 +764,7 @@
         <button class="nav" data-view="articles">文章 / 公告</button>
         <button class="nav" data-view="copy">文案合规</button>
         <button class="nav" data-view="activities">活动管理</button>
+        <button class="nav" data-view="votes">网络投票</button>
         <button class="nav" data-view="shell">品牌 / Tab / 模块</button>
         <button class="nav" data-view="icons">图标素材</button>
       </div>
@@ -780,7 +781,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-act-finance-stats-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-v1</div>
   </aside>
 
   <div class="workspace">
@@ -880,7 +881,7 @@
         <div class="subview active" data-sub="list">
           <div class="card">
             <div class="toolbar">
-              <p class="hint" style="margin:0;flex:1">影响首页/商城 <code>banner_swiper</code>。发布后小程序轮播更新。建议图 750×320。</p>
+              <p class="hint" style="margin:0;flex:1">影响首页/商城 <code>banner_swiper</code>，以及活动 Tab（page=activity，小程序直接拉 Banner 接口）。建议图 750×320。</p>
               <button type="button" class="primary" id="btnBnAdd">新增 Banner</button>
             </div>
             <div id="bnTable"></div>
@@ -896,7 +897,7 @@
             <div class="form-grid">
               <div><label>ID</label><input id="bnId" placeholder="home_b4" /></div>
               <div><label>页面</label>
-                <select id="bnPage"><option value="home">首页 home</option><option value="mall">商城 mall</option></select>
+                <select id="bnPage"><option value="home">首页 home</option><option value="mall">商城 mall</option><option value="activity">活动 activity</option></select>
               </div>
               <div><label>标题</label><input id="bnTitle" /></div>
               <div><label>副标题</label><input id="bnSub" /></div>
@@ -1424,6 +1425,42 @@
               <button type="button" class="primary" id="btnActSave">保存活动</button>
               <button type="button" class="ghost" data-back="activities">取消</button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 网络投票 -->
+      <section class="panel" id="view-votes">
+        <div class="subview active" data-sub="list">
+          <div class="card">
+            <div class="toolbar">
+              <h2 style="margin:0;flex:1">网络投票</h2>
+              <input id="voteQ" placeholder="搜标题/ID" style="min-width:180px" />
+              <button type="button" id="btnVoteSearch">查询</button>
+              <button type="button" class="ghost" id="btnVoteReload">刷新</button>
+            </div>
+            <p class="hint">小程序端用户可创建投票并开放报名；此处按组织隔离查看、强制下架，并审核选手投稿（含私密字段）。</p>
+            <div id="voteTable" class="muted" style="margin-top:10px">进入本页后自动加载</div>
+          </div>
+        </div>
+        <div class="subview" data-sub="entries">
+          <div class="card">
+            <div class="edit-head">
+              <button type="button" class="ghost" data-back="votes" id="btnVoteEntryBack">← 返回列表</button>
+              <h2 id="voteEntryTitle">选手投稿</h2>
+            </div>
+            <input type="hidden" id="voteEntryCampaignId" value="" />
+            <div class="toolbar">
+              <select id="voteEntryAudit">
+                <option value="">全部</option>
+                <option value="pending">待审核</option>
+                <option value="approved">已通过</option>
+                <option value="rejected">已拒绝</option>
+              </select>
+              <button type="button" class="ghost" id="btnVoteEntryReload">刷新</button>
+              <button type="button" class="primary" id="btnVoteEntryExport">导出 CSV</button>
+            </div>
+            <div id="voteEntryTable" class="muted" style="margin-top:10px">加载中…</div>
           </div>
         </div>
       </section>
@@ -2664,6 +2701,7 @@
       audit: '操作审计',
       galaHosts: 'B端抽奖用户',
       activities: '活动管理',
+      votes: '网络投票',
       staff: '账号与权限',
     }
 
@@ -2674,7 +2712,7 @@
       products: '兑换经营', mall: '兑换经营', gifts: '兑换经营',
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
-      banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', activities: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
+      banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', activities: '内容与壳层', votes: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
       entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', staff: '系统设置',
     }
 
@@ -3138,6 +3176,7 @@
         rules: loadShellBundle,
         jar: loadShellBundle,
         activities: loadActivities,
+        votes: loadVotes,
         shell: loadShellBundle,
         entries: loadShellBundle,
         icons: loadIcons,
@@ -4427,6 +4466,8 @@
       { key: 'home', name: '首页', path: '/pages/home/index' },
       { key: 'mall', name: '优享商城', path: '/pages/mall/index' },
       { key: 'festival', name: '汉服节', path: '/pages/festival/index' },
+      { key: 'activity', name: '活动', path: '/pages/activity/list' },
+      { key: 'vote_create', name: '创建投票', path: '/pages/vote/create' },
       { key: 'energy', name: '每日任务', path: '/pages/energy/index' },
       { key: 'mine', name: '我的', path: '/pages/mine/index' },
       { key: 'lottery', name: '幸运抽奖', path: '/pages/lottery/index' },
@@ -6961,6 +7002,130 @@
     document.getElementById('btnActSearch') && (document.getElementById('btnActSearch').onclick = () => loadActivities().catch((e) => toast(e.message)))
     document.getElementById('btnActReload') && (document.getElementById('btnActReload').onclick = () => loadActivities().catch((e) => toast(e.message)))
     document.getElementById('btnActNew') && (document.getElementById('btnActNew').onclick = () => openActivityEdit(0).catch((e) => toast(e.message)))
+
+    let voteEntryMeta = { id: 0, title: '' }
+
+    async function loadVotes() {
+      const panel = document.getElementById('view-votes')
+      if (panel) panel.querySelectorAll('.subview').forEach((s) => s.classList.toggle('active', s.dataset.sub === 'list'))
+      const q = (document.getElementById('voteQ') || {}).value || ''
+      const data = await api(`/api/traffic/v1/admin/votes?q=${encodeURIComponent(String(q).trim())}&page=1&pageSize=50`)
+      const box = document.getElementById('voteTable')
+      if (!box) return
+      box.innerHTML = `
+        <div style="overflow:auto"><table>
+          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>状态</th><th>报名/票/浏览</th><th>待审</th><th>时间</th><th>操作</th></tr></thead>
+          <tbody>${(data.list || []).map((c) => `
+            <tr>
+              <td>${c.id}</td>
+              <td>${c.coverUrl ? `<img src="${esc(c.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
+              <td><b>${esc(c.title)}</b><div class="muted">创建者#${c.ownerUserId || 0}</div></td>
+              <td><span class="badge ${c.status === 'on' ? 'on' : 'off'}">${esc(c.status)} · ${esc(c.phaseText || '')}</span></td>
+              <td>${Number(c.entryCount || 0)} / ${Number(c.voteCount || 0)} / ${Number(c.viewCount || 0)}</td>
+              <td>${Number(c.pendingCount || 0)}</td>
+              <td class="muted">${esc(shortTime(c.voteStartAt))} ~ ${esc(shortTime(c.voteEndAt))}</td>
+              <td>
+                <button type="button" class="ghost" data-vote-entries="${c.id}" data-vote-title="${esc(c.title || '')}">选手</button>
+                <button type="button" class="ghost" data-vote-toggle="${c.id}" data-st="${c.status === 'on' ? 'off' : 'on'}">${c.status === 'on' ? '下架' : '上架'}</button>
+              </td>
+            </tr>`).join('') || '<tr><td colspan="8">暂无投票活动</td></tr>'}
+          </tbody></table></div>
+        <p class="muted">共 ${Number(data.total || 0)} 场</p>`
+      box.querySelectorAll('[data-vote-entries]').forEach((b) => {
+        b.onclick = () => openVoteEntries(Number(b.dataset.voteEntries), b.dataset.voteTitle || '').catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-vote-toggle]').forEach((b) => {
+        b.onclick = async () => {
+          const next = b.dataset.st
+          if (next === 'off' && !confirm('确认下架？小程序列表将不可见。')) return
+          await api(`/api/traffic/v1/admin/votes/${b.dataset.voteToggle}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: next }),
+          })
+          toast(next === 'on' ? '已上架' : '已下架')
+          loadVotes().catch((e) => toast(e.message))
+        }
+      })
+    }
+
+    async function openVoteEntries(id, title) {
+      const vid = Number(id)
+      if (!vid) throw new Error('缺少 id')
+      voteEntryMeta = { id: vid, title: String(title || '') }
+      document.getElementById('voteEntryCampaignId').value = String(vid)
+      const h = document.getElementById('voteEntryTitle')
+      if (h) h.textContent = voteEntryMeta.title ? `选手 · ${voteEntryMeta.title}` : `选手 · #${vid}`
+      showSub('votes', 'entries')
+      await loadVoteEntries(vid)
+    }
+
+    async function loadVoteEntries(campaignId) {
+      const aid = Number(campaignId || (document.getElementById('voteEntryCampaignId') || {}).value || 0)
+      if (!aid) return
+      const audit = (document.getElementById('voteEntryAudit') || {}).value || ''
+      const data = await api(
+        `/api/traffic/v1/admin/votes/${aid}/entries?auditStatus=${encodeURIComponent(audit)}&page=1&pageSize=100`
+      )
+      const box = document.getElementById('voteEntryTable')
+      if (!box) return
+      const auditLab = (s) => ({ pending: '待审核', approved: '已通过', rejected: '已拒绝' }[s] || s)
+      box.innerHTML = `
+        <div style="overflow:auto"><table>
+          <thead><tr><th>编号</th><th>封面</th><th>名称</th><th>票数</th><th>私密</th><th>审核</th><th>时间</th><th>操作</th></tr></thead>
+          <tbody>${(data.list || []).map((e) => `
+            <tr>
+              <td>${e.entryNo}</td>
+              <td>${e.coverUrl ? `<img src="${esc(e.coverUrl)}" style="width:48px;height:48px;object-fit:cover;border-radius:6px" />` : '—'}</td>
+              <td>${esc(e.name)}<div class="muted">#${e.id}</div></td>
+              <td>${Number(e.voteCount || 0)}</td>
+              <td style="font-size:12px">${esc(e.phone || '—')} / ${esc(e.wechat || '—')}</td>
+              <td><span class="badge ${e.auditStatus === 'approved' ? 'on' : e.auditStatus === 'rejected' ? 'off' : ''}">${esc(auditLab(e.auditStatus))}</span></td>
+              <td>${esc(shortTime(e.createdAt))}</td>
+              <td>
+                ${e.auditStatus === 'pending' ? `<button type="button" data-ve-audit="${e.id}" data-st="approved">通过</button>
+                <button type="button" class="ghost" data-ve-audit="${e.id}" data-st="rejected">拒绝</button>` : '<span class="muted">—</span>'}
+              </td>
+            </tr>`).join('') || '<tr><td colspan="8">暂无投稿</td></tr>'}
+          </tbody></table></div>`
+      box.querySelectorAll('[data-ve-audit]').forEach((b) => {
+        b.onclick = async () => {
+          await api(`/api/traffic/v1/admin/vote-entries/${b.dataset.veAudit}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ auditStatus: b.dataset.st }),
+          })
+          toast(b.dataset.st === 'approved' ? '已通过' : '已拒绝')
+          loadVoteEntries(aid).catch((e) => toast(e.message))
+        }
+      })
+    }
+
+    async function exportVoteEntriesCsv() {
+      const aid = Number((document.getElementById('voteEntryCampaignId') || {}).value || voteEntryMeta.id || 0)
+      if (!aid) return toast('请先进入选手页')
+      const audit = (document.getElementById('voteEntryAudit') || {}).value || ''
+      const data = await api(
+        `/api/traffic/v1/admin/votes/${aid}/entries?auditStatus=${encodeURIComponent(audit)}&page=1&pageSize=500`
+      )
+      const head = ['报名ID', '编号', '名称', '票数', '审核', '手机', '微信', '时间']
+      const rows = [head]
+      ;(data.list || []).forEach((e) => {
+        rows.push([e.id, e.entryNo, e.name || '', e.voteCount || 0, e.auditStatus || '', e.phone || '', e.wechat || '', e.createdAt || ''])
+      })
+      const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `vote-${aid}-entries.csv`
+      a.click()
+      URL.revokeObjectURL(a.href)
+      toast(`已导出 ${(data.list || []).length} 条`)
+    }
+
+    document.getElementById('btnVoteSearch') && (document.getElementById('btnVoteSearch').onclick = () => loadVotes().catch((e) => toast(e.message)))
+    document.getElementById('btnVoteReload') && (document.getElementById('btnVoteReload').onclick = () => loadVotes().catch((e) => toast(e.message)))
+    document.getElementById('btnVoteEntryReload') && (document.getElementById('btnVoteEntryReload').onclick = () => loadVoteEntries().catch((e) => toast(e.message)))
+    document.getElementById('voteEntryAudit') && (document.getElementById('voteEntryAudit').onchange = () => loadVoteEntries().catch((e) => toast(e.message)))
+    document.getElementById('btnVoteEntryExport') && (document.getElementById('btnVoteEntryExport').onclick = () => exportVoteEntriesCsv().catch((e) => toast(e.message)))
     document.getElementById('btnActAddTicket') && (document.getElementById('btnActAddTicket').onclick = () => {
       actDraftTickets.push({ name: '', priceYuan: 0, needAudit: false, auditHint: '订购此票种需要主办方审核', stock: 9999 })
       renderActTickets()
