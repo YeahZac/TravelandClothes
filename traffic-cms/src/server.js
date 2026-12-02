@@ -290,6 +290,17 @@ app.post(
   })
 )
 
+app.patch(
+  '/api/traffic/v1/admin/organizations/:id',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.updateOrganization(req.params.id, req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
 /** 系统设置 · B端用户（非运营组织 + /qmyx 账号，仅本组织活动） */
 app.get(
   '/api/traffic/v1/admin/bend-users',
@@ -3337,6 +3348,19 @@ app.put(
 )
 /** —— 活动（C 端） —— */
 app.get(
+  '/api/traffic/v1/organizations/:id',
+  wrap(async (req, res) => {
+    try {
+      const org = require('./services/cmsAuthService').getOrganizationPublic(Number(req.params.id))
+      if (!org) return fail(res, 404, '主办方不存在')
+      ok(res, { organization: org })
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.get(
   '/api/traffic/v1/activities',
   wrap(async (req, res) => {
     try {
@@ -3345,6 +3369,7 @@ app.get(
         require('./services/activityService').listPublic({
           page: Number(req.query.page || 1),
           pageSize: Number(req.query.pageSize || 20),
+          organizationId: Number(req.query.organizationId || 0) || undefined,
         })
       )
     } catch (e) {
@@ -3931,6 +3956,29 @@ app.patch(
       )
     } catch (e) {
       fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/votes',
+  adminSync((req, res) => {
+    try {
+      ok(res, require('./services/voteService').upsertCampaignAdmin(req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '创建失败')
+    }
+  })
+)
+
+app.put(
+  '/api/traffic/v1/admin/votes/:id',
+  adminSync((req, res) => {
+    try {
+      const body = Object.assign({}, req.body || {}, { id: Number(req.params.id) })
+      ok(res, require('./services/voteService').upsertCampaignAdmin(body, req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
     }
   })
 )

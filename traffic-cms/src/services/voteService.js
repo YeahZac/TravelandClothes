@@ -1029,6 +1029,148 @@ function setCampaignStatusAdmin(id, status, actor = null) {
   return mapCampaignAdmin(db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(id)))
 }
 
+/** 运营台创建/编辑投票（归属当前或指定组织） */
+function upsertCampaignAdmin(body = {}, actor = null) {
+  ensureSchema()
+  if (!actor) throw new Error('未登录')
+  const id = Number(body.id || 0)
+  const now = nowIso()
+  let organizationId = 0
+  const isOps = !!(actor.isOpsOrg || actor.isSuper || actor.isOps)
+  if (!isOps) {
+    organizationId = Number(actor.organizationId) || 0
+  } else {
+    organizationId = Number(body.organizationId || body.organization_id || actor.organizationId) || 0
+  }
+  if (!organizationId) throw new Error('请选择所属组织')
+
+  if (id) {
+    const exist = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(id)
+    if (!exist) throw new Error('投票活动不存在')
+    assertCampaignActorAccess(exist, actor)
+    organizationId = Number(exist.organization_id) || organizationId
+  }
+
+  const title = String(body.title || '').trim()
+  if (!title) throw new Error('请填写投票标题')
+  const fields = normalizeFields(body.fields || defaultFieldsJson())
+  const status = body.publish || body.status === 'on' ? 'on' : body.status === 'off' ? 'off' : 'draft'
+  if (status === 'on' && (!body.voteStartAt || !body.voteEndAt)) {
+    throw new Error('上架前请设置投票起止时间')
+  }
+
+  const payload = {
+    title: title.slice(0, 120),
+    cover_url: mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim(),
+    theme_color: String(body.themeColor || '#3B82F6').slice(0, 32),
+    intro_html: String(body.introHtml || ''),
+    announcement: String(body.announcement || '').slice(0, 100),
+    vote_start_at: String(body.voteStartAt || ''),
+    vote_end_at: String(body.voteEndAt || ''),
+    reg_enabled: body.regEnabled === false || body.regEnabled === 0 ? 0 : 1,
+    reg_start_at: String(body.regStartAt || body.voteStartAt || ''),
+    reg_end_at: String(body.regEndAt || body.voteEndAt || ''),
+    group_enabled: body.groupEnabled ? 1 : 0,
+    fields_json: JSON.stringify(fields),
+    vote_period: body.votePeriod === 'total' ? 'total' : 'daily',
+    vote_limit: Math.max(1, Math.min(100, Number(body.voteLimit) || 3)),
+    multi_select: body.multiSelect ? 1 : 0,
+    anti_cheat: body.antiCheat === false || body.antiCheat === 0 ? 0 : 1,
+    region_limit: String(body.regionLimit || '全国').slice(0, 64),
+    default_sort: ['latest', 'votes', 'no'].includes(body.defaultSort) ? body.defaultSort : 'latest',
+    hide_votes: body.hideVotes ? 1 : 0,
+    hide_rank: body.hideRank ? 1 : 0,
+    vote_btn_text: String(body.voteBtnText || '投票').slice(0, 16),
+    vote_unit: String(body.voteUnit || '票').slice(0, 8),
+    status: status === 'on' || status === 'off' ? status : 'draft',
+    organization_id: organizationId,
+  }
+
+  let campaignId = id
+  if (!id) {
+    const info = db()
+      .prepare(
+        `INSERT INTO vote_campaign (
+          title, cover_url, theme_color, intro_html, announcement,
+          vote_start_at, vote_end_at, reg_enabled, reg_start_at, reg_end_at,
+          group_enabled, fields_json, vote_period, vote_limit, multi_select,
+          anti_cheat, region_limit, default_sort, hide_votes, hide_rank,
+          vote_btn_text, vote_unit, status, view_count, owner_user_id, organization_id,
+          created_at, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?)`
+      )
+      .run(
+        payload.title,
+        payload.cover_url,
+        payload.theme_color,
+        payload.intro_html,
+        payload.announcement,
+        payload.vote_start_at,
+        payload.vote_end_at,
+        payload.reg_enabled,
+        payload.reg_start_at,
+        payload.reg_end_at,
+        payload.group_enabled,
+        payload.fields_json,
+        payload.vote_period,
+        payload.vote_limit,
+        payload.multi_select,
+        payload.anti_cheat,
+        payload.region_limit,
+        payload.default_sort,
+        payload.hide_votes,
+        payload.hide_rank,
+        payload.vote_btn_text,
+        payload.vote_unit,
+        payload.status,
+        payload.organization_id,
+        now,
+        now
+      )
+    campaignId = Number(info.lastInsertRowid)
+  } else {
+    db()
+      .prepare(
+        `UPDATE vote_campaign SET
+          title=?, cover_url=?, theme_color=?, intro_html=?, announcement=?,
+          vote_start_at=?, vote_end_at=?, reg_enabled=?, reg_start_at=?, reg_end_at=?,
+          group_enabled=?, fields_json=?, vote_period=?, vote_limit=?, multi_select=?,
+          anti_cheat=?, region_limit=?, default_sort=?, hide_votes=?, hide_rank=?,
+          vote_btn_text=?, vote_unit=?, status=?, organization_id=?, updated_at=?
+         WHERE id=?`
+      )
+      .run(
+        payload.title,
+        payload.cover_url,
+        payload.theme_color,
+        payload.intro_html,
+        payload.announcement,
+        payload.vote_start_at,
+        payload.vote_end_at,
+        payload.reg_enabled,
+        payload.reg_start_at,
+        payload.reg_end_at,
+        payload.group_enabled,
+        payload.fields_json,
+        payload.vote_period,
+        payload.vote_limit,
+        payload.multi_select,
+        payload.anti_cheat,
+        payload.region_limit,
+        payload.default_sort,
+        payload.hide_votes,
+        payload.hide_rank,
+        payload.vote_btn_text,
+        payload.vote_unit,
+        payload.status,
+        payload.organization_id,
+        now,
+        campaignId
+      )
+  }
+  return getAdmin(campaignId, actor)
+}
+
 function listEntriesAdmin(campaignId, { auditStatus = '', page = 1, pageSize = 50, actor = null } = {}) {
   ensureSchema()
   const camp = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(campaignId))
@@ -1074,6 +1216,7 @@ module.exports = {
   listAdmin,
   getAdmin,
   setCampaignStatusAdmin,
+  upsertCampaignAdmin,
   listEntriesAdmin,
   defaultFieldsJson,
 }

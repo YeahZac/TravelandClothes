@@ -33,7 +33,7 @@
           </view>
         </view>
 
-        <view class="org" v-if="activity.organizer && activity.organizer.name">
+        <view class="org" v-if="activity.organizer && activity.organizer.name" @click="goOrganizer">
           <view class="org-logo-wrap">
             <CmsImage
               class="org-logo"
@@ -49,6 +49,7 @@
             </view>
             <text class="org-s">{{ activity.organizer.acts || 0 }} 场活动 · {{ activity.organizer.fans || 0 }} 粉丝</text>
           </view>
+          <text class="org-more">详情</text>
         </view>
 
         <view class="reg-proof" v-if="activity.registerCount">
@@ -93,7 +94,7 @@
     </scroll-view>
 
     <view class="dock">
-      <view class="dock-i">
+      <view class="dock-i" @click="goOrganizer">
         <text class="dock-ico">主</text>
         <text class="dock-lab">主办方</text>
       </view>
@@ -105,6 +106,7 @@
     </view>
   </view>
   <view v-else class="tip">{{ err || '加载中…' }}</view>
+  <LoginSheet />
 </template>
 
 <script setup>
@@ -112,8 +114,9 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { request } from '../../api/request.js'
 import { requireAuth } from '../../utils/loginGate.js'
-import { usePageShare } from '../../utils/share.js'
+import { usePageShare, buildInviteQuery } from '../../utils/share.js'
 import CmsImage from '../../components/CmsImage.vue'
+import LoginSheet from '../../components/LoginSheet.vue'
 
 const tab = ref('act')
 const scrollId = ref('')
@@ -138,9 +141,23 @@ const visibleTabs = computed(() => {
   return tabs
 })
 
-usePageShare({
-  title: () => (activity.value && activity.value.title) || '活动详情',
-  path: () => `/pages/activity/detail?id=${actId}`,
+/** 好友：path 直达详情；朋友圈：当前页 + query 带 id（微信限制不能自定义 path） */
+usePageShare(() => {
+  const a = activity.value || {}
+  const id = actId || a.id || ''
+  const title = String(a.title || '').trim() || '活动详情'
+  const inviteQ = buildInviteQuery({ channel: 'share_activity', from: 'activity_detail' })
+  const cover = String(a.coverUrl || '')
+  return {
+    channel: 'share_activity',
+    title,
+    path: id
+      ? `/pages/activity/detail?id=${encodeURIComponent(id)}&${inviteQ}`
+      : undefined,
+    query: id ? `id=${encodeURIComponent(id)}` : '',
+    imageUrl: /^https?:\/\//i.test(cover) ? cover : '',
+    from: 'activity_detail',
+  }
 })
 
 function switchTab(k) {
@@ -166,6 +183,16 @@ async function load() {
 
 function goDetail(id) {
   uni.redirectTo({ url: `/pages/activity/detail?id=${id}` })
+}
+
+function goOrganizer() {
+  const a = activity.value || {}
+  const oid = Number((a.organizer && a.organizer.id) || a.organizationId || 0)
+  if (!oid) {
+    uni.showToast({ title: '暂无主办方资料', icon: 'none' })
+    return
+  }
+  uni.navigateTo({ url: `/pages/activity/organizer?id=${oid}` })
 }
 
 function goRegister() {
@@ -231,6 +258,7 @@ onLoad((q) => {
 .org-name { font-size: 28rpx; font-weight: 700; }
 .org-v { font-size: 18rpx; background: #2f6fe8; padding: 2rpx 8rpx; border-radius: 6rpx; }
 .org-s { margin-top: 6rpx; font-size: 22rpx; color: rgba(255,255,255,.65); }
+.org-more { font-size: 22rpx; color: rgba(255,255,255,.55); flex-shrink: 0; }
 .reg-proof { padding: 8rpx 28rpx 18rpx; font-size: 24rpx; color: #666; background: #fff; }
 .sec { margin-top: 16rpx; background: #fff; padding: 24rpx 28rpx; }
 .sec-h { display: block; font-size: 32rpx; font-weight: 750; margin-bottom: 16rpx; }

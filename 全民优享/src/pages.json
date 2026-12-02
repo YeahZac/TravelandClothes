@@ -61,6 +61,14 @@
       }
     },
     {
+      "path": "pages/activity/organizer",
+      "style": {
+        "navigationBarTitleText": "主办方",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
       "path": "pages/activity/tickets",
       "style": {
         "navigationBarTitleText": "选择票种",

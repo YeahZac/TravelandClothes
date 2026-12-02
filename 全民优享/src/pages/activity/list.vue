@@ -1,72 +1,94 @@
 <template>
   <view class="page">
     <view class="nav" :style="{ paddingTop: statusBar + 'px' }">
-      <text class="nav-t">活动</text>
+      <view class="seg">
+        <view
+          v-for="(t, i) in tabs"
+          :key="t.key"
+          class="seg-item"
+          :class="{ on: subIndex === i }"
+          @click="switchTab(i)"
+        >
+          <text class="seg-txt">{{ t.label }}</text>
+          <view v-if="subIndex === i" class="seg-line" />
+        </view>
+      </view>
     </view>
 
     <view v-if="banners.length" class="banner-wrap">
-      <swiper class="banner" circular autoplay :interval="4000" indicator-dots indicator-color="rgba(255,255,255,.35)" indicator-active-color="#ffffff">
+      <swiper
+        class="banner"
+        circular
+        autoplay
+        :interval="4000"
+        indicator-dots
+        indicator-color="rgba(255,255,255,.35)"
+        indicator-active-color="#ffffff"
+      >
         <swiper-item v-for="item in banners" :key="item.id" @click="onBanner(item)">
           <view class="banner-card">
-            <CmsImage v-if="item.imageUrl" class="banner-img" :src="item.imageUrl" mode="aspectFill" :show-placeholder="false" />
+            <CmsImage
+              v-if="item.imageUrl"
+              class="banner-img"
+              :src="item.imageUrl"
+              mode="aspectFill"
+              :show-placeholder="false"
+            />
           </view>
         </swiper-item>
       </swiper>
     </view>
 
-    <view class="tabs">
-      <view class="tab" :class="{ on: sub === 'reg' }" @click="sub = 'reg'">活动报名</view>
-      <view class="tab" :class="{ on: sub === 'vote' }" @click="sub = 'vote'">网络投票</view>
-    </view>
+    <swiper class="pane-swiper" :current="subIndex" :style="{ height: scrollH + 'px' }" @change="onPaneChange">
+      <!-- 活动报名 -->
+      <swiper-item>
+        <scroll-view scroll-y class="list" :style="{ height: scrollH + 'px' }" @scrolltolower="loadMoreReg">
+          <view v-if="regLoading" class="tip">加载中…</view>
+          <view v-else-if="!regList.length" class="empty">暂无活动</view>
+          <view v-for="item in regList" :key="item.id" class="row" @click="goActDetail(item.id)">
+            <view class="thumb-wrap">
+              <CmsImage class="thumb" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
+            </view>
+            <view class="meta">
+              <view class="title-row">
+                <text v-if="item.badge" class="badge hot">{{ item.badge }}</text>
+                <text class="title">{{ item.title }}</text>
+              </view>
+              <text class="line time">{{ item.dateText }}</text>
+              <text class="line">{{ item.regionText }}</text>
+              <view class="bottom">
+                <text class="price">{{ item.priceText }}</text>
+                <text v-if="item.statusLabel" class="status">{{ item.statusLabel }}</text>
+              </view>
+            </view>
+          </view>
+          <view class="safe" />
+        </scroll-view>
+      </swiper-item>
 
-    <!-- 活动报名 -->
-    <view v-if="sub === 'reg'">
-      <view v-if="regLoading" class="tip">加载中…</view>
-      <view v-else-if="!regList.length" class="empty">暂无活动</view>
-      <scroll-view v-else scroll-y class="list" :style="{ height: scrollH + 'px' }" @scrolltolower="loadMoreReg">
-        <view v-for="item in regList" :key="item.id" class="row" @click="goActDetail(item.id)">
-          <view class="thumb-wrap">
-            <CmsImage class="thumb" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
+      <!-- 网络投票 -->
+      <swiper-item>
+        <scroll-view scroll-y class="vote-list" :style="{ height: scrollH + 'px' }" @scrolltolower="loadMoreVote">
+          <view class="vote-tools">
+            <button class="create-btn" size="mini" @click="goCreate">创建投票</button>
+            <button class="ghost-btn" size="mini" @click="goMyVotes">我创建的</button>
           </view>
-          <view class="meta">
-            <view class="title-row">
-              <text v-if="item.badge" class="badge hot">{{ item.badge }}</text>
-              <text class="title">{{ item.title }}</text>
-            </view>
-            <text class="line">{{ item.dateText }}</text>
-            <text class="line">{{ item.regionText }}</text>
-            <view class="bottom">
-              <text class="price">{{ item.priceText }}</text>
-              <text v-if="item.statusLabel" class="status">{{ item.statusLabel }}</text>
+          <view v-if="voteLoading" class="tip">加载中…</view>
+          <view v-else-if="!voteList.length" class="empty">暂无投票活动</view>
+          <view v-for="item in voteList" :key="item.id" class="vote-card" @click="goVoteHome(item.id)">
+            <CmsImage class="vote-cover" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
+            <view class="vote-body">
+              <text class="vote-title">{{ item.title }}</text>
+              <view class="vote-foot">
+                <text class="vote-tag">{{ item.categoryLabel || '活动评选' }}</text>
+                <text class="vote-pv">{{ item.viewCount || 0 }}次浏览</text>
+              </view>
             </view>
           </view>
-        </view>
-        <view class="safe" />
-      </scroll-view>
-    </view>
-
-    <!-- 网络投票 -->
-    <view v-else>
-      <view class="vote-tools">
-        <button class="create-btn" size="mini" @click="goCreate">创建投票</button>
-        <button class="ghost-btn" size="mini" @click="goMyVotes">我创建的</button>
-      </view>
-      <view v-if="voteLoading" class="tip">加载中…</view>
-      <view v-else-if="!voteList.length" class="empty">暂无投票活动</view>
-      <scroll-view v-else scroll-y class="vote-list" :style="{ height: scrollH + 'px' }" @scrolltolower="loadMoreVote">
-        <view v-for="item in voteList" :key="item.id" class="vote-card" @click="goVoteHome(item.id)">
-          <CmsImage class="vote-cover" :src="item.coverUrl" mode="aspectFill" :show-placeholder="true" />
-          <view class="vote-body">
-            <text class="vote-title">{{ item.title }}</text>
-            <view class="vote-foot">
-              <text class="vote-tag">{{ item.categoryLabel || '活动评选' }}</text>
-              <text class="vote-pv">{{ item.viewCount || 0 }}次浏览</text>
-            </view>
-          </view>
-        </view>
-        <view class="safe" />
-      </scroll-view>
-    </view>
+          <view class="safe" />
+        </scroll-view>
+      </swiper-item>
+    </swiper>
 
     <RewardPopup />
     <LoginSheet />
@@ -89,9 +111,14 @@ import { requireAuth } from '../../utils/loginGate.js'
 
 usePageShare({ title: '活动' })
 
+const tabs = [
+  { key: 'reg', label: '活动报名' },
+  { key: 'vote', label: '网络投票' },
+]
+
 const statusBar = ref(20)
 const scrollH = ref(500)
-const sub = ref('reg')
+const subIndex = ref(0)
 const banners = ref([])
 
 const regList = ref([])
@@ -114,9 +141,19 @@ try {
 function recalcScroll() {
   try {
     const sys = uni.getSystemInfoSync()
-    const top = statusBar.value + 44 + (banners.value.length ? 160 : 0) + 52 + (sub.value === 'vote' ? 48 : 0)
-    scrollH.value = Math.max(280, (sys.windowHeight || 700) - top)
+    const navH = statusBar.value + 48
+    const bannerH = banners.value.length ? 168 : 0
+    scrollH.value = Math.max(280, (sys.windowHeight || 700) - navH - bannerH)
   } catch (_) {}
+}
+
+function switchTab(i) {
+  subIndex.value = Number(i) || 0
+}
+
+function onPaneChange(e) {
+  const i = Number(e && e.detail && e.detail.current)
+  if (Number.isFinite(i)) subIndex.value = i
 }
 
 async function loadBanners() {
@@ -208,66 +245,72 @@ function onBanner(item) {
   if (item && item.linkKey) openLink(item.linkKey)
 }
 
-watch(sub, (v) => {
-  recalcScroll()
-  if (v === 'vote' && !voteList.value.length) fetchVote(true)
+watch(subIndex, (v) => {
+  if (v === 1 && !voteList.value.length) fetchVote(true)
 })
 
 onShow(() => {
   syncTabBar()
   loadBanners()
-  if (sub.value === 'reg') fetchReg(true)
+  if (subIndex.value === 0) fetchReg(true)
   else fetchVote(true)
 })
 bindPullRefresh(() => {
   loadBanners()
-  if (sub.value === 'reg') return fetchReg(true)
+  if (subIndex.value === 0) return fetchReg(true)
   return fetchVote(true)
 })
 </script>
 
 <style scoped>
 .page { min-height: 100vh; background: #f5f6f8; }
-.nav { padding: 8px 16px 12px; background: #fff; }
-.nav-t { font-size: 34rpx; font-weight: 700; color: #111; }
-.banner-wrap { padding: 12rpx 24rpx 0; background: #fff; }
+.nav { background: #fff; padding: 0 24rpx 0; border-bottom: 1px solid #f0f0f0; }
+.seg {
+  display: flex; align-items: flex-end; justify-content: center; gap: 56rpx;
+  height: 88rpx; padding-bottom: 0;
+}
+.seg-item {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; height: 88rpx; min-width: 120rpx;
+}
+.seg-txt { font-size: 32rpx; color: #8a8a8a; font-weight: 500; line-height: 1.2; }
+.seg-item.on .seg-txt { color: #111; font-weight: 700; font-size: 34rpx; }
+.seg-line {
+  position: absolute; bottom: 10rpx; width: 36rpx; height: 6rpx; border-radius: 999rpx;
+  background: #e11d48;
+}
+.banner-wrap { padding: 16rpx 24rpx 8rpx; background: #fff; }
 .banner { height: 280rpx; width: 100%; }
 .banner-card {
   height: 280rpx; border-radius: 28rpx; overflow: hidden; background: #dfe5ee; position: relative;
 }
 .banner-img { position: absolute; inset: 0; width: 100%; height: 100%; }
-.tabs {
-  display: flex; gap: 8rpx; padding: 16rpx 24rpx; background: #fff;
-  border-bottom: 1px solid #f0f0f0;
-}
-.tab {
-  flex: 1; text-align: center; padding: 16rpx 0; font-size: 28rpx; color: #666;
-  border-radius: 999rpx; background: #f3f4f6;
-}
-.tab.on { color: #fff; background: #2b2520; font-weight: 600; }
+.pane-swiper { width: 100%; background: #fff; }
 .tip, .empty { padding: 80rpx 32rpx; text-align: center; color: #999; font-size: 28rpx; }
-.list { padding: 8rpx 24rpx 0; background: #fff; }
+.list { padding: 8rpx 24rpx 0; background: #fff; box-sizing: border-box; }
 .row {
-  display: flex; gap: 20rpx; padding: 22rpx 0;
+  display: flex; gap: 22rpx; padding: 28rpx 0;
   border-bottom: 1px solid #f2f2f2;
+  min-height: 220rpx;
 }
-.thumb-wrap { position: relative; width: 220rpx; height: 148rpx; flex-shrink: 0; }
-.thumb { width: 100%; height: 100%; border-radius: 12rpx; background: #f3f3f3; }
-.meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.thumb-wrap { position: relative; width: 240rpx; height: 200rpx; flex-shrink: 0; }
+.thumb { width: 100%; height: 100%; border-radius: 16rpx; background: #f3f3f3; }
+.meta { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 2rpx 0; }
 .title-row { display: flex; align-items: flex-start; gap: 8rpx; }
 .badge {
   flex-shrink: 0; font-size: 20rpx; padding: 2rpx 8rpx; border-radius: 6rpx;
-  background: #ff6b35; color: #fff;
+  background: #ff6b35; color: #fff; margin-top: 4rpx;
 }
-.title { font-size: 28rpx; font-weight: 600; color: #111; line-height: 1.35; }
-.line { font-size: 22rpx; color: #888; margin-top: 6rpx; }
-.bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
-.price { font-size: 26rpx; color: #e85d04; font-weight: 600; }
+.title { font-size: 30rpx; font-weight: 600; color: #111; line-height: 1.4; }
+.line { font-size: 22rpx; color: #888; margin-top: 8rpx; line-height: 1.45; }
+.line.time { color: #666; font-size: 22rpx; }
+.bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 12rpx; }
+.price { font-size: 28rpx; color: #e85d04; font-weight: 600; }
 .status { font-size: 22rpx; color: #999; }
-.vote-tools { display: flex; gap: 16rpx; padding: 16rpx 24rpx; background: #fff; }
+.vote-tools { display: flex; gap: 16rpx; padding: 16rpx 24rpx 8rpx; background: #fff; }
 .create-btn { background: #3b82f6; color: #fff; border: none; }
 .ghost-btn { background: #fff; color: #3b82f6; border: 1px solid #3b82f6; }
-.vote-list { padding: 16rpx 24rpx; }
+.vote-list { padding: 0 24rpx 16rpx; box-sizing: border-box; background: #f5f6f8; }
 .vote-card {
   background: #fff; border-radius: 16rpx; overflow: hidden; margin-bottom: 20rpx;
   box-shadow: 0 2rpx 12rpx rgba(0,0,0,.04);
@@ -278,5 +321,5 @@ bindPullRefresh(() => {
 .vote-foot { display: flex; justify-content: space-between; margin-top: 16rpx; }
 .vote-tag { font-size: 22rpx; color: #999; }
 .vote-pv { font-size: 22rpx; color: #999; }
-.safe { height: 40rpx; }
+.safe { height: calc(24rpx + env(safe-area-inset-bottom)); }
 </style>

@@ -454,18 +454,18 @@ function weekdayCn(iso) {
 }
 
 function fmtListDate(startAt, endAt) {
-  const s = String(startAt || '')
-  const e = String(endAt || '')
-  const md = (x) => {
+  const fmt = (x) => {
     const d = new Date(Date.parse(x))
     if (!Number.isFinite(d.getTime())) return ''
-    return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
+    const md = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    return `${md} ${weekdayCn(x)} ${hm}`
   }
-  const a = md(s)
-  const b = md(e)
+  const a = fmt(startAt)
+  const b = fmt(endAt)
   if (!a) return ''
-  if (!b || a === b) return `${a} ${weekdayCn(s)}`.trim()
-  return `${a} ${weekdayCn(s)} - ${b} ${weekdayCn(e)}`.trim()
+  if (!b) return a
+  return `${a} - ${b}`
 }
 
 function fmtDetailTime(startAt, endAt) {
@@ -676,13 +676,43 @@ function mapActivityDetail(row, { userId = 0, forAdmin = false } = {}) {
     priceDisplay: computePriceDisplay(row, tickets),
     priceText: listPriceLabel(row, tickets),
     services: parseJson(row.services_json, []),
-    organizer: {
-      name: row.organizer_name || '',
-      logo: media(row.organizer_logo),
-      verified: !!Number(row.organizer_verified),
-      acts: countOrganizerActs(row.organizer_name),
-      fans: Number(row.organizer_fans) || 0,
-    },
+    organizer: (() => {
+      const oid = Number(row.organization_id) || 0
+      let org = null
+      if (oid) {
+        try {
+          org = require('./cmsAuthService').getOrganizationById(oid)
+        } catch (_) {}
+      }
+      const name = (org && org.name) || row.organizer_name || ''
+      const logo = (org && (org.logoUrl || org.logo)) || row.organizer_logo || ''
+      const fans = (org && org.fans != null ? Number(org.fans) : Number(row.organizer_fans)) || 0
+      return {
+        id: oid || 0,
+        name,
+        logo: media(logo),
+        verified: !!Number(row.organizer_verified) || !!(org && !org.isOps),
+        acts: oid
+          ? Number(
+              (() => {
+                try {
+                  return db()
+                    .prepare(`SELECT COUNT(*) AS n FROM activity WHERE organization_id=? AND status='on'`)
+                    .get(oid).n
+                } catch (_) {
+                  return countOrganizerActs(name)
+                }
+              })()
+            ) || 0
+          : countOrganizerActs(name),
+        fans,
+        intro: (org && org.intro) || '',
+        contactName: (org && org.contactName) || row.contact_name || '',
+        contactPhone: (org && org.contactPhone) || '',
+        contactWechat: (org && org.contactWechat) || '',
+      }
+    })(),
+    organizationId: Number(row.organization_id) || 0,
     detailHtml: row.detail_html || '',
     noticeHtml: row.notice_html || '',
     detailImages: normalizeDetailImages(parseJson(row.detail_images_json, [])).map(media),
@@ -712,17 +742,20 @@ function db() {
   return dbMod.open()
 }
 
-function listPublic({ page = 1, pageSize = 20 } = {}) {
+function listPublic({ page = 1, pageSize = 20, organizationId = 0 } = {}) {
   ensureSchema()
   const ps = Math.min(50, Math.max(5, Number(pageSize) || 20))
   const pg = Math.max(1, Number(page) || 1)
-  const total = db().prepare(`SELECT COUNT(*) AS n FROM activity WHERE status='on'`).get().n
+  const oid = Number(organizationId) || 0
+  const where = oid ? `status='on' AND organization_id=?` : `status='on'`
+  const args = oid ? [oid] : []
+  const total = db().prepare(`SELECT COUNT(*) AS n FROM activity WHERE ${where}`).get(...args).n
   const rows = db()
     .prepare(
-      `SELECT * FROM activity WHERE status='on'
+      `SELECT * FROM activity WHERE ${where}
        ORDER BY ${LIST_ORDER_SQL} LIMIT ? OFFSET ?`
     )
-    .all(ps, (pg - 1) * ps)
+    .all(...args, ps, (pg - 1) * ps)
   return { total, page: pg, pageSize: ps, list: rows.map(mapActivityListItem) }
 }
 
@@ -880,15 +913,10 @@ function upsertActivity(body = {}, actor = null) {
     price_max_yuan: Number(body.priceMaxYuan ?? body.price_max_yuan) || 0,
     price_display: '',
     services_json: JSON.stringify(Array.isArray(body.services) ? body.services : parseJson(body.services_json, [])),
-    organizer_name: String(body.organizerName || (body.organizer && body.organizer.name) || body.organizer_name || '').trim(),
-    organizer_logo: String(body.organizerLogo || (body.organizer && body.organizer.logo) || body.organizer_logo || '').trim(),
-    organizer_verified:
-      body.organizerVerified === false ||
-      (body.organizer && body.organizer.verified === false) ||
-      body.organizer_verified === 0
-        ? 0
-        : 1,
-    organizer_fans: Number(body.organizerFans ?? (body.organizer && body.organizer.fans) ?? body.organizer_fans) || 0,
+    organizer_name: '',
+    organizer_logo: '',
+    organizer_verified: 1,
+    organizer_fans: 0,
     detail_html: String(body.detailHtml || body.detail_html || ''),
     notice_html: String(body.noticeHtml || body.notice_html || ''),
     detail_images_json: JSON.stringify(
@@ -924,6 +952,28 @@ function upsertActivity(body = {}, actor = null) {
     throw new Error('详情长图最多上传 5 张')
   }
 
+  // 主办方资料一律取自 B 端组织；创建/编辑时选定 organizationId
+  let organizationId = 0
+  if (actor && !isOpsActor(actor)) {
+    organizationId = Number(actor.organizationId) || 0
+  } else {
+    organizationId =
+      Number(body.organizationId || body.organization_id) ||
+      Number(actor && actor.organizationId) ||
+      0
+  }
+  if (!organizationId) throw new Error('请选择主办方（B端组织）')
+  let orgRow = null
+  try {
+    orgRow = require('./cmsAuthService').getOrganizationById(organizationId)
+  } catch (_) {}
+  if (!orgRow || orgRow.status !== 'active') throw new Error('主办方组织不存在或已停用')
+  fields.organization_id = organizationId
+  fields.organizer_name = orgRow.name || ''
+  fields.organizer_logo = orgRow.logo || ''
+  fields.organizer_fans = Number(orgRow.fans) || 0
+  fields.organizer_verified = 1
+
   let activityId = id
   if (id) {
     const cols = Object.keys(fields)
@@ -933,17 +983,6 @@ function upsertActivity(body = {}, actor = null) {
       )
       .run(...cols.map((c) => fields[c]), now, id)
   } else {
-    let organizationId = Number(actor && actor.organizationId) || 0
-    if (!organizationId || isOpsActor(actor)) {
-      try {
-        const ops = require('./cmsAuthService').ensureOpsOrganization()
-        if (!organizationId) organizationId = Number(ops && ops.id) || 0
-      } catch (_) {}
-    }
-    if (actor && !isOpsActor(actor)) {
-      organizationId = Number(actor.organizationId) || 0
-    }
-    fields.organization_id = organizationId
     fields.created_by_admin_id = Number(actor && actor.id) || 0
     const cols = Object.keys(fields)
     const info = db()

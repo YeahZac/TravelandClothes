@@ -87,7 +87,7 @@ const BUILTIN_ROLES = {
   },
   activity_ops: {
     name: '活动运营',
-    modules: ['dash', 'activities', 'votes', 'articles', 'banners', 'verifyStaff'],
+    modules: ['dash', 'activities', 'votes', 'articles', 'banners', 'verifyStaff', 'bendUsers'],
   },
 }
 
@@ -187,6 +187,23 @@ function ensureSchema() {
   try {
     d.exec(`CREATE INDEX IF NOT EXISTS idx_cms_admin_org ON cms_admin(organization_id)`)
   } catch (_) {}
+  const orgProfileCols = [
+    ['logo', 'TEXT NOT NULL DEFAULT \'\''],
+    ['intro', 'TEXT NOT NULL DEFAULT \'\''],
+    ['contact_name', 'TEXT NOT NULL DEFAULT \'\''],
+    ['contact_phone', 'TEXT NOT NULL DEFAULT \'\''],
+    ['contact_wechat', 'TEXT NOT NULL DEFAULT \'\''],
+    ['fans', 'INTEGER NOT NULL DEFAULT 0'],
+  ]
+  for (const [col, def] of orgProfileCols) {
+    try {
+      dbMod.addColumnIfMissing(d, 'cms_organization', col, def.replace('INTEGER', 'INT').replace('TEXT', 'VARCHAR(512)'), def)
+    } catch (_) {
+      try {
+        d.exec(`ALTER TABLE cms_organization ADD COLUMN ${col} ${def}`)
+      } catch (_) {}
+    }
+  }
   schemaReady = true
   seedDefaults()
 }
@@ -203,9 +220,27 @@ async function ensureSchemaAsync() {
     name VARCHAR(128) NOT NULL DEFAULT '',
     is_ops TINYINT NOT NULL DEFAULT 0,
     status VARCHAR(16) NOT NULL DEFAULT 'active',
+    logo VARCHAR(512) NOT NULL DEFAULT '',
+    intro TEXT,
+    contact_name VARCHAR(64) NOT NULL DEFAULT '',
+    contact_phone VARCHAR(32) NOT NULL DEFAULT '',
+    contact_wechat VARCHAR(64) NOT NULL DEFAULT '',
+    fans INT NOT NULL DEFAULT 0,
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL
   )`)
+  for (const [col, def] of [
+    ['logo', `VARCHAR(512) NOT NULL DEFAULT ''`],
+    ['intro', `TEXT`],
+    ['contact_name', `VARCHAR(64) NOT NULL DEFAULT ''`],
+    ['contact_phone', `VARCHAR(32) NOT NULL DEFAULT ''`],
+    ['contact_wechat', `VARCHAR(64) NOT NULL DEFAULT ''`],
+    ['fans', `INT NOT NULL DEFAULT 0`],
+  ]) {
+    try {
+      await run(`ALTER TABLE cms_organization ADD COLUMN ${col} ${def}`)
+    } catch (_) {}
+  }
   await run(`CREATE TABLE IF NOT EXISTS cms_role (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     code VARCHAR(64) NOT NULL UNIQUE,
@@ -373,12 +408,27 @@ function seedDefaults() {
 
 function mapOrganization(row) {
   if (!row) return null
+  const mediaUrl = (() => {
+    try {
+      return require('../mediaUrl')
+    } catch (_) {
+      return null
+    }
+  })()
+  const logoRaw = row.logo || ''
   return {
     id: Number(row.id),
     code: row.code || '',
     name: row.name || '',
     isOps: !!Number(row.is_ops),
     status: row.status || 'active',
+    logo: logoRaw,
+    logoUrl: mediaUrl && mediaUrl.clientMediaPath ? mediaUrl.clientMediaPath(logoRaw) || logoRaw : logoRaw,
+    intro: row.intro || '',
+    contactName: row.contact_name || '',
+    contactPhone: row.contact_phone || '',
+    contactWechat: row.contact_wechat || '',
+    fans: Number(row.fans) || 0,
     createdAt: row.created_at || '',
     updatedAt: row.updated_at || '',
   }
@@ -388,6 +438,71 @@ function getOrganizationById(id) {
   const oid = Number(id) || 0
   if (!oid) return null
   return mapOrganization(db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(oid))
+}
+
+function updateOrganization(id, body = {}, actor = null) {
+  ensureSchema()
+  assertStaffActor(actor)
+  const row = db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(Number(id))
+  if (!row) throw new Error('组织不存在')
+  if (!isOpsAdmin(actor) && Number(actor.organizationId) !== Number(row.id)) {
+    const e = new Error('只能编辑本公司资料')
+    e.status = 403
+    throw e
+  }
+  const now = nowIso()
+  const name = body.name != null ? String(body.name || '').trim() : row.name
+  if (!name) throw new Error('请填写公司名称')
+  const logo = body.logo != null ? String(body.logo || '').trim() : row.logo || ''
+  const intro = body.intro != null ? String(body.intro || '') : row.intro || ''
+  const contactName =
+    body.contactName != null || body.contact_name != null
+      ? String(body.contactName != null ? body.contactName : body.contact_name || '').trim()
+      : row.contact_name || ''
+  const contactPhone =
+    body.contactPhone != null || body.contact_phone != null
+      ? String(body.contactPhone != null ? body.contactPhone : body.contact_phone || '').trim()
+      : row.contact_phone || ''
+  const contactWechat =
+    body.contactWechat != null || body.contact_wechat != null
+      ? String(body.contactWechat != null ? body.contactWechat : body.contact_wechat || '').trim()
+      : row.contact_wechat || ''
+  const fans =
+    body.fans != null ? Math.max(0, Number(body.fans) || 0) : Number(row.fans) || 0
+  db()
+    .prepare(
+      `UPDATE cms_organization SET name=?, logo=?, intro=?, contact_name=?, contact_phone=?, contact_wechat=?, fans=?, updated_at=? WHERE id=?`
+    )
+    .run(name, logo, intro, contactName, contactPhone, contactWechat, fans, now, row.id)
+  return getOrganizationById(row.id)
+}
+
+/** C 端主办方主页 */
+function getOrganizationPublic(id) {
+  ensureSchema()
+  const org = getOrganizationById(id)
+  if (!org || org.status !== 'active' || org.isOps) return null
+  let acts = 0
+  try {
+    acts =
+      Number(
+        db()
+          .prepare(`SELECT COUNT(*) AS n FROM activity WHERE organization_id=? AND status='on'`)
+          .get(org.id).n
+      ) || 0
+  } catch (_) {}
+  return {
+    id: org.id,
+    name: org.name,
+    logo: org.logoUrl || org.logo,
+    intro: org.intro || '',
+    contactName: org.contactName || '',
+    contactPhone: org.contactPhone || '',
+    contactWechat: org.contactWechat || '',
+    fans: org.fans || 0,
+    acts,
+    verified: true,
+  }
 }
 
 function actorPermissions(admin) {
@@ -963,15 +1078,17 @@ function listBendUsers(actor = null) {
   ensureSchema()
   ensureOpsOrganization()
   assertStaffActor(actor)
+  let orgs
   if (!isOpsAdmin(actor)) {
-    const e = new Error('仅运营公司可管理 B 端用户')
-    e.status = 403
-    throw e
+    // B端：仅看本公司，用于编辑主办方资料
+    const self = getOrganizationById(actor.organizationId)
+    orgs = self && !self.isOps ? [self] : []
+  } else {
+    orgs = db()
+      .prepare(`SELECT * FROM cms_organization WHERE is_ops=0 ORDER BY id DESC`)
+      .all()
+      .map(mapOrganization)
   }
-  const orgs = db()
-    .prepare(`SELECT * FROM cms_organization WHERE is_ops=0 ORDER BY id DESC`)
-    .all()
-    .map(mapOrganization)
   let activityCountByOrg = new Map()
   try {
     const rows = db()
@@ -1049,6 +1166,8 @@ module.exports = {
   listRoles,
   listOrganizations,
   createOrganization,
+  updateOrganization,
+  getOrganizationPublic,
   listBendUsers,
   createBendUser,
   createAdmin,
