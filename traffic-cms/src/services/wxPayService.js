@@ -618,6 +618,42 @@ function warnPaidAfterCancel(order) {
   )
 }
 
+/** 支付成功后异步推虚拟发货（不拖慢同步 notify 返回） */
+function scheduleVirtualWxShipping(order) {
+  Promise.resolve()
+    .then(() => runVirtualWxShipping(order))
+    .catch((e) => console.warn('[wxpay] virtual ship schedule', order && order.order_no, e && e.message))
+}
+
+async function runVirtualWxShipping(order) {
+  if (!order) return { ok: true, skipped: true }
+  try {
+    const ship = require('./wxShippingService')
+    if (!ship.isVirtualOrder(order)) return { ok: true, skipped: true, reason: 'not_virtual' }
+    const r = await ship.autoShipVirtualAfterPay(order)
+    if (r && !r.ok && !r.skipped) {
+      console.warn('[wxpay] virtual ship fail', order.order_no, r.msg || r.status)
+    } else {
+      console.log(
+        '[wxpay] virtual ship',
+        order.order_no,
+        (r && r.status) || (r && r.ok ? 'ok' : 'skip'),
+        (r && r.logisticsType) || 3
+      )
+    }
+    return r
+  } catch (e) {
+    console.warn('[wxpay] virtual ship err', order.order_no, e && e.message)
+    try {
+      require('./wxShippingService').persistShippingResult(order.id, {
+        ok: false,
+        msg: (e && e.message) || '虚拟发货同步失败',
+      })
+    } catch (_) {}
+    return { ok: false, msg: (e && e.message) || '虚拟发货同步失败' }
+  }
+}
+
 function markOrderPaid(outTradeNo, transactionId) {
   ensurePayColumns()
   const d = db()
@@ -632,6 +668,7 @@ function markOrderPaid(outTradeNo, transactionId) {
     try {
       require('./activityService').fulfillPaidOrder(order)
     } catch (_) {}
+    scheduleVirtualWxShipping(order)
     return { ok: true, duplicate: true, order }
   }
 
@@ -671,6 +708,8 @@ function markOrderPaid(outTradeNo, transactionId) {
   } catch (e) {
     console.warn('[wxpay] activity fulfill', outTradeNo, e && e.message)
   }
+  // 活动/汉服节等虚拟履约：支付成功后自动 upload_shipping_info（logistics_type=3）
+  scheduleVirtualWxShipping(paid || order)
   return { ok: true, order: paid }
 }
 
@@ -700,6 +739,7 @@ async function markOrderPaidAsync(outTradeNo, transactionId) {
     } catch (e) {
       console.warn('[wxpay] activity fulfill', outTradeNo, e && e.message)
     }
+    await runVirtualWxShipping(order)
     return { ok: true, duplicate: true, order }
   }
 
@@ -748,6 +788,7 @@ async function markOrderPaidAsync(outTradeNo, transactionId) {
   } catch (e) {
     console.warn('[wxpay] activity fulfill', outTradeNo, e && e.message)
   }
+  await runVirtualWxShipping(paid)
   return { ok: true, order: paid }
 }
 

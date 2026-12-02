@@ -780,7 +780,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-org-rbac-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-wx-virtual-ship-v1</div>
   </aside>
 
   <div class="workspace">
@@ -2154,9 +2154,9 @@
                 <option value="lottery">抽奖</option>
               </select>
               <button type="button" id="btnRedeemRefresh">刷新</button>
-              <button type="button" class="ghost" id="btnWxShippingResync" title="把已发货但未同步成功的现金单批量推到微信发货信息录入">补同步微信发货</button>
+              <button type="button" class="ghost" id="btnWxShippingResync" title="实物：已发货有运单；虚拟：已支付活动/汉服节单。批量推到微信发货信息录入">补同步微信发货</button>
             </div>
-            <p class="hint">确认发货后会自动调用微信 API，无需再去公众平台「发货信息录入」手录。列表「微信发货」列可看同步结果；失败可单条重推或点「补同步微信发货」。</p>
+            <p class="hint">实物：确认发货后自动同步快递信息。活动/汉服节等虚拟单：支付成功后自动按官方 <code>logistics_type=3</code> 录入。列表「微信发货」列可看结果；历史漏单点「补同步微信发货」。</p>
             <div id="redeemTable"></div>
             <div class="toolbar" id="redeemListPager" style="margin-top:10px;display:none;gap:8px;align-items:center;flex-wrap:wrap">
               <label class="muted" for="redeemPageSize">每页</label>
@@ -8656,11 +8656,17 @@
             const pts = Number(r.pay_points || 0)
             const stSelect = `<select data-st="${r.id}">${STATUS_OPTS.map(([v, lab]) =>
               `<option value="${v}" ${r.status === v ? 'selected' : ''}>${lab}</option>`).join('')}</select>`
+            const isVirtualOrder =
+              r.order_type === 'activity' ||
+              r.order_type === 'festival' ||
+              String(r.product_id || '').startsWith('act_') ||
+              String(r.product_id || '').startsWith('fest_')
             const canResyncWx =
               Number(r.pay_cash_cent || 0) > 0 &&
-              (r.status === 'shipped' || r.status === 'done') &&
-              String(r.tracking_no || '').trim() &&
-              String(r.wx_shipping_status || '') !== 'ok'
+              String(r.pay_status || '') === 'paid' &&
+              String(r.wx_shipping_status || '') !== 'ok' &&
+              (isVirtualOrder ||
+                ((r.status === 'shipped' || r.status === 'done') && String(r.tracking_no || '').trim()))
             return `
             <tr>
               <td>${esc(r.order_no)}<div class="muted">${esc(r.carrier || '')} ${esc(r.tracking_no || '')}</div></td>
@@ -8774,7 +8780,7 @@
     const btnWxShippingResync = document.getElementById('btnWxShippingResync')
     if (btnWxShippingResync) {
       btnWxShippingResync.onclick = async () => {
-        if (!confirm('将已发货、有运单、未同步成功的现金单批量推送到微信「发货信息录入」。继续？')) return
+        if (!confirm('将未同步成功的现金单批量推送到微信「发货信息录入」（含：已发货有运单的实物单、已支付的活动/汉服节虚拟单）。继续？')) return
         btnWxShippingResync.disabled = true
         btnWxShippingResync.textContent = '补同步中…'
         try {

@@ -1,6 +1,8 @@
 /**
  * 微信小程序「订单发货管理」：发货信息录入 + 消息跳转 path。
- * 支付能力恢复本身依赖公众平台人工授权；本模块负责发货后同步物流，解冻结算。
+ * 实物：运营台点发货后 upload（logistics_type=1）。
+ * 虚拟（活动报名/汉服节票等）：支付成功后自动 upload（logistics_type=3）。
+ * @see https://developers.weixin.qq.com/miniprogram/dev/server/API/order_shipping/api_uploadshippinginfo.html
  */
 const dbMod = require('../db')
 const wxAuth = require('./wxAuth')
@@ -12,6 +14,17 @@ const JUMP_PATH = 'pages/order/detail'
  * 必须原样包含「${商品订单号}」六字占位符，勿改成真实单号。
  */
 const ORDER_DETAIL_PATH = 'pages/order/detail?id=${商品订单号}'
+
+/** 无需快递的虚拟履约订单（支付成功即可录入发货信息） */
+const VIRTUAL_ORDER_TYPES = new Set(['activity', 'festival'])
+
+function isVirtualOrder(order) {
+  if (!order) return false
+  const type = String(order.order_type || order.orderType || '').trim()
+  if (VIRTUAL_ORDER_TYPES.has(type)) return true
+  const pid = String(order.product_id || order.productId || '')
+  return pid.startsWith('act_') || pid.startsWith('fest_')
+}
 
 /** 常见快递名 → 微信运力编码（get_delivery_list）；未知则原样上传，便于运营填编码 */
 const CARRIER_CODE_MAP = {
@@ -269,18 +282,29 @@ async function uploadAndPersist(order) {
 }
 
 /**
- * 单条重推：要求已有运单（或允许无运单虚拟发货时仍可推）
+ * 单条重推：实物需运单；虚拟单可无运单（logistics_type=3）
  */
 async function resyncOrderById(orderId) {
   ensureShippingStatusColumns()
   const row = db().prepare(`SELECT * FROM redeem_order WHERE id=?`).get(Number(orderId))
   if (!row) return { ok: false, msg: '订单不存在' }
-  if (!['shipped', 'done'].includes(String(row.status || ''))) {
-    return { ok: false, msg: '仅已发货/已完成订单可重推微信' }
-  }
   if (Number(row.pay_cash_cent || 0) <= 0) {
     const r = persistShippingResult(row.id, { ok: true, skipped: true, reason: 'no_cash' })
     return { ok: true, skipped: true, wxShipping: r }
+  }
+  if (String(row.pay_status || '') !== 'paid' && !row.wx_transaction_id) {
+    return { ok: false, msg: '订单未支付' }
+  }
+  if (isVirtualOrder(row)) {
+    const wxShipping = await autoShipVirtualAfterPay(row)
+    return {
+      ok: !!(wxShipping && (wxShipping.ok || wxShipping.skipped)),
+      msg: wxShipping && !wxShipping.ok && !wxShipping.skipped ? wxShipping.msg : '',
+      wxShipping,
+    }
+  }
+  if (!['shipped', 'done'].includes(String(row.status || ''))) {
+    return { ok: false, msg: '仅已发货/已完成订单可重推微信' }
   }
   if (!String(row.tracking_no || '').trim()) {
     return { ok: false, msg: '请先填写运单号再重推' }
@@ -294,7 +318,9 @@ async function resyncOrderById(orderId) {
 }
 
 /**
- * 批量补同步：已发货现金单、有运单、未成功同步
+ * 批量补同步：
+ * - 实物：已发货 + 有运单
+ * - 虚拟：已支付的 activity/festival（含仍待履约的 pending）
  */
 async function resyncPending({ limit = 50 } = {}) {
   ensureShippingStatusColumns()
@@ -304,17 +330,23 @@ async function resyncPending({ limit = 50 } = {}) {
       `SELECT * FROM redeem_order
        WHERE IFNULL(pay_cash_cent,0) > 0
          AND IFNULL(pay_status,'') = 'paid'
-         AND status IN ('shipped','done')
-         AND TRIM(IFNULL(tracking_no,'')) <> ''
          AND IFNULL(wx_shipping_status,'none') NOT IN ('ok','skip')
+         AND (
+           (status IN ('shipped','done') AND TRIM(IFNULL(tracking_no,'')) <> '')
+           OR (
+             order_type IN ('activity','festival')
+             OR product_id LIKE 'act_%'
+             OR product_id LIKE 'fest_%'
+           )
+         )
        ORDER BY id DESC
        LIMIT ?`
     )
     .all(lim)
   const summary = { total: rows.length, ok: 0, skip: 0, fail: 0, items: [] }
   for (const row of rows) {
-    const wx = await uploadAndPersist(row)
-    const st = (wx && wx.status) || (wx && wx.ok ? 'ok' : 'fail')
+    const wx = isVirtualOrder(row) ? await autoShipVirtualAfterPay(row) : await uploadAndPersist(row)
+    const st = (wx && wx.status) || (wx && wx.ok ? 'ok' : wx && wx.skipped ? 'skip' : 'fail')
     if (st === 'ok') summary.ok += 1
     else if (st === 'skip') summary.skip += 1
     else summary.fail += 1
@@ -329,7 +361,17 @@ async function resyncPending({ limit = 50 } = {}) {
 }
 
 /**
- * 运营台发货后同步微信发货信息（仅现金已支付单需要）。
+ * 1=快递 2=同城 3=虚拟商品 4=用户自提
+ * 活动报名 / 汉服节票 → 3；有运单 → 1；其它无运单不上传。
+ */
+function resolveLogisticsType(order, track) {
+  if (track) return 1
+  if (isVirtualOrder(order)) return 3
+  return 0
+}
+
+/**
+ * 运营台发货后 / 支付后自动同步微信发货信息（仅现金已支付单需要）。
  * @param {object} order redeem_order 行
  */
 async function uploadShippingForOrder(order) {
@@ -352,11 +394,18 @@ async function uploadShippingForOrder(order) {
   } catch (_) {}
   const phoneMask = maskPhone(addr.phone)
   const track = String(order.tracking_no || '').trim()
-  const itemDesc = `${order.product_name || '商品'}*${Math.max(1, Number(order.qty) || 1)}`.slice(0, 120)
+  const logisticsType = resolveLogisticsType(order, track)
+  if (!logisticsType) {
+    return { ok: false, msg: '实物订单请先填写运单号再同步微信发货' }
+  }
+  const itemDesc = `${order.product_name || (logisticsType === 3 ? '活动报名' : '商品')}*${Math.max(1, Number(order.qty) || 1)}`.slice(
+    0,
+    120
+  )
   const shippingItem = {
     item_desc: itemDesc,
   }
-  if (track) {
+  if (track && logisticsType === 1) {
     shippingItem.tracking_no = track
     shippingItem.express_company = resolveExpressCompany(order.carrier)
     if (phoneMask) shippingItem.contact = { receiver_contact: phoneMask }
@@ -372,7 +421,7 @@ async function uploadShippingForOrder(order) {
 
   const body = {
     order_key: orderKey,
-    logistics_type: track ? 1 : 4,
+    logistics_type: logisticsType,
     delivery_mode: 1,
     shipping_list: [shippingItem],
     upload_time: rfc3339Now(),
@@ -383,11 +432,58 @@ async function uploadShippingForOrder(order) {
   if (data.errcode && Number(data.errcode) !== 0) {
     // 已录入过视为成功
     if (/已发货|已经录入|已上传/i.test(String(data.errmsg || ''))) {
-      return { ok: true, duplicate: true, wx: data }
+      return { ok: true, duplicate: true, wx: data, logisticsType }
     }
-    return { ok: false, msg: data.errmsg || `errcode ${data.errcode}`, wx: data }
+    return { ok: false, msg: data.errmsg || `errcode ${data.errcode}`, wx: data, logisticsType }
   }
-  return { ok: true, wx: data }
+  return { ok: true, wx: data, logisticsType }
+}
+
+/**
+ * 支付成功后：虚拟订单自动录入微信发货信息（logistics_type=3），并落本地已履约。
+ * 不阻塞支付回调主链路时可 fire-and-forget 调用。
+ */
+async function autoShipVirtualAfterPay(order) {
+  if (!order || !order.id) return { ok: false, msg: '订单不存在', status: 'fail' }
+  ensureShippingStatusColumns()
+  if (!isVirtualOrder(order)) {
+    return persistShippingResult(order.id, { ok: true, skipped: true, reason: 'not_virtual' })
+  }
+  if (Number(order.pay_cash_cent || 0) <= 0) {
+    return persistShippingResult(order.id, { ok: true, skipped: true, reason: 'no_cash' })
+  }
+  const fresh =
+    db().prepare(`SELECT * FROM redeem_order WHERE id=?`).get(Number(order.id)) || order
+  if (String(fresh.pay_status || '') !== 'paid' && !fresh.wx_transaction_id) {
+    return persistShippingResult(fresh.id, { ok: true, skipped: true, reason: 'unpaid' })
+  }
+  if (String(fresh.wx_shipping_status || '') === 'ok') {
+    return {
+      ok: true,
+      skipped: true,
+      reason: 'already_ok',
+      status: 'ok',
+      msg: String(fresh.wx_shipping_msg || 'ok'),
+    }
+  }
+
+  const now = dbMod.nowIso()
+  try {
+    db()
+      .prepare(
+        `UPDATE redeem_order
+         SET status=CASE WHEN status IN ('unpaid','pending','cancelled') THEN 'done' ELSE status END,
+             shipped_at=CASE WHEN IFNULL(shipped_at,'')='' THEN ? ELSE shipped_at END,
+             updated_at=?
+         WHERE id=? AND pay_status='paid'`
+      )
+      .run(now, now, fresh.id)
+  } catch (e) {
+    console.warn('[wx-shipping] mark virtual done', fresh.order_no, e && e.message)
+  }
+
+  const latest = db().prepare(`SELECT * FROM redeem_order WHERE id=?`).get(fresh.id) || fresh
+  return uploadAndPersist(latest)
 }
 
 /**
@@ -436,9 +532,12 @@ module.exports = {
   ensureShippingStatusColumns,
   resyncOrderById,
   resyncPending,
+  autoShipVirtualAfterPay,
+  isVirtualOrder,
   ensureMsgJumpPath,
   resolveExpressCompany,
   tradeManagedStatus,
   JUMP_PATH,
   ORDER_DETAIL_PATH,
+  VIRTUAL_ORDER_TYPES,
 }
