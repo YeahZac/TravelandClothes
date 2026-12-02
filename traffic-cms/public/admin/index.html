@@ -799,7 +799,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-02-vote-form-align-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-vote-intro-len-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1474,7 +1474,7 @@
                 <div class="preview-box" id="voteCoverPreview"><span class="muted">必填 · 建议 750×420</span></div>
                 <p class="entry-size-hint">小程序活动列表封面宽满屏 <code>widthFix</code>；请上传 <b>750×420</b> JPG/PNG（≤1MB），与列表展示比例一致。</p>
               </div>
-              <div class="full"><label>活动介绍（选填）</label><textarea id="voteIntroHtml" rows="3" maxlength="500" placeholder="简要介绍规则、奖励等"></textarea></div>
+              <div class="full"><label>活动介绍（选填，最多1000字）</label><textarea id="voteIntroHtml" rows="3" maxlength="1000" placeholder="简要介绍规则、奖励等"></textarea></div>
               <div id="voteOrgWrap"><label>所属组织</label><select id="voteOrganizationId"></select></div>
               <div><label>状态</label>
                 <select id="voteStatus"><option value="on">上架</option><option value="draft">草稿</option><option value="off">下架</option></select>
@@ -1569,7 +1569,7 @@
                   <label>更多图片路径（选填，逗号分隔，最多再 8 张）</label>
                   <input id="voteEntryExtraImages" placeholder="/uploads/qmyx/vote/..." />
                 </div>
-                <div class="full"><label>介绍</label><textarea id="voteEntryIntro" rows="3" maxlength="2000" placeholder="选手简介，将展示在名称下方"></textarea></div>
+                <div class="full"><label>简介（最多500字）</label><textarea id="voteEntryIntro" rows="3" maxlength="500" placeholder="选手简介，将展示在名称下方"></textarea></div>
               </div>
               <div class="edit-foot">
                 <button type="button" class="primary" id="btnVoteEntrySave">保存选手</button>

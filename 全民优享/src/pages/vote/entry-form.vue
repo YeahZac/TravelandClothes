@@ -18,7 +18,14 @@
       </view>
       <view v-if="show('intro')" class="cell">
         <text class="lab" :class="{ req: required('intro') }">简介</text>
-        <textarea class="ctrl area" v-model="form.intro" maxlength="500" placeholder="介绍一下" />
+        <textarea
+          class="ctrl area short"
+          v-model="form.intro"
+          maxlength="500"
+          placeholder="介绍一下（最多500字）"
+          :auto-height="false"
+        />
+        <text class="hint">最多 500 字</text>
       </view>
       <view v-if="show('phone')" class="cell">
         <text class="lab" :class="{ req: required('phone') }">手机号（仅主办可见）</text>
@@ -154,6 +161,13 @@ onLoad(async (q) => {
   padding: 0 28rpx; font-size: 30rpx; color: var(--ink, #2b2520);
 }
 .ctrl.area { height: auto; min-height: 160rpx; line-height: 1.5; padding: 24rpx 28rpx; }
+.ctrl.area.short {
+  height: 140rpx; min-height: 140rpx; max-height: 140rpx;
+  line-height: 1.45; padding: 20rpx 24rpx; font-size: 28rpx;
+}
+.hint {
+  display: block; margin-top: 12rpx; font-size: 22rpx; color: var(--ink-3, #a89b91); line-height: 1.4;
+}
 .ctrl.pick { display: flex; align-items: center; }
 .imgs { display: flex; flex-wrap: wrap; gap: 16rpx; }
 .img-item { position: relative; width: 160rpx; height: 160rpx; }

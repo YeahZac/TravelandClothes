@@ -28,10 +28,11 @@
           <textarea
             class="ctrl area short"
             v-model="form.introHtml"
-            placeholder="简要介绍规则、奖励等"
-            maxlength="500"
+            placeholder="简要介绍规则、奖励等（最多1000字）"
+            maxlength="1000"
             :auto-height="false"
           />
+          <text class="hint">最多 1000 字</text>
         </view>
       </view>
 

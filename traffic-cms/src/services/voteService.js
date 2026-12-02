@@ -533,7 +533,7 @@ function upsertCampaignByOwner(userId, body = {}) {
     title: title.slice(0, 120),
     cover_url: coverUrl,
     theme_color: APP_THEME_COLOR,
-    intro_html: String(body.introHtml || '').slice(0, 2000),
+    intro_html: String(body.introHtml || '').slice(0, 1000),
     announcement: String(body.announcement || '').slice(0, 100),
     vote_start_at: String(body.voteStartAt || ''),
     vote_end_at: String(body.voteEndAt || ''),
@@ -835,7 +835,7 @@ function submitEntry(userId, campaignId, body = {}) {
       uid,
       entryNo,
       name.slice(0, 64),
-      intro.slice(0, 2000),
+      intro.slice(0, 500),
       cover,
       JSON.stringify(images),
       videoUrl.slice(0, 512),
@@ -1111,7 +1111,7 @@ function upsertCampaignAdmin(body = {}, actor = null) {
     title: title.slice(0, 120),
     cover_url: coverUrl,
     theme_color: APP_THEME_COLOR,
-    intro_html: String(body.introHtml || '').slice(0, 2000),
+    intro_html: String(body.introHtml || '').slice(0, 1000),
     announcement: String(body.announcement || '').slice(0, 100),
     vote_start_at: String(body.voteStartAt || ''),
     vote_end_at: String(body.voteEndAt || ''),
@@ -1270,7 +1270,7 @@ function upsertEntryAdmin(campaignId, body = {}, { actor = null } = {}) {
     const one = mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim()
     if (one) images.push(one)
   }
-  const intro = String(body.intro || '').trim().slice(0, 2000)
+  const intro = String(body.intro || '').trim().slice(0, 500)
   const phone = String(body.phone || '').trim().slice(0, 32)
   const wechat = String(body.wechat || '').trim().slice(0, 64)
   if (phone && !/^1\d{10}$/.test(phone)) throw new Error('手机号格式不正确')
