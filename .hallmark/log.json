@@ -1,5 +1,21 @@
 [
   {
+    "date": "2026-12-02",
+    "macrostructure": "Auth Split Desk",
+    "theme": "Blue Glass SaaS",
+    "theme_axes": "light / grotesk-sans / cool-blue",
+    "enrichment": "E3 square glass lottery hero",
+    "brief": "gala-admin login: one viewport, unstretched hero, login phone+code only, register company fields"
+  },
+  {
+    "date": "2026-12-02",
+    "macrostructure": "Workbench List",
+    "theme": "CRM violet preserved",
+    "theme_axes": "light / grotesk-sans / cool-violet",
+    "enrichment": "none",
+    "brief": "gala-admin award list compact + overview; prize form sections"
+  },
+  {
     "date": "2026-11-23",
     "macrostructure": "SEO Split Desk",
     "theme": "Blue Ledger",
