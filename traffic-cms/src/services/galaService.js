@@ -657,12 +657,28 @@ function displayPhone(phone) {
   return isPlaceholderPhone(p) ? '' : p
 }
 
+/** 该手机号是否收过短信验证码（gala_sms_code 有记录即已验证） */
+function phoneHasSmsRecord(phone) {
+  const mobile = String(phone || '').replace(/\D/g, '')
+  if (!/^1\d{10}$/.test(mobile)) return false
+  try {
+    const n = Number(
+      db().prepare(`SELECT COUNT(1) AS c FROM gala_sms_code WHERE phone=?`).get(mobile).c || 0
+    )
+    return n > 0
+  } catch (_) {
+    return false
+  }
+}
+
 function mapAccount(acc) {
   if (!acc) return null
+  const phone = displayPhone(acc.phone)
   return {
     id: acc.id,
-    phone: displayPhone(acc.phone),
+    phone,
     phoneBound: !isPlaceholderPhone(acc.phone),
+    smsVerified: phoneHasSmsRecord(acc.phone),
     displayName: acc.display_name || '',
     company: acc.company || '',
     organizationId: Number(acc.organization_id) || 0,
@@ -999,19 +1015,34 @@ function listHostsByOrganizationId(organizationId) {
   ensureSchema()
   const oid = Number(organizationId) || 0
   if (!oid) return []
-  return db()
-    .prepare(
-      `SELECT a.*,
-         (SELECT COUNT(*) FROM gala_event e WHERE e.account_id=a.id) AS event_count
-       FROM gala_account a
-       WHERE a.organization_id=?
-       ORDER BY a.id DESC`
-    )
-    .all(oid)
-    .map((r) => ({
-      ...mapAccount(r),
-      eventCount: Number(r.event_count || 0),
-    }))
+  let orgName = ''
+  try {
+    const row = db().prepare(`SELECT name FROM cms_organization WHERE id=?`).get(oid)
+    orgName = String((row && row.name) || '').trim()
+  } catch (_) {}
+  const rows = orgName
+    ? db()
+        .prepare(
+          `SELECT a.*,
+             (SELECT COUNT(*) FROM gala_event e WHERE e.account_id=a.id) AS event_count
+           FROM gala_account a
+           WHERE a.organization_id=? OR (IFNULL(a.organization_id,0)=0 AND a.company=?)
+           ORDER BY a.id DESC`
+        )
+        .all(oid, orgName)
+    : db()
+        .prepare(
+          `SELECT a.*,
+             (SELECT COUNT(*) FROM gala_event e WHERE e.account_id=a.id) AS event_count
+           FROM gala_account a
+           WHERE a.organization_id=?
+           ORDER BY a.id DESC`
+        )
+        .all(oid)
+  return rows.map((r) => ({
+    ...mapAccount(r),
+    eventCount: Number(r.event_count || 0),
+  }))
 }
 
 /* ---------- events / prizes / rounds ---------- */
