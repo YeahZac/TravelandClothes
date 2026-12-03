@@ -539,6 +539,44 @@
     }
     .act-org-logo-ctrl { flex: 1; min-width: 0; }
     .act-ticket-block h3 { margin: 4px 0 6px; font-size: 15px; }
+    .act-field-card {
+      position: relative;
+      border: 1px solid var(--line, #e8e4dc);
+      padding: 10px 10px 10px 36px;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: #fff;
+    }
+    .act-field-card.dragging { opacity: 0.45; }
+    .act-field-card.drag-over { border-color: var(--accent, #c45c3e); box-shadow: 0 0 0 2px rgba(196, 92, 62, 0.15); }
+    .act-field-drag {
+      position: absolute;
+      left: 8px;
+      top: 12px;
+      width: 22px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+      color: #a8a094;
+      font-size: 14px;
+      line-height: 1;
+      user-select: none;
+      border-radius: 6px;
+    }
+    .act-field-drag:active { cursor: grabbing; }
+    .act-field-drag:hover { background: #f6f1ea; color: #5c574f; }
+    .act-field-ord {
+      position: absolute;
+      left: 8px;
+      top: 42px;
+      width: 22px;
+      text-align: center;
+      font-size: 11px;
+      color: #b0a79e;
+      font-variant-numeric: tabular-nums;
+    }
     .entry-card-fields {
       display: grid;
       grid-template-columns: 1.4fr 1fr 72px 72px;
@@ -799,7 +837,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-field-ticket-scope-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-field-drag-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1430,7 +1468,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。每个字段上方可勾选「票种名：是否填写」——不同票种可要求不同字段；都不勾等于全部票种都要填。类型含文本 / 数字 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；单选多选需配置选项。</p>
+            <p class="hint">默认 1 项，可继续添加。左侧 <b>⋮⋮</b> 可拖动调整字段顺序；上方勾选适用票种（只显示票种名）。类型含文本 / 数字 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；单选多选需配置选项。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -6820,6 +6858,56 @@
       return true
     }
 
+    function moveActDraftField(from, to) {
+      const a = Number(from)
+      const b = Number(to)
+      if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return
+      if (a < 0 || b < 0 || a >= actDraftFields.length || b >= actDraftFields.length) return
+      const [item] = actDraftFields.splice(a, 1)
+      actDraftFields.splice(b, 0, item)
+      renderActFields()
+    }
+
+    function bindActFieldDrag(box) {
+      let dragFrom = -1
+      box.querySelectorAll('[data-af-card]').forEach((card) => {
+        const handle = card.querySelector('[data-af-drag]')
+        if (!handle) return
+        handle.addEventListener('dragstart', (ev) => {
+          dragFrom = Number(card.dataset.afCard)
+          card.classList.add('dragging')
+          try {
+            ev.dataTransfer.effectAllowed = 'move'
+            ev.dataTransfer.setData('text/plain', String(dragFrom))
+          } catch (_) {}
+        })
+        handle.addEventListener('dragend', () => {
+          card.classList.remove('dragging')
+          box.querySelectorAll('[data-af-card]').forEach((c) => c.classList.remove('drag-over'))
+          dragFrom = -1
+        })
+        card.addEventListener('dragover', (ev) => {
+          ev.preventDefault()
+          try {
+            ev.dataTransfer.dropEffect = 'move'
+          } catch (_) {}
+          card.classList.add('drag-over')
+        })
+        card.addEventListener('dragleave', () => card.classList.remove('drag-over'))
+        card.addEventListener('drop', (ev) => {
+          ev.preventDefault()
+          card.classList.remove('drag-over')
+          let from = dragFrom
+          try {
+            const raw = ev.dataTransfer.getData('text/plain')
+            if (raw !== '') from = Number(raw)
+          } catch (_) {}
+          const to = Number(card.dataset.afCard)
+          moveActDraftField(from, to)
+        })
+      })
+    }
+
     function renderActFields() {
       const box = document.getElementById('actFieldEditor')
       if (!box) return
@@ -6831,7 +6919,7 @@
         }
         return `<div class="full act-field-ticket-scope">
           <label style="display:block;margin-bottom:6px">哪些票种需要填写本字段</label>
-          <div style="display:flex;flex-wrap:wrap;gap:10px 16px">
+          <div style="display:flex;flex-wrap:wrap;gap:8px 14px">
             ${actDraftTickets
               .map((t, ti) => {
                 const ref = actTicketRef(t, ti)
@@ -6839,7 +6927,7 @@
                 const on = actFieldTicketChecked(f, ref)
                 return `<label style="display:inline-flex;align-items:center;gap:6px;font-weight:500;cursor:pointer">
                   <input type="checkbox" data-af-ticket="${fi}" data-ticket-ref="${esc(ref)}" ${on ? 'checked' : ''} />
-                  <span>${esc(name)}：是否填写</span>
+                  <span>${esc(name)}</span>
                 </label>`
               })
               .join('')}
@@ -6854,7 +6942,9 @@
             const optsText = Array.isArray(f.options) ? f.options.join('\n') : String(f.options || '')
             const needOpts = f.type === 'radio' || f.type === 'checkbox'
             return `
-        <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
+        <div class="form-grid act-field-card" data-af-card="${i}">
+          <div class="act-field-drag" data-af-drag draggable="true" title="拖动排序">⋮⋮</div>
+          <div class="act-field-ord">${i + 1}</div>
           ${ticketScopeHtml(f, i)}
           <div><label>key</label><input data-af="${i}" data-k="key" list="${keyListId}" value="${esc(f.key || '')}" placeholder="name / age / phone…" /></div>
           <div><label>标签</label><input data-af="${i}" data-k="label" list="${labelListId}" value="${esc(f.label || '')}" placeholder="姓名 / 年龄 / 电话…" /></div>
@@ -6924,6 +7014,7 @@
           renderActFields()
         }
       })
+      bindActFieldDrag(box)
     }
 
     let actRegCache = []
