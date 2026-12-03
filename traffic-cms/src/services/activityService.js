@@ -220,6 +220,15 @@ function ensureSchema() {
       dbMod.addColumnIfMissing(d, 'activity_registration', col, my, lite)
     } catch (_) {}
   })
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'activity_form_field',
+      'ticket_ids_json',
+      `TEXT`,
+      `TEXT NOT NULL DEFAULT '[]'`
+    )
+  } catch (_) {}
   schemaReady = true
 }
 
@@ -358,6 +367,9 @@ async function ensureSchemaAsync() {
       await run(`ALTER TABLE activity_registration ADD COLUMN ${col}`)
     } catch (_) {}
   }
+  try {
+    await run(`ALTER TABLE activity_form_field ADD COLUMN ticket_ids_json TEXT`)
+  } catch (_) {}
   schemaReady = true
   try {
     await dbMod.runSync(() => {
@@ -536,6 +548,31 @@ function mapTicket(row) {
   }
 }
 
+function normalizeForTicketIds(raw) {
+  if (!Array.isArray(raw)) return []
+  // 0 = 显式「无票种需要填写」哨兵；正数为真实票种 id
+  return [
+    ...new Set(
+      raw
+        .map((x) => {
+          if (x === '__none__' || x === 'none') return 0
+          return Number(x)
+        })
+        .filter((n) => Number.isFinite(n) && n >= 0)
+    ),
+  ]
+}
+
+/** 空数组 = 全部票种都要填（兼容旧数据）；[0] = 不适用于任何票种 */
+function fieldAppliesToTickets(field, selectedTicketIds) {
+  const scope = normalizeForTicketIds(field && field.forTicketIds)
+  if (!scope.length) return true
+  if (scope.length === 1 && scope[0] === 0) return false
+  const selected = normalizeForTicketIds(selectedTicketIds).filter((n) => n > 0)
+  if (!selected.length) return true
+  return scope.filter((n) => n > 0).some((id) => selected.includes(id))
+}
+
 function mapField(row) {
   if (!row) return null
   return {
@@ -548,6 +585,7 @@ function mapField(row) {
     hint: row.hint || '',
     placeholder: row.placeholder || '',
     options: parseJson(row.options_json, []) || [],
+    forTicketIds: normalizeForTicketIds(parseJson(row.ticket_ids_json, []) || []),
     sortOrder: Number(row.sort_order) || 0,
   }
 }
@@ -995,20 +1033,50 @@ function upsertActivity(body = {}, actor = null) {
     activityId = Number(info.lastInsertRowid)
   }
 
+  let ticketIdByDraftIndex = {}
   if (Array.isArray(body.tickets)) {
-    replaceTickets(activityId, body.tickets)
+    const tr = replaceTickets(activityId, body.tickets)
+    ticketIdByDraftIndex = (tr && tr.idByDraftIndex) || {}
   }
   if (Array.isArray(body.formFields)) {
-    replaceFormFields(activityId, body.formFields)
+    const resolved = body.formFields.map((f) => ({
+      ...f,
+      forTicketIds: resolveFormFieldTicketIds(f, ticketIdByDraftIndex),
+    }))
+    replaceFormFields(activityId, resolved)
   }
 
   const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(activityId)
   return mapActivityDetail(row)
 }
 
+/** 把 draft:下标 / 数字 id 解析成真实票种 id；空 = 全部票种；__none__ = 无票种 */
+function resolveFormFieldTicketIds(field, idByDraftIndex = {}) {
+  const raw = (field && (field.forTicketIds || field.forTickets)) || []
+  if (!Array.isArray(raw) || !raw.length) return []
+  if (raw.length === 1 && (raw[0] === '__none__' || raw[0] === 'none' || Number(raw[0]) === 0)) {
+    return [0]
+  }
+  const out = []
+  raw.forEach((ref) => {
+    const s = String(ref == null ? '' : ref).trim()
+    if (!s || s === '__none__' || s === 'none') return
+    if (/^draft:/i.test(s)) {
+      const idx = Number(s.slice(6))
+      const id = Number(idByDraftIndex[idx])
+      if (id > 0) out.push(id)
+      return
+    }
+    const id = Number(s)
+    if (Number.isFinite(id) && id > 0) out.push(id)
+  })
+  return normalizeForTicketIds(out)
+}
+
 function replaceTickets(activityId, tickets) {
   const now = nowIso()
   const keep = []
+  const idByDraftIndex = {}
   for (let i = 0; i < tickets.length; i++) {
     const t = tickets[i] || {}
     const tid = Number(t.id) || 0
@@ -1023,6 +1091,7 @@ function replaceTickets(activityId, tickets) {
     const stock = Number(t.stock ?? 9999)
     const status = String(t.status || 'on') === 'off' ? 'off' : 'on'
     const sort = Number(t.sortOrder ?? t.sort_order ?? i) || i
+    let savedId = 0
     if (tid) {
       const exist = db().prepare(`SELECT id FROM activity_ticket WHERE id=? AND activity_id=?`).get(tid, activityId)
       if (exist) {
@@ -1031,7 +1100,9 @@ function replaceTickets(activityId, tickets) {
             `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, updated_at=? WHERE id=?`
           )
           .run(name, price, needAudit, auditHint, stock, status, sort, now, tid)
+        savedId = tid
         keep.push(tid)
+        idByDraftIndex[i] = tid
         continue
       }
     }
@@ -1042,7 +1113,9 @@ function replaceTickets(activityId, tickets) {
          VALUES (?,?,?,?,?,?,?,?,?,?)`
       )
       .run(activityId, name, price, needAudit, auditHint, stock, status, sort, now, now)
-    keep.push(Number(info.lastInsertRowid))
+    savedId = Number(info.lastInsertRowid)
+    keep.push(savedId)
+    idByDraftIndex[i] = savedId
   }
   const all = db().prepare(`SELECT id FROM activity_ticket WHERE activity_id=?`).all(activityId)
   for (const r of all) {
@@ -1050,6 +1123,7 @@ function replaceTickets(activityId, tickets) {
       db().prepare(`DELETE FROM activity_ticket WHERE id=?`).run(r.id)
     }
   }
+  return { ids: keep, idByDraftIndex }
 }
 
 function replaceFormFields(activityId, formFields) {
@@ -1078,27 +1152,47 @@ function replaceFormFields(activityId, formFields) {
       throw new Error(`报名字段「${label}」为单选/多选时请配置选项`)
     }
     const options = JSON.stringify(opts)
+    const ticketIdsJson = JSON.stringify(normalizeForTicketIds(f.forTicketIds || f.forTickets || []))
     const sort = Number(f.sortOrder ?? f.sort_order ?? i) || i
     if (fid) {
       const exist = db().prepare(`SELECT id FROM activity_form_field WHERE id=? AND activity_id=?`).get(fid, activityId)
       if (exist) {
-        db()
-          .prepare(
-            `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, sort_order=?, updated_at=? WHERE id=?`
-          )
-          .run(key, label, fieldType, required, hint, placeholder, options, sort, now, fid)
+        try {
+          db()
+            .prepare(
+              `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, ticket_ids_json=?, sort_order=?, updated_at=? WHERE id=?`
+            )
+            .run(key, label, fieldType, required, hint, placeholder, options, ticketIdsJson, sort, now, fid)
+        } catch (_) {
+          db()
+            .prepare(
+              `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, sort_order=?, updated_at=? WHERE id=?`
+            )
+            .run(key, label, fieldType, required, hint, placeholder, options, sort, now, fid)
+        }
         keep.push(fid)
         continue
       }
     }
-    const info = db()
-      .prepare(
-        `INSERT INTO activity_form_field
-         (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, sort_order, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`
-      )
-      .run(activityId, key, label, fieldType, required, hint, placeholder, options, sort, now, now)
-    keep.push(Number(info.lastInsertRowid))
+    try {
+      const info = db()
+        .prepare(
+          `INSERT INTO activity_form_field
+           (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, ticket_ids_json, sort_order, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(activityId, key, label, fieldType, required, hint, placeholder, options, ticketIdsJson, sort, now, now)
+      keep.push(Number(info.lastInsertRowid))
+    } catch (_) {
+      const info = db()
+        .prepare(
+          `INSERT INTO activity_form_field
+           (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, sort_order, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(activityId, key, label, fieldType, required, hint, placeholder, options, sort, now, now)
+      keep.push(Number(info.lastInsertRowid))
+    }
   }
   const all = db().prepare(`SELECT id FROM activity_form_field WHERE activity_id=?`).all(activityId)
   for (const r of all) {
@@ -1644,8 +1738,8 @@ function setActivityStatus(id, status, actor = null) {
   return getAdmin(Number(id), actor)
 }
 
-function validateForm(activityId, form) {
-  const fields = fieldsOf(activityId)
+function validateForm(activityId, form, selectedTicketIds = null) {
+  const fields = fieldsOf(activityId).filter((f) => fieldAppliesToTickets(f, selectedTicketIds))
   const data = form && typeof form === 'object' ? form : {}
   const out = {}
   for (const f of fields) {
@@ -1708,7 +1802,7 @@ function createRegistration(userId, body = {}) {
   }
   let form
   try {
-    form = validateForm(activityId, body.form || body)
+    form = validateForm(activityId, body.form || body, ticketIds)
   } catch (e) {
     return { ok: false, msg: (e && e.message) || '表单校验失败' }
   }

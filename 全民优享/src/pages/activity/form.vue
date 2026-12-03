@@ -163,7 +163,15 @@ onLoad(async (q) => {
       method: 'GET',
       noCache: true,
     })
-    fields.value = (data.activity && data.activity.formFields) || []
+    const allFields = (data.activity && data.activity.formFields) || []
+    const selected = (payload.ticketIds || []).map((x) => Number(x)).filter((n) => n > 0)
+    fields.value = allFields.filter((f) => {
+      const scope = Array.isArray(f.forTicketIds) ? f.forTicketIds.map(Number).filter((n) => Number.isFinite(n)) : []
+      if (!scope.length) return true // 未配置 = 全部票种
+      if (scope.length === 1 && scope[0] === 0) return false
+      if (!selected.length) return true
+      return scope.some((id) => id > 0 && selected.includes(id))
+    })
     fields.value.forEach((f) => {
       form[f.key] = f.type === 'checkbox' ? [] : ''
     })

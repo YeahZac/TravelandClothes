@@ -799,7 +799,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-invite-downline-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-field-ticket-scope-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1430,7 +1430,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。类型含文本 / 数字 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；标签与 key 可下拉选常用项（姓名、年龄、电话等）也可手改；单选多选需配置选项（逗号或换行）。</p>
+            <p class="hint">默认 1 项，可继续添加。每个字段上方可勾选「票种名：是否填写」——不同票种可要求不同字段；都不勾等于全部票种都要填。类型含文本 / 数字 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；单选多选需配置选项。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -6703,6 +6703,53 @@
       return Number.isFinite(d.getTime()) ? d.toISOString() : s
     }
 
+    function actTicketRef(t, i) {
+      const id = Number(t && t.id) || 0
+      return id > 0 ? String(id) : `draft:${i}`
+    }
+
+    function normalizeActFieldTicketRefs(field) {
+      if (!field) return []
+      const raw = Array.isArray(field.forTicketIds) ? field.forTicketIds : []
+      return raw.map((x) => String(x)).filter(Boolean)
+    }
+
+    /** 字段是否对某票种勾选「要填写」；空配置 = 全部勾选（兼容旧数据） */
+    function actFieldTicketChecked(field, ref) {
+      const refs = normalizeActFieldTicketRefs(field)
+      if (!refs.length) return true
+      if (refs.length === 1 && (refs[0] === '__none__' || refs[0] === '0')) return false
+      return refs.includes(String(ref))
+    }
+
+    function syncActFieldTicketScope(fieldIndex, ref, checked) {
+      const f = actDraftFields[fieldIndex]
+      if (!f) return
+      const allRefs = actDraftTickets.map((t, i) => actTicketRef(t, i))
+      let cur = normalizeActFieldTicketRefs(f)
+      if (!cur.length) cur = allRefs.slice()
+      const r = String(ref)
+      if (checked) {
+        if (!cur.includes(r)) cur.push(r)
+      } else {
+        cur = cur.filter((x) => x !== r)
+      }
+      // 全选 → []（兼容旧数据=全部）；全不选 → ['__none__']
+      const allOn = allRefs.length > 0 && allRefs.every((x) => cur.includes(x))
+      if (allOn) f.forTicketIds = []
+      else if (!cur.length) f.forTicketIds = ['__none__']
+      else f.forTicketIds = cur
+    }
+
+    function pruneActFieldTicketScopes() {
+      const valid = new Set(actDraftTickets.map((t, i) => actTicketRef(t, i)))
+      actDraftFields.forEach((f) => {
+        const refs = normalizeActFieldTicketRefs(f)
+        if (!refs.length) return
+        f.forTicketIds = refs.filter((r) => valid.has(String(r)))
+      })
+    }
+
     function renderActTickets() {
       const box = document.getElementById('actTicketEditor')
       if (!box) return
@@ -6734,12 +6781,15 @@
           }
           if (k === 'priceYuan' || k === 'stock') actDraftTickets[i][k] = Number(el.value) || 0
           else actDraftTickets[i][k] = el.value
+          if (k === 'name') renderActFields()
         }
       })
       box.querySelectorAll('[data-del-at]').forEach((b) => {
         b.onclick = () => {
           actDraftTickets.splice(Number(b.dataset.delAt), 1)
+          pruneActFieldTicketScopes()
           renderActTickets()
+          renderActFields()
         }
       })
     }
@@ -6775,6 +6825,27 @@
       if (!box) return
       const labelListId = 'actFieldLabelPresets'
       const keyListId = 'actFieldKeyPresets'
+      const ticketScopeHtml = (f, fi) => {
+        if (!actDraftTickets.length) {
+          return `<div class="full muted" style="font-size:12px">请先添加票种，再勾选本字段适用票种</div>`
+        }
+        return `<div class="full act-field-ticket-scope">
+          <label style="display:block;margin-bottom:6px">哪些票种需要填写本字段</label>
+          <div style="display:flex;flex-wrap:wrap;gap:10px 16px">
+            ${actDraftTickets
+              .map((t, ti) => {
+                const ref = actTicketRef(t, ti)
+                const name = String(t.name || '').trim() || `票种${ti + 1}`
+                const on = actFieldTicketChecked(f, ref)
+                return `<label style="display:inline-flex;align-items:center;gap:6px;font-weight:500;cursor:pointer">
+                  <input type="checkbox" data-af-ticket="${fi}" data-ticket-ref="${esc(ref)}" ${on ? 'checked' : ''} />
+                  <span>${esc(name)}：是否填写</span>
+                </label>`
+              })
+              .join('')}
+          </div>
+        </div>`
+      }
       box.innerHTML =
         `<datalist id="${labelListId}">${ACT_FIELD_PRESETS.map((p) => `<option value="${esc(p.label)}"></option>`).join('')}</datalist>` +
         `<datalist id="${keyListId}">${ACT_FIELD_PRESETS.map((p) => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('')}</datalist>` +
@@ -6784,6 +6855,7 @@
             const needOpts = f.type === 'radio' || f.type === 'checkbox'
             return `
         <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
+          ${ticketScopeHtml(f, i)}
           <div><label>key</label><input data-af="${i}" data-k="key" list="${keyListId}" value="${esc(f.key || '')}" placeholder="name / age / phone…" /></div>
           <div><label>标签</label><input data-af="${i}" data-k="label" list="${labelListId}" value="${esc(f.label || '')}" placeholder="姓名 / 年龄 / 电话…" /></div>
           <div><label>类型</label>
@@ -6838,6 +6910,13 @@
         }
         el.oninput = (ev) => syncField(ev)
         el.onchange = (ev) => syncField(ev)
+      })
+      box.querySelectorAll('[data-af-ticket]').forEach((el) => {
+        el.onchange = () => {
+          const i = Number(el.dataset.afTicket)
+          const ref = el.dataset.ticketRef
+          syncActFieldTicketScope(i, ref, !!el.checked)
+        }
       })
       box.querySelectorAll('[data-del-af]').forEach((b) => {
         b.onclick = () => {
@@ -7046,7 +7125,16 @@
         document.getElementById('actServices').value = '代售,有条件退,主办方开票'
         actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999 }]
         actDraftFields = [
-          { key: 'name', label: '姓名', type: 'text', required: true, hint: '', placeholder: '请输入姓名', options: [] },
+          {
+            key: 'name',
+            label: '姓名',
+            type: 'text',
+            required: true,
+            hint: '',
+            placeholder: '请输入姓名',
+            options: [],
+            forTicketIds: [],
+          },
         ]
         actDraftDetailImages = []
         renderActTickets()
@@ -7089,6 +7177,9 @@
       actDraftFields = (a.formFields || []).map((f) => ({
         ...f,
         options: Array.isArray(f.options) ? f.options.slice() : [],
+        forTicketIds: Array.isArray(f.forTicketIds)
+          ? f.forTicketIds.map((x) => String(x))
+          : [],
       }))
       renderActTickets()
       renderActFields()
@@ -7754,9 +7845,19 @@
     document.getElementById('btnActAddTicket') && (document.getElementById('btnActAddTicket').onclick = () => {
       actDraftTickets.push({ name: '', priceYuan: 0, needAudit: false, auditHint: '订购此票种需要主办方审核', stock: 9999 })
       renderActTickets()
+      renderActFields()
     })
     document.getElementById('btnActAddField') && (document.getElementById('btnActAddField').onclick = () => {
-      actDraftFields.push({ key: '', label: '', type: 'text', required: true, hint: '', placeholder: '', options: [] })
+      actDraftFields.push({
+        key: '',
+        label: '',
+        type: 'text',
+        required: true,
+        hint: '',
+        placeholder: '',
+        options: [],
+        forTicketIds: [],
+      })
       renderActFields()
     })
     document.getElementById('actDetailImageFile') && (document.getElementById('actDetailImageFile').onchange = (ev) => {
@@ -7821,11 +7922,12 @@
           tickets: actDraftTickets,
           formFields: actDraftFields,
         }
-        const r = id
-          ? await api(`/api/traffic/v1/admin/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) })
-          : await api('/api/traffic/v1/admin/activities', { method: 'POST', body: JSON.stringify(body) })
+        await (id
+          ? api(`/api/traffic/v1/admin/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) })
+          : api('/api/traffic/v1/admin/activities', { method: 'POST', body: JSON.stringify(body) }))
         toast('活动已保存')
-        await openActivityEdit((r && r.id) || (r && r.activity && r.activity.id) || id)
+        showSub('activities', 'list')
+        await loadActivities()
       } catch (e) {
         toast(e.message || '保存失败')
       }
