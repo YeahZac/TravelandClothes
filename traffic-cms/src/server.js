@@ -4033,6 +4033,24 @@ app.patch(
   })
 )
 
+app.patch(
+  '/api/traffic/v1/admin/votes/:id/audit',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/voteService').setCampaignAuditAdmin(
+          Number(req.params.id),
+          (req.body && req.body.auditStatus) || 'pending',
+          req.cmsAdmin
+        )
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '审核失败')
+    }
+  })
+)
+
 app.post(
   '/api/traffic/v1/admin/votes',
   adminSync((req, res) => {

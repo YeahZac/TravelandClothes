@@ -11,6 +11,11 @@
         <view class="st"><text class="n">{{ campaign.hideVotes ? '—' : (campaign.voteCount || 0) }}</text><text class="l">总票数</text></view>
         <view class="st"><text class="n">{{ campaign.viewCount || 0 }}</text><text class="l">浏览次数</text></view>
       </view>
+      <view v-if="ownerPreview" class="audit-banner" :class="campaign.auditStatus">
+        <text v-if="campaign.auditStatus === 'pending'">活动审核中，通过后才会公开展示。当前仅你可见预览。</text>
+        <text v-else-if="campaign.auditStatus === 'rejected'">审核未通过，请返回「我创建的」修改后重新提交。</text>
+        <text v-else>预览模式</text>
+      </view>
       <text class="phase">{{ campaign.phaseText }}</text>
       <text v-if="campaign.announcement" class="ann">{{ campaign.announcement }}</text>
 
@@ -36,12 +41,19 @@
           <button class="vbtn" size="mini" @click="onVote(e)">{{ campaign.voteBtnText || '投票' }}</button>
         </view>
       </view>
-      <view v-if="!entries.length" class="empty">暂无选手</view>
+      <EmptyState v-if="!entries.length" scene="entries" />
       <view class="pad" />
     </block>
+    <EmptyState
+      v-else
+      :scene="loadNet ? 'network' : 'error'"
+      :title="loadErr ? '' : '投票活动不存在'"
+      :desc="loadErr || '可能已下架或链接无效'"
+      @action="loadCampaign"
+    />
 
-    <VoteTabBar
-      v-if="campaign"
+      <VoteTabBar
+      v-if="campaign && !ownerPreview"
       :campaign-id="id"
       active="home"
       :show-plus="!!campaign.regEnabled"
@@ -58,9 +70,11 @@ import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import CmsImage from '../../components/CmsImage.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
 import VoteTabBar from '../../components/VoteTabBar.vue'
-import { castVote, getVote, listVoteEntries } from '../../api/vote.js'
+import EmptyState from '../../components/EmptyState.vue'
+import { castVote, getMyVote, getVote, listVoteEntries } from '../../api/vote.js'
 import { requireAuth } from '../../utils/loginGate.js'
 import { usePageShare } from '../../utils/share.js'
+import { entryIdFromQuery } from '../../utils/entryScene.js'
 
 const id = ref(0)
 const loading = ref(true)
@@ -69,8 +83,16 @@ const groups = ref([])
 const entries = ref([])
 const groupId = ref(0)
 const q = ref('')
+const loadErr = ref('')
+const loadNet = ref(false)
+const ownerPreview = ref(false)
 const THEME = '#D83068'
 const theme = computed(() => THEME)
+
+function isNetworkErr(e) {
+  const m = String((e && e.message) || e || '')
+  return /network|超时|timeout|fail|连接|断网|502|503|云托管|繁忙|request:fail/i.test(m)
+}
 
 usePageShare({
   title: () => (campaign.value ? `帮我投一票｜${campaign.value.title}` : '投票'),
@@ -79,13 +101,31 @@ usePageShare({
 
 async function loadCampaign() {
   loading.value = true
+  ownerPreview.value = false
   try {
     const data = await getVote(id.value)
     campaign.value = data.campaign
     groups.value = data.groups || []
+    loadErr.value = ''
+    loadNet.value = false
     await reloadEntries()
   } catch (e) {
-    uni.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
+    // 公开接口不可见时，尝试创建者预览（待审/已拒）
+    try {
+      const mine = await getMyVote(id.value)
+      if (mine && mine.campaign) {
+        campaign.value = mine.campaign
+        groups.value = mine.groups || []
+        ownerPreview.value = true
+        entries.value = []
+        loadErr.value = ''
+        loadNet.value = false
+        return
+      }
+    } catch (_) {}
+    loadErr.value = (e && e.message) || '加载失败'
+    loadNet.value = isNetworkErr(e)
+    campaign.value = null
   } finally {
     loading.value = false
   }
@@ -156,7 +196,7 @@ function goEntry() {
 watch(groupId, () => reloadEntries())
 
 onLoad((query) => {
-  id.value = Number((query && query.id) || 0)
+  id.value = entryIdFromQuery(query, 'v')
   if (!id.value) {
     uni.showToast({ title: '缺少活动', icon: 'none' })
     return
@@ -172,7 +212,7 @@ onShareAppMessage(() => ({
 
 <style scoped>
 .page { min-height: 100vh; background: var(--paper, #fbf8f4); padding-bottom: 160rpx; }
-.tip, .empty { padding: 80rpx; text-align: center; color: var(--ink-3, #a89b91); }
+.tip { padding: 80rpx; text-align: center; color: var(--ink-3, #a89b91); }
 .org { padding: 20rpx 32rpx; background: #fff; }
 .org-t { font-size: 28rpx; color: var(--ink-2, #6e6258); font-weight: 600; }
 .hero { width: 100%; height: 360rpx; display: block; background: #ddd; }
@@ -183,6 +223,11 @@ onShareAppMessage(() => ({
 .st { flex: 1; text-align: center; }
 .n { display: block; font-size: 40rpx; font-weight: 700; color: var(--accent, #d83068); }
 .l { font-size: 22rpx; color: var(--ink-3, #a89b91); }
+.audit-banner {
+  margin: 16rpx 32rpx 0; padding: 16rpx 20rpx; border-radius: 16rpx;
+  font-size: 24rpx; line-height: 1.5; background: #fff7ed; color: #c2410c;
+}
+.audit-banner.rejected { background: #fef2f2; color: #b91c1c; }
 .phase { display: block; text-align: center; color: var(--ink-3, #a89b91); font-size: 24rpx; margin: 16rpx 0; }
 .ann {
   display: block; margin: 0 32rpx 12rpx; padding: 16rpx 20rpx;

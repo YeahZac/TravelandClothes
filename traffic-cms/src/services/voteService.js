@@ -186,6 +186,14 @@ function ensureSchema() {
     CREATE INDEX IF NOT EXISTS idx_vote_entry_camp ON vote_entry(campaign_id, audit_status, status);
     CREATE INDEX IF NOT EXISTS idx_vote_ballot_user ON vote_ballot(campaign_id, user_id, day_key);
   `)
+  // 存量活动默认已审通过；用户新建发布 → pending
+  dbMod.addColumnIfMissing(
+    d,
+    'vote_campaign',
+    'audit_status',
+    `VARCHAR(16) NOT NULL DEFAULT 'approved'`,
+    `TEXT NOT NULL DEFAULT 'approved'`
+  )
   schemaReady = true
 }
 
@@ -277,7 +285,29 @@ async function ensureSchemaAsync() {
     updated_at VARCHAR(40) NOT NULL,
     UNIQUE KEY uk_vote_quota (campaign_id, user_id, day_key)
   )`)
+  try {
+    await run(
+      `ALTER TABLE vote_campaign ADD COLUMN audit_status VARCHAR(16) NOT NULL DEFAULT 'approved'`
+    )
+  } catch (_) {}
   schemaReady = true
+}
+
+/** 活动级审核：缺省视为 approved（兼容旧数据） */
+function campaignAuditOf(row) {
+  const s = String((row && row.audit_status) || '').trim()
+  if (s === 'pending' || s === 'approved' || s === 'rejected') return s
+  return 'approved'
+}
+
+function isCampaignPublic(row) {
+  return !!(row && row.status === 'on' && campaignAuditOf(row) === 'approved')
+}
+
+function auditPhaseText(audit) {
+  if (audit === 'pending') return '待运营审核'
+  if (audit === 'rejected') return '审核未通过'
+  return ''
 }
 
 function campaignStats(campaignId) {
@@ -336,10 +366,14 @@ function mapCampaignPublic(row, { includeOwner = false } = {}) {
     voteBtnText: row.vote_btn_text || '投票',
     voteUnit: row.vote_unit || '票',
     status: row.status || 'draft',
+    auditStatus: campaignAuditOf(row),
     viewCount: Number(row.view_count) || 0,
     phase,
-    phaseText:
-      phase === 'ended' ? '投票时间已经结束' : phase === 'upcoming' ? '投票未开始' : '投票进行中',
+    phaseText: (() => {
+      const auditTip = auditPhaseText(campaignAuditOf(row))
+      if (auditTip) return auditTip
+      return phase === 'ended' ? '投票时间已经结束' : phase === 'upcoming' ? '投票未开始' : '投票进行中'
+    })(),
     entryCount: stats.entryCount,
     voteCount: stats.voteCount,
     categoryLabel: '活动评选',
@@ -427,7 +461,11 @@ function mapEntryPublic(row, campaign, { privateOk = false, forAdmin = false } =
 
 function listPublic({ page = 1, pageSize = 20, q = '' } = {}) {
   ensureSchema()
-  const where = [`status='on'`]
+  // 仅上架且审核通过；无 audit_status 列的旧行视为已通过
+  const where = [
+    `status='on'`,
+    `(IFNULL(audit_status,'')='' OR audit_status='approved')`,
+  ]
   const args = []
   const qq = String(q || '').trim()
   if (qq) {
@@ -452,7 +490,7 @@ function listPublic({ page = 1, pageSize = 20, q = '' } = {}) {
 function getPublic(id, { bumpView = false } = {}) {
   ensureSchema()
   const row = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(id))
-  if (!row || row.status !== 'on') return null
+  if (!isCampaignPublic(row)) return null
   if (bumpView) {
     try {
       db()
@@ -507,12 +545,13 @@ function upsertCampaignByOwner(userId, body = {}) {
   const now = nowIso()
   let organizationId = Number(body.organizationId || 0) || 0
 
+  let exist = null
   if (!id) {
     if (countActiveOwned(uid) >= MAX_ACTIVE_OWNED) {
       throw new Error(`同时进行中的投票最多 ${MAX_ACTIVE_OWNED} 场`)
     }
   } else {
-    const exist = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(id)
+    exist = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(id)
     if (!exist) throw new Error('投票活动不存在')
     if (Number(exist.owner_user_id) !== uid) throw new Error('无权编辑')
     organizationId = Number(exist.organization_id) || organizationId
@@ -524,9 +563,19 @@ function upsertCampaignByOwner(userId, body = {}) {
     mediaUrl.normalizeStoredMedia(String(body.coverUrl || '').trim()) || String(body.coverUrl || '').trim()
   if (!coverUrl) throw new Error('请上传封面图（建议 750×420，与活动列表一致）')
   const fields = normalizeFields(body.fields)
-  const status = body.publish || body.status === 'on' ? 'on' : body.status === 'off' ? 'off' : 'draft'
+  const wantPublish = !!(body.publish || body.status === 'on')
+  const status = wantPublish ? 'on' : body.status === 'off' ? 'off' : 'draft'
   if (status === 'on' && (!body.voteStartAt || !body.voteEndAt)) {
     throw new Error('发布前请设置投票起止时间')
+  }
+
+  // 用户侧新建/被拒后重提 → pending；已通过的再次保存保持通过
+  const prevAudit = exist ? campaignAuditOf(exist) : 'pending'
+  let auditStatus = 'pending'
+  if (wantPublish) {
+    auditStatus = !exist || prevAudit !== 'approved' ? 'pending' : 'approved'
+  } else if (exist) {
+    auditStatus = prevAudit
   }
 
   const payload = {
@@ -553,6 +602,7 @@ function upsertCampaignByOwner(userId, body = {}) {
     vote_btn_text: String(body.voteBtnText || '投票').slice(0, 16),
     vote_unit: String(body.voteUnit || '票').slice(0, 8),
     status: status === 'on' || status === 'off' ? status : 'draft',
+    audit_status: auditStatus,
   }
 
   let campaignId = id
@@ -564,9 +614,9 @@ function upsertCampaignByOwner(userId, body = {}) {
           vote_start_at, vote_end_at, reg_enabled, reg_start_at, reg_end_at,
           group_enabled, fields_json, vote_period, vote_limit, multi_select,
           anti_cheat, region_limit, default_sort, hide_votes, hide_rank,
-          vote_btn_text, vote_unit, status, view_count, owner_user_id, organization_id,
+          vote_btn_text, vote_unit, status, audit_status, view_count, owner_user_id, organization_id,
           created_at, updated_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)`
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)`
       )
       .run(
         payload.title,
@@ -592,6 +642,7 @@ function upsertCampaignByOwner(userId, body = {}) {
         payload.vote_btn_text,
         payload.vote_unit,
         payload.status,
+        payload.audit_status,
         uid,
         organizationId,
         now,
@@ -606,7 +657,7 @@ function upsertCampaignByOwner(userId, body = {}) {
           vote_start_at=?, vote_end_at=?, reg_enabled=?, reg_start_at=?, reg_end_at=?,
           group_enabled=?, fields_json=?, vote_period=?, vote_limit=?, multi_select=?,
           anti_cheat=?, region_limit=?, default_sort=?, hide_votes=?, hide_rank=?,
-          vote_btn_text=?, vote_unit=?, status=?, updated_at=?
+          vote_btn_text=?, vote_unit=?, status=?, audit_status=?, updated_at=?
          WHERE id=? AND owner_user_id=?`
       )
       .run(
@@ -633,6 +684,7 @@ function upsertCampaignByOwner(userId, body = {}) {
         payload.vote_btn_text,
         payload.vote_unit,
         payload.status,
+        payload.audit_status,
         now,
         campaignId,
         uid
@@ -689,7 +741,7 @@ function listMine(userId, { page = 1, pageSize = 20 } = {}) {
 function listEntriesPublic(campaignId, { q = '', groupId = 0, sort = '', page = 1, pageSize = 20 } = {}) {
   ensureSchema()
   const camp = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(campaignId))
-  if (!camp || camp.status !== 'on') throw new Error('投票活动不存在或已下架')
+  if (!isCampaignPublic(camp)) throw new Error('投票活动不存在或审核未通过')
   const campaign = mapCampaignPublic(camp)
   const where = [`campaign_id=?`, `audit_status='approved'`, `status='on'`]
   const args = [Number(campaignId)]
@@ -732,7 +784,7 @@ function listEntriesPublic(campaignId, { q = '', groupId = 0, sort = '', page = 
 function rankEntries(campaignId, { groupId = 0, limit = 50 } = {}) {
   ensureSchema()
   const camp = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(campaignId))
-  if (!camp || camp.status !== 'on') throw new Error('投票活动不存在或已下架')
+  if (!isCampaignPublic(camp)) throw new Error('投票活动不存在或审核未通过')
   const campaign = mapCampaignPublic(camp)
   if (campaign.hideRank) {
     return { campaign, list: [], top3: [], hidden: true }
@@ -772,7 +824,7 @@ function submitEntry(userId, campaignId, body = {}) {
   ensureSchema()
   const uid = Number(userId)
   const camp = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(campaignId))
-  if (!camp || camp.status !== 'on') throw new Error('投票活动不存在或已下架')
+  if (!isCampaignPublic(camp)) throw new Error('投票活动不存在或审核未通过')
   if (!Number(camp.reg_enabled)) throw new Error('本活动未开放报名')
   const now = Date.now()
   const rs = Date.parse(camp.reg_start_at)
@@ -934,7 +986,7 @@ function castVote(userId, campaignId, entryId) {
   ensureSchema()
   const uid = Number(userId)
   const camp = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(campaignId))
-  if (!camp || camp.status !== 'on') throw new Error('投票活动不存在或已下架')
+  if (!isCampaignPublic(camp)) throw new Error('投票活动不存在或审核未通过')
   const now = Date.now()
   const vs = Date.parse(camp.vote_start_at)
   const ve = Date.parse(camp.vote_end_at)
@@ -1068,9 +1120,39 @@ function setCampaignStatusAdmin(id, status, actor = null) {
   const row = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(id))
   if (!row) throw new Error('投票活动不存在')
   assertCampaignActorAccess(row, actor)
-  db()
-    .prepare(`UPDATE vote_campaign SET status=?, updated_at=? WHERE id=?`)
-    .run(st, nowIso(), Number(id))
+  // 运营台上架未审活动时一并视为审核通过，避免「上架了但公网仍不可见」
+  if (st === 'on' && campaignAuditOf(row) !== 'approved') {
+    db()
+      .prepare(`UPDATE vote_campaign SET status=?, audit_status='approved', updated_at=? WHERE id=?`)
+      .run(st, nowIso(), Number(id))
+  } else {
+    db()
+      .prepare(`UPDATE vote_campaign SET status=?, updated_at=? WHERE id=?`)
+      .run(st, nowIso(), Number(id))
+  }
+  return mapCampaignAdmin(db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(id)))
+}
+
+/** 运营审核用户创建的投票活动 */
+function setCampaignAuditAdmin(id, auditStatus, actor = null) {
+  ensureSchema()
+  const st = String(auditStatus || '').trim()
+  if (!['pending', 'approved', 'rejected'].includes(st)) throw new Error('审核状态无效')
+  const row = db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(id))
+  if (!row) throw new Error('投票活动不存在')
+  assertCampaignActorAccess(row, actor)
+  const now = nowIso()
+  if (st === 'approved') {
+    db()
+      .prepare(
+        `UPDATE vote_campaign SET audit_status=?, status=CASE WHEN status='draft' THEN 'on' ELSE status END, updated_at=? WHERE id=?`
+      )
+      .run(st, now, Number(id))
+  } else {
+    db()
+      .prepare(`UPDATE vote_campaign SET audit_status=?, updated_at=? WHERE id=?`)
+      .run(st, now, Number(id))
+  }
   return mapCampaignAdmin(db().prepare(`SELECT * FROM vote_campaign WHERE id=?`).get(Number(id)))
 }
 
@@ -1131,6 +1213,8 @@ function upsertCampaignAdmin(body = {}, actor = null) {
     vote_btn_text: String(body.voteBtnText || '投票').slice(0, 16),
     vote_unit: String(body.voteUnit || '票').slice(0, 8),
     status: status === 'on' || status === 'off' ? status : 'draft',
+    // 运营台创建/保存视为已审
+    audit_status: 'approved',
     organization_id: organizationId,
   }
 
@@ -1143,9 +1227,9 @@ function upsertCampaignAdmin(body = {}, actor = null) {
           vote_start_at, vote_end_at, reg_enabled, reg_start_at, reg_end_at,
           group_enabled, fields_json, vote_period, vote_limit, multi_select,
           anti_cheat, region_limit, default_sort, hide_votes, hide_rank,
-          vote_btn_text, vote_unit, status, view_count, owner_user_id, organization_id,
+          vote_btn_text, vote_unit, status, audit_status, view_count, owner_user_id, organization_id,
           created_at, updated_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?)`
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?)`
       )
       .run(
         payload.title,
@@ -1171,6 +1255,7 @@ function upsertCampaignAdmin(body = {}, actor = null) {
         payload.vote_btn_text,
         payload.vote_unit,
         payload.status,
+        payload.audit_status,
         payload.organization_id,
         now,
         now
@@ -1184,7 +1269,7 @@ function upsertCampaignAdmin(body = {}, actor = null) {
           vote_start_at=?, vote_end_at=?, reg_enabled=?, reg_start_at=?, reg_end_at=?,
           group_enabled=?, fields_json=?, vote_period=?, vote_limit=?, multi_select=?,
           anti_cheat=?, region_limit=?, default_sort=?, hide_votes=?, hide_rank=?,
-          vote_btn_text=?, vote_unit=?, status=?, organization_id=?, updated_at=?
+          vote_btn_text=?, vote_unit=?, status=?, audit_status=?, organization_id=?, updated_at=?
          WHERE id=?`
       )
       .run(
@@ -1211,6 +1296,7 @@ function upsertCampaignAdmin(body = {}, actor = null) {
         payload.vote_btn_text,
         payload.vote_unit,
         payload.status,
+        payload.audit_status,
         payload.organization_id,
         now,
         campaignId
@@ -1357,6 +1443,7 @@ module.exports = {
   getAdmin,
   deleteCampaignAdmin,
   setCampaignStatusAdmin,
+  setCampaignAuditAdmin,
   upsertCampaignAdmin,
   listEntriesAdmin,
   upsertEntryAdmin,

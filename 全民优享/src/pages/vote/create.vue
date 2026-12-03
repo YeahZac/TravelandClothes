@@ -325,12 +325,16 @@ async function publish() {
       regEndAt: form.voteEndAt,
     }
     const data = await saveMyVote(body)
-    const id = data && data.campaign && data.campaign.id
-    uni.showToast({ title: editId.value ? '已保存' : '已发布', icon: 'success' })
+    const camp = data && data.campaign
+    const id = camp && camp.id
+    const audit = (camp && camp.auditStatus) || 'pending'
+    const tip =
+      audit === 'approved' ? (editId.value ? '已保存' : '已发布') : audit === 'rejected' ? '已保存，仍未通过' : '已提交，待运营审核'
+    uni.showToast({ title: tip, icon: 'success' })
     setTimeout(() => {
-      if (id) uni.redirectTo({ url: `/pages/vote/home?id=${id}` })
-      else uni.navigateBack()
-    }, 500)
+      if (audit === 'approved' && id) uni.redirectTo({ url: `/pages/vote/home?id=${id}` })
+      else uni.redirectTo({ url: '/pages/vote/manage' })
+    }, 600)
   } catch (e) {
     uni.showToast({ title: (e && e.message) || '发布失败', icon: 'none' })
   } finally {

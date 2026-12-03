@@ -902,7 +902,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-field-compact-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-vote-camp-audit-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1556,7 +1556,7 @@
               <button type="button" id="btnVoteSearch">查询</button>
               <button type="button" class="ghost" id="btnVoteReload">刷新</button>
             </div>
-            <p class="hint">可在此创建投票并上架；小程序端用户也可自建。按组织隔离查看、下架，并审核选手投稿。</p>
+            <p class="hint">可在此创建投票并上架；小程序端用户自建需运营审核通过后才公开展示。按组织隔离查看、下架，并审核选手投稿。</p>
             <div id="voteTable" class="muted" style="margin-top:10px">进入本页后自动加载</div>
           </div>
         </div>
@@ -7648,13 +7648,18 @@
       if (!box) return
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>状态</th><th>报名/票/浏览</th><th>待审</th><th>时间</th><th>操作</th></tr></thead>
-          <tbody>${(data.list || []).map((c) => `
+          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>状态</th><th>活动审核</th><th>报名/票/浏览</th><th>待审投稿</th><th>时间</th><th>操作</th></tr></thead>
+          <tbody>${(data.list || []).map((c) => {
+            const audit = c.auditStatus || 'approved'
+            const auditLab = audit === 'pending' ? '待审' : audit === 'rejected' ? '已拒' : '已通过'
+            const auditBadge = audit === 'approved' ? 'on' : audit === 'rejected' ? 'off' : ''
+            return `
             <tr>
               <td>${c.id}</td>
               <td>${c.coverUrl ? `<img src="${esc(c.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
               <td><b>${esc(c.title)}</b><div class="muted">创建者#${c.ownerUserId || 0}</div></td>
               <td><span class="badge ${c.status === 'on' ? 'on' : 'off'}">${esc(c.status)} · ${esc(c.phaseText || '')}</span></td>
+              <td><span class="badge ${auditBadge}">${esc(auditLab)}</span></td>
               <td>${Number(c.entryCount || 0)} / ${Number(c.voteCount || 0)} / ${Number(c.viewCount || 0)}</td>
               <td>${Number(c.pendingCount || 0)}</td>
               <td class="muted">${esc(shortTime(c.voteStartAt))} ~ ${esc(shortTime(c.voteEndAt))}</td>
@@ -7662,12 +7667,15 @@
                 <button type="button" class="ghost" data-vote-edit="${c.id}">编辑</button>
                 <button type="button" class="ghost" data-qr-vote="${c.id}" data-qr-title="${esc(c.title || '')}">下载二维码</button>
                 <button type="button" class="ghost" data-vote-entries="${c.id}" data-vote-title="${esc(c.title || '')}">选手</button>
+                ${audit === 'pending' || audit === 'rejected' ? `<button type="button" class="primary" data-vote-camp-audit="${c.id}" data-st="approved">通过</button>` : ''}
+                ${audit === 'pending' ? `<button type="button" class="ghost" data-vote-camp-audit="${c.id}" data-st="rejected">拒绝</button>` : ''}
                 <button type="button" class="ghost" data-vote-toggle="${c.id}" data-st="${c.status === 'on' ? 'off' : 'on'}">${c.status === 'on' ? '下架' : '上架'}</button>
                 <button type="button" class="danger" data-vote-del="${c.id}" data-vote-title="${esc(c.title || '')}">删除</button>
               </td>
-            </tr>`).join('') || '<tr><td colspan="8">暂无投票活动</td></tr>'}
+            </tr>`
+          }).join('') || '<tr><td colspan="9">暂无投票活动</td></tr>'}
           </tbody></table></div>
-        <p class="muted">共 ${Number(data.total || 0)} 场 · 删除会同时清掉选手和投票记录</p>`
+        <p class="muted">共 ${Number(data.total || 0)} 场 · 用户自建须「通过」后才进公开列表 · 删除会同时清掉选手和投票记录</p>`
       box.querySelectorAll('[data-vote-edit]').forEach((b) => {
         b.onclick = () => openVoteEdit(Number(b.dataset.voteEdit)).catch((e) => toast(e.message))
       })
@@ -7676,6 +7684,18 @@
       })
       box.querySelectorAll('[data-vote-entries]').forEach((b) => {
         b.onclick = () => openVoteEntries(Number(b.dataset.voteEntries), b.dataset.voteTitle || '').catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-vote-camp-audit]').forEach((b) => {
+        b.onclick = async () => {
+          const st = b.dataset.st
+          if (st === 'rejected' && !confirm('确认拒绝该投票活动？创建者可修改后重新提交。')) return
+          await api(`/api/traffic/v1/admin/votes/${b.dataset.voteCampAudit}/audit`, {
+            method: 'PATCH',
+            body: JSON.stringify({ auditStatus: st }),
+          })
+          toast(st === 'approved' ? '已通过，公开展示' : '已拒绝')
+          loadVotes().catch((e) => toast(e.message))
+        }
       })
       box.querySelectorAll('[data-vote-toggle]').forEach((b) => {
         b.onclick = async () => {

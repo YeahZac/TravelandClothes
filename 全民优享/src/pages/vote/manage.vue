@@ -18,15 +18,24 @@
         scene="mineVote"
         @action="goCreate"
       />
-      <view v-for="c in list" :key="c.id" class="card" @click="goHome(c.id)">
+      <view v-for="c in list" :key="c.id" class="card" @click="openCampaign(c)">
         <CmsImage class="cover" :src="c.coverUrl" mode="aspectFill" />
         <view class="body">
-          <text class="title">{{ c.title }}</text>
-          <text class="meta">{{ statusLab(c) }} · 报名{{ c.entryCount || 0 }} · 票{{ c.voteCount || 0 }}</text>
+          <view class="title-row">
+            <text class="title">{{ c.title }}</text>
+            <text class="badge" :class="auditClass(c)">{{ statusLab(c) }}</text>
+          </view>
+          <text class="meta">报名{{ c.entryCount || 0 }} · 票{{ c.voteCount || 0 }}</text>
+          <text v-if="(c.auditStatus || 'approved') === 'pending'" class="audit-tip">审核通过后才会出现在公开列表</text>
+          <text v-else-if="c.auditStatus === 'rejected'" class="audit-tip warn">未通过，请修改后重新提交</text>
           <view class="ops" @click.stop>
-            <button size="mini" @click="goHome(c.id)">打开</button>
+            <button size="mini" @click="openCampaign(c)">打开</button>
             <button size="mini" @click="goEdit(c.id)">编辑</button>
-            <button size="mini" @click="pickAudit(c)">审核投稿{{ c.pendingCount ? `(${c.pendingCount})` : '' }}</button>
+            <button
+              v-if="(c.auditStatus || 'approved') === 'approved' && c.status === 'on'"
+              size="mini"
+              @click="pickAudit(c)"
+            >审核投稿{{ c.pendingCount ? `(${c.pendingCount})` : '' }}</button>
           </view>
         </view>
       </view>
@@ -84,6 +93,9 @@ function goEdit(id) {
 }
 
 function statusLab(c) {
+  const audit = c.auditStatus || 'approved'
+  if (audit === 'pending') return '待运营审核'
+  if (audit === 'rejected') return '审核未通过'
   if (c.status === 'on') return c.phaseText || '已发布'
   if (c.status === 'off') return '已下架'
   return '草稿'
@@ -143,8 +155,21 @@ async function audit(entryId, st) {
   }
 }
 
-function goHome(id) {
-  uni.navigateTo({ url: `/pages/vote/home?id=${id}` })
+function auditClass(c) {
+  const a = c.auditStatus || 'approved'
+  if (a === 'pending') return 'pending'
+  if (a === 'rejected') return 'rejected'
+  return 'ok'
+}
+
+function openCampaign(c) {
+  if (!c || !c.id) return
+  const audit = c.auditStatus || 'approved'
+  if (audit !== 'approved' || c.status !== 'on') {
+    goEdit(c.id)
+    return
+  }
+  uni.navigateTo({ url: `/pages/vote/home?id=${c.id}` })
 }
 
 onShow(() => loadMine())
@@ -161,8 +186,17 @@ onShow(() => loadMine())
 }
 .cover { width: 100%; height: 240rpx; display: block; background: #eee; }
 .body { padding: 20rpx; }
-.title { font-size: 30rpx; font-weight: 600; color: #111; }
+.title-row { display: flex; align-items: flex-start; gap: 12rpx; }
+.title { flex: 1; font-size: 30rpx; font-weight: 600; color: #111; }
+.badge {
+  flex-shrink: 0; font-size: 20rpx; padding: 4rpx 12rpx; border-radius: 8rpx; line-height: 1.4;
+}
+.badge.pending { background: #fff7ed; color: #c2410c; }
+.badge.rejected { background: #fef2f2; color: #b91c1c; }
+.badge.ok { background: #ecfdf5; color: #047857; }
 .meta { display: block; margin-top: 8rpx; font-size: 24rpx; color: #888; }
+.audit-tip { display: block; margin-top: 8rpx; font-size: 22rpx; color: #c2410c; }
+.audit-tip.warn { color: #b91c1c; }
 .ops { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 16rpx; }
 .hint { padding: 16rpx 24rpx; font-size: 24rpx; color: #666; }
 .entry {
