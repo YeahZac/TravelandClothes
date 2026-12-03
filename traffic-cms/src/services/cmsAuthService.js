@@ -319,9 +319,10 @@ function ensureOpsOrganization() {
       org = d.prepare(`SELECT * FROM cms_organization WHERE id=?`).get(Number(info.lastInsertRowid))
     }
   } else {
+    // 只保证运营标记，不把已改过的公司名改回简称。
     d.prepare(
-      `UPDATE cms_organization SET name=?, is_ops=1, status='active', updated_at=? WHERE id=?`
-    ).run(OPS_ORG_NAME, now, org.id)
+      `UPDATE cms_organization SET is_ops=1, status='active', updated_at=? WHERE id=?`
+    ).run(now, org.id)
     org = d.prepare(`SELECT * FROM cms_organization WHERE id=?`).get(org.id)
   }
   // 历史账号无组织 → 归入运营公司
@@ -481,7 +482,8 @@ function updateOrganization(id, body = {}, actor = null) {
 function getOrganizationPublic(id) {
   ensureSchema()
   const org = getOrganizationById(id)
-  if (!org || org.status !== 'active' || org.isOps) return null
+  // 运营公司也可以作为活动主办方被打开，不能因为 is_ops 显示成「不存在」。
+  if (!org || org.status !== 'active') return null
   let acts = 0
   try {
     acts =
@@ -841,12 +843,23 @@ function listRoles(actor = null) {
 function listOrganizations(actor = null) {
   ensureSchema()
   ensureOpsOrganization()
-  if (actor) assertStaffActor(actor)
-  if (!actor || isOpsAdmin(actor)) {
+  if (!actor) return []
+  // 运营：全量组织。B 端创建活动只需本公司，不能要求 staff（否则下拉为空、保存被前端校验拦住）
+  if (isOpsAdmin(actor)) {
     return db()
       .prepare(`SELECT * FROM cms_organization ORDER BY is_ops DESC, id ASC`)
       .all()
       .map(mapOrganization)
+  }
+  const can =
+    (actor.permissions || []).includes('activities') ||
+    (actor.permissions || []).includes('votes') ||
+    (actor.permissions || []).includes('bendUsers') ||
+    (actor.permissions || []).includes('staff')
+  if (!can) {
+    const e = new Error('无权限访问该模块')
+    e.status = 403
+    throw e
   }
   const org = getOrganizationById(actor.organizationId)
   return org ? [org] : []

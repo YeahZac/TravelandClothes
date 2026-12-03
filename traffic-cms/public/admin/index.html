@@ -902,7 +902,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-flash-5min-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-org-qr-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1495,6 +1495,10 @@
               <div><label>整场需审核</label>
                 <select id="actNeedAudit"><option value="0">否</option><option value="1">是</option></select>
               </div>
+              <div><label>是否需要二维码验票</label>
+                <select id="actNeedQrVerify"><option value="1">是</option><option value="0">否</option></select>
+                <p class="hint" style="margin-top:6px">默认是：报名成功后小程序生成入场二维码供验票；选否则只展示「报名成功」，不生成验票码。</p>
+              </div>
               <div><label>上架状态</label>
                 <select id="actStatus"><option value="on">上架</option><option value="off">下架</option></select>
               </div>
@@ -1508,7 +1512,8 @@
               <div class="full">
                 <label>主办方（B端组织）</label>
                 <select id="actOrganizationId"></select>
-                <p class="hint" id="actOrgHint" style="margin-top:6px">主办方资料取自「系统设置 · B端用户」；B端账号登录后仅能选本公司。可在 B端用户中编辑公司 Logo / 简介 / 联系方式。</p>
+                <input type="text" id="actOrganizationLocked" readonly style="display:none" />
+                <p class="hint" id="actOrgHint" style="margin-top:6px">主办方资料取自「系统设置 · B端用户」；B端账号登录后默认本公司，无需再下拉选择。可在 B端用户中编辑公司 Logo / 简介 / 联系方式。</p>
                 <input type="hidden" id="actOrgName" value="" />
                 <input type="hidden" id="actOrgLogo" value="" />
                 <input type="hidden" id="actOrgFans" value="0" />
@@ -7313,29 +7318,67 @@
       } catch (_) {
         orgs = []
       }
+      if (!Array.isArray(orgs)) orgs = []
       const isOps = !!(cmsAdmin && (cmsAdmin.isOpsOrg || cmsAdmin.isSuper))
-      const list = (orgs || []).filter((o) => allowOps || !o.isOps)
+      let list = orgs.filter((o) => allowOps || !o.isOps)
       const locked = !isOps
-      sel.disabled = locked && list.length <= 1
-      const want = Number(selectedId) || (locked ? Number(cmsAdmin && cmsAdmin.organizationId) || 0 : 0)
-      sel.innerHTML =
-        `<option value="">请选择主办方组织</option>` +
-        list
-          .map(
-            (o) =>
-              `<option value="${o.id}" ${Number(o.id) === want ? 'selected' : ''}>${esc(o.name)}${
-                o.isOps ? '（运营）' : ''
-              }</option>`
-          )
-          .join('')
-      if (locked && want) sel.value = String(want)
+      const selfId = Number(cmsAdmin && cmsAdmin.organizationId) || 0
+      const selfName = (cmsAdmin && cmsAdmin.organizationName) || ''
+      // B端接口失败或无列表时，仍用登录态本公司兜底，避免下拉空白
+      if (locked && selfId && !list.some((o) => Number(o.id) === selfId)) {
+        list = [{ id: selfId, name: selfName || `组织#${selfId}`, isOps: false }, ...list]
+      }
+      const want = Number(selectedId) || (locked ? selfId : 0)
+      const useLockedUi = locked && selectId === 'actOrganizationId'
+      const lockedInput = useLockedUi ? document.getElementById('actOrganizationLocked') : null
+      if (locked) {
+        const name =
+          (list.find((o) => Number(o.id) === want) || {}).name || selfName || (want ? `组织#${want}` : '')
+        sel.innerHTML = want
+          ? `<option value="${want}" selected>${esc(name)}</option>`
+          : `<option value="">未绑定组织，请联系运营</option>`
+        sel.value = want ? String(want) : ''
+        sel.disabled = true
+        if (useLockedUi) {
+          sel.style.display = 'none'
+          if (lockedInput) {
+            lockedInput.style.display = ''
+            lockedInput.value = name || '未绑定组织'
+          }
+        } else {
+          sel.style.display = ''
+        }
+      } else {
+        sel.disabled = false
+        sel.style.display = ''
+        if (lockedInput) {
+          lockedInput.style.display = 'none'
+          lockedInput.value = ''
+        }
+        sel.innerHTML =
+          `<option value="">请选择主办方组织</option>` +
+          list
+            .map(
+              (o) =>
+                `<option value="${o.id}" ${Number(o.id) === want ? 'selected' : ''}>${esc(o.name)}${
+                  o.isOps ? '（运营）' : ''
+                }</option>`
+            )
+            .join('')
+        if (want) sel.value = String(want)
+      }
       const hint = document.getElementById('actOrgHint')
-      if (hint) {
+      if (hint && selectId === 'actOrganizationId') {
         hint.textContent = locked
-          ? `当前仅可选本公司「${(cmsAdmin && cmsAdmin.organizationName) || '本组织'}」；公司资料请在「系统设置 · B端用户」编辑。`
+          ? `主办方已默认本公司「${selfName || nameFromWant(want, list) || '本组织'}」，创建活动时自动带出；资料请在「系统设置 · B端用户」编辑。`
           : '主办方资料取自 B 端组织；运营账号可下拉选择任意非运营组织。'
       }
       return list
+    }
+
+    function nameFromWant(want, list) {
+      const hit = (list || []).find((o) => Number(o.id) === Number(want))
+      return hit && hit.name
     }
 
     async function openActivityEdit(id) {
@@ -7358,6 +7401,8 @@
         document.getElementById('actTicketMode').value = 'single'
         document.getElementById('actQtyLimit').value = '1'
         document.getElementById('actNeedAudit').value = '0'
+        const qrSel = document.getElementById('actNeedQrVerify')
+        if (qrSel) qrSel.value = '1'
         document.getElementById('actStatus').value = 'on'
         document.getElementById('actOrgFans').value = '0'
         document.getElementById('actServices').value = '代售,有条件退,主办方开票'
@@ -7399,6 +7444,8 @@
       document.getElementById('actTicketMode').value = a.ticketSelectMode || 'single'
       document.getElementById('actQtyLimit').value = a.qtyLimit || 1
       document.getElementById('actNeedAudit').value = a.needAudit ? '1' : '0'
+      const qrEdit = document.getElementById('actNeedQrVerify')
+      if (qrEdit) qrEdit.value = a.needQrVerify === false || a.needQrVerify === 0 ? '0' : '1'
       document.getElementById('actStatus').value = a.status || 'on'
       document.getElementById('actServices').value = (a.services || []).join(',')
       document.getElementById('actOrgName').value = (a.organizer && a.organizer.name) || ''
@@ -8147,8 +8194,16 @@
         const city = document.getElementById('actCity').value.trim()
         const district = document.getElementById('actDistrict').value.trim()
         if (!province || !city || !district) throw new Error('请选择省 / 市 / 区')
-        const organizationId = Number((document.getElementById('actOrganizationId') || {}).value) || 0
-        if (!organizationId) throw new Error('请选择主办方（B端组织）')
+        const isOpsActor = !!(cmsAdmin && (cmsAdmin.isOpsOrg || cmsAdmin.isSuper))
+        let organizationId = Number((document.getElementById('actOrganizationId') || {}).value) || 0
+        if (!isOpsActor) {
+          organizationId = Number(cmsAdmin && cmsAdmin.organizationId) || organizationId
+        }
+        if (!organizationId) {
+          throw new Error(
+            isOpsActor ? '请选择主办方（B端组织）' : '当前账号未绑定组织，请联系运营在「B端用户」开通'
+          )
+        }
         if (actDraftDetailImages.length > 5) throw new Error('详情长图最多 5 张')
         for (const f of actDraftFields) {
           if ((f.type === 'radio' || f.type === 'checkbox') && !(f.options || []).length) {
@@ -8171,6 +8226,7 @@
           ticketSelectMode: document.getElementById('actTicketMode').value,
           qtyLimit: Number(document.getElementById('actQtyLimit').value) || 1,
           needAudit: document.getElementById('actNeedAudit').value === '1',
+          needQrVerify: (document.getElementById('actNeedQrVerify') || {}).value !== '0',
           status: document.getElementById('actStatus').value,
           services: document.getElementById('actServices').value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
           organizationId,

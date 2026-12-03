@@ -22,7 +22,7 @@
     </view>
 
     <view
-      v-if="reg.qrImageUrl && !isRejected && !needPay && reg.auditStatus !== 'pending'"
+      v-if="showPassQr"
       class="qr-box pass-box"
       :class="{ muted: stampKind === 'used' || stampKind === 'expired' }"
     >
@@ -36,6 +36,14 @@
         formatVerifiedAt(reg.verifiedAt)
       }}</text>
       <text class="qh">{{ passHint }}</text>
+    </view>
+
+    <view
+      v-else-if="showSuccessOnly"
+      class="success-only"
+    >
+      <text class="success-t">报名成功</text>
+      <text class="success-s">本场活动无需现场扫码验票，请按活动通知准时参加</text>
     </view>
 
     <view v-if="reg.contactQrUrl && !isRejected && !needPay" class="qr-box">
@@ -99,6 +107,32 @@ const needPay = computed(
     )
 )
 const isRejected = computed(() => reg.value && reg.value.auditStatus === 'rejected')
+const needQrVerify = computed(() => {
+  if (!reg.value) return true
+  return reg.value.needQrVerify !== false && reg.value.needQrVerify !== 0
+})
+const showPassQr = computed(
+  () =>
+    !!(
+      needQrVerify.value &&
+      reg.value &&
+      reg.value.qrImageUrl &&
+      !isRejected.value &&
+      !needPay.value &&
+      reg.value.auditStatus !== 'pending'
+    )
+)
+const showSuccessOnly = computed(
+  () =>
+    !!(
+      !needQrVerify.value &&
+      reg.value &&
+      !isRejected.value &&
+      !needPay.value &&
+      reg.value.auditStatus !== 'pending' &&
+      reg.value.payStatus !== 'cancelled'
+    )
+)
 const stampKind = computed(() => {
   const r = reg.value
   if (!r) return ''
@@ -270,6 +304,12 @@ onShow(() => {
   flex: 1; height: 72rpx; line-height: 72rpx; border-radius: 999rpx;
   background: #fff; border: 1px solid #ddd; font-size: 26rpx; color: #333;
 }
+.success-only {
+  margin-top: 36rpx; padding: 40rpx 28rpx; text-align: center;
+  background: #f0fdf6; border-radius: 20rpx;
+}
+.success-t { display: block; font-size: 34rpx; font-weight: 800; color: #00b37a; }
+.success-s { display: block; margin-top: 12rpx; font-size: 24rpx; color: #6b7280; line-height: 1.5; }
 .qr-box { margin-top: 36rpx; text-align: center; }
 .pass-box { padding: 28rpx 20rpx; background: #f8faf8; border-radius: 20rpx; }
 .pass-box.muted .qr { opacity: 0.55; filter: grayscale(0.7); }

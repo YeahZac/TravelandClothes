@@ -102,6 +102,7 @@ function ensureSchema() {
       ticket_select_mode TEXT NOT NULL DEFAULT 'single',
       qty_limit INTEGER NOT NULL DEFAULT 1,
       need_audit INTEGER NOT NULL DEFAULT 0,
+      need_qr_verify INTEGER NOT NULL DEFAULT 1,
       register_deadline TEXT NOT NULL DEFAULT '',
       view_count INTEGER NOT NULL DEFAULT 0,
       fav_count INTEGER NOT NULL DEFAULT 0,
@@ -201,6 +202,15 @@ function ensureSchema() {
     )
   } catch (_) {}
   try {
+    dbMod.addColumnIfMissing(
+      d,
+      'activity',
+      'need_qr_verify',
+      'TINYINT NOT NULL DEFAULT 1',
+      'INTEGER NOT NULL DEFAULT 1'
+    )
+  } catch (_) {}
+  try {
     const cmsAuth = require('./cmsAuthService')
     const ops = cmsAuth.ensureOpsOrganization()
     if (ops && ops.id) {
@@ -271,6 +281,7 @@ async function ensureSchemaAsync() {
     ticket_select_mode VARCHAR(16) NOT NULL DEFAULT 'single',
     qty_limit INT NOT NULL DEFAULT 1,
     need_audit TINYINT NOT NULL DEFAULT 0,
+    need_qr_verify TINYINT NOT NULL DEFAULT 1,
     register_deadline VARCHAR(40) NOT NULL DEFAULT '',
     view_count INT NOT NULL DEFAULT 0,
     fav_count INT NOT NULL DEFAULT 0,
@@ -355,6 +366,9 @@ async function ensureSchemaAsync() {
   } catch (_) {}
   try {
     await run(`ALTER TABLE activity ADD COLUMN created_by_admin_id BIGINT NOT NULL DEFAULT 0`)
+  } catch (_) {}
+  try {
+    await run(`ALTER TABLE activity ADD COLUMN need_qr_verify TINYINT NOT NULL DEFAULT 1`)
   } catch (_) {}
   for (const col of [
     `ticket_no VARCHAR(40) NOT NULL DEFAULT ''`,
@@ -774,6 +788,7 @@ function mapActivityDetail(row, { userId = 0, forAdmin = false } = {}) {
     ticketSelectMode: row.ticket_select_mode === 'multi' ? 'multi' : 'single',
     qtyLimit: Math.max(1, Number(row.qty_limit) || 1),
     needAudit: !!Number(row.need_audit),
+    needQrVerify: row.need_qr_verify == null ? true : !!Number(row.need_qr_verify),
     registerDeadline: row.register_deadline || '',
     viewCount: Number(row.view_count) || 0,
     favCount: Number(row.fav_count) || 0,
@@ -982,6 +997,15 @@ function upsertActivity(body = {}, actor = null) {
     ticket_select_mode: String(body.ticketSelectMode || body.ticket_select_mode || 'single') === 'multi' ? 'multi' : 'single',
     qty_limit: Math.max(1, Number(body.qtyLimit ?? body.qty_limit) || 1),
     need_audit: body.needAudit || body.need_audit ? 1 : 0,
+    need_qr_verify:
+      body.needQrVerify === false ||
+      body.needQrVerify === 0 ||
+      body.needQrVerify === '0' ||
+      body.need_qr_verify === false ||
+      body.need_qr_verify === 0 ||
+      body.need_qr_verify === '0'
+        ? 0
+        : 1,
     register_deadline: String(body.registerDeadline || body.register_deadline || '').trim(),
     status: String(body.status || 'on') === 'off' ? 'off' : 'on',
     pinned: body.pinned === true || body.pinned === 1 || body.pinned === '1' ? 1 : 0,
@@ -2069,6 +2093,15 @@ function registrationEligibleForPass(row) {
   return true
 }
 
+function activityNeedsQrVerify(actOrId) {
+  let act = actOrId
+  if (actOrId && typeof actOrId !== 'object') {
+    act = db().prepare(`SELECT need_qr_verify FROM activity WHERE id=?`).get(Number(actOrId))
+  }
+  if (!act) return true
+  return act.need_qr_verify == null ? true : !!Number(act.need_qr_verify)
+}
+
 function ensureRegistrationPass(regId) {
   ensureSchema()
   const id = Number(regId)
@@ -2077,6 +2110,8 @@ function ensureRegistrationPass(regId) {
   if (!row) return null
   if (row.ticket_no) return row
   if (!registrationEligibleForPass(row)) return row
+  // 活动关闭二维码验票时不生成入场码
+  if (!activityNeedsQrVerify(row.activity_id)) return row
   const ticketNo = makeActTicketNo()
   const verifyCode = makeActVerifyCode()
   db()
@@ -2443,10 +2478,12 @@ function getRegistration(userId, id) {
     .prepare(`SELECT * FROM activity_registration WHERE id=? AND user_id=?`)
     .get(Number(id), userId)
   if (!row) return null
-  if (registrationEligibleForPass(row) && !row.ticket_no) {
+  const actEarly = db().prepare(`SELECT * FROM activity WHERE id=?`).get(row.activity_id)
+  const needQr = activityNeedsQrVerify(actEarly)
+  if (needQr && registrationEligibleForPass(row) && !row.ticket_no) {
     row = ensureRegistrationPass(row.id) || row
   }
-  const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(row.activity_id)
+  const act = actEarly || db().prepare(`SELECT * FROM activity WHERE id=?`).get(row.activity_id)
   let refundStatus = row.pay_status === 'refunded' ? 'success' : 'none'
   let refundCent = 0
   try {
@@ -2499,13 +2536,15 @@ function getRegistration(userId, id) {
     refundCent,
     needWxPay: Number(row.pay_cash_cent) > 0 && (payStatus === 'unpaid' || payStatus === 'prepay'),
     statusLabel:
-      stamp === 'used'
-        ? '已使用'
-        : stamp === 'expired'
-          ? '已过期'
-          : stamp === 'pending'
-            ? '待使用'
-            : statusLabel,
+      !needQr
+        ? statusLabel
+        : stamp === 'used'
+          ? '已使用'
+          : stamp === 'expired'
+            ? '已过期'
+            : stamp === 'pending'
+              ? '待使用'
+              : statusLabel,
     form: parseJson(row.form_json, {}),
     contactQrUrl: act ? clientMedia(act.contact_qr_url) : '',
     contactName: act ? act.contact_name || '' : '',
@@ -2513,16 +2552,17 @@ function getRegistration(userId, id) {
     priceText:
       Number(row.pay_cash_cent) <= 0 ? '免费' : `¥${(Number(row.pay_cash_cent) / 100).toFixed(2)}`,
     createdAt: row.created_at,
-    ticketNo: pass ? pass.ticketNo : '',
-    verifyStatus: pass ? pass.status : '',
-    stamp,
-    passWindow: (pass && pass.passWindow) || 'during',
-    passHint,
-    verified,
-    verifiedAt: pass ? pass.verifiedAt || '' : '',
-    qrPayload: pass ? pass.qrPayload : '',
-    qrImageUrl: pass ? pass.qrImageUrl : '',
-    pass,
+    needQrVerify: needQr,
+    ticketNo: needQr && pass ? pass.ticketNo : '',
+    verifyStatus: needQr && pass ? pass.status : '',
+    stamp: needQr ? stamp : '',
+    passWindow: needQr && pass ? pass.passWindow || 'during' : '',
+    passHint: needQr ? passHint : '',
+    verified: needQr ? verified : false,
+    verifiedAt: needQr && pass ? pass.verifiedAt || '' : '',
+    qrPayload: needQr && pass ? pass.qrPayload : '',
+    qrImageUrl: needQr && pass ? pass.qrImageUrl : '',
+    pass: needQr ? pass : null,
   }
 }
 
