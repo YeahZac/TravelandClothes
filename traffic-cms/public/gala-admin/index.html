@@ -1177,7 +1177,7 @@
     </div><!-- .main -->
   </div><!-- .shell -->
   <div class="toast" id="toast" role="status"></div>
-  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-03-ops-workbench-v1</div>
+  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-03-draw-skip-confirm-v1</div>
   <div class="modal-mask" id="confirmMask" role="dialog" aria-modal="true">
     <div class="modal">
       <h3 id="confirmTitle">确认操作</h3>
@@ -2093,13 +2093,14 @@
       }
       const r = selectedRound()
       if (!r) return toast('请先新增奖项')
-      const title = redraw ? '确认重新抽奖' : '确认开始抽奖'
-      const text = redraw
-        ? (currentEvent.testMode ? '将重抽当前奖项的测试结果。' : '将作废当前奖项的正式中奖并重抽。')
-        : (currentEvent.testMode
-          ? `测试开奖：抽取 ${r.winnerCount} 人，并分配具体奖品。`
-          : `正式开奖：抽取 ${r.winnerCount} 人，写入正式名单并记录奖品。`)
-      if (!(await confirmDialog(title, text))) return
+      // 首次开奖：点按钮即执行，不再每次弹确认
+      // 重抽会作废旧结果：仅此时确认
+      if (redraw) {
+        const text = currentEvent.testMode
+          ? '将重抽当前奖项的测试结果。'
+          : '将作废当前奖项的正式中奖并重抽。'
+        if (!(await confirmDialog('确认重新抽奖', text))) return
+      }
       // 保持 draw 态，勿立刻切 result：大屏需翻滚后由「停止抽奖」揭晓
       await api(`/events/${currentEvent.id}/screen-mode`, {
         method: 'POST',

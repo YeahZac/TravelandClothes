@@ -38,13 +38,14 @@
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .hidden { display: none !important; }
-    #panel-checkin, #panel-blue, #panel-dark {
+    #panel-checkin, #panel-blue, #panel-dark, #panel-board {
       position: absolute; inset: 0;
       transition: opacity 320ms cubic-bezier(0.23, 1, 0.32, 1), visibility 320ms;
     }
     #app #panel-checkin.hidden,
     #app #panel-blue.hidden,
-    #app #panel-dark.hidden {
+    #app #panel-dark.hidden,
+    #app #panel-board.hidden {
       display: block !important;
       opacity: 0;
       visibility: hidden;
@@ -218,7 +219,87 @@
     /* 弹幕：仅签到墙；抽奖/揭晓界面隐藏 */
     .danmaku-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
     .mode-blue .danmaku-layer,
-    .mode-dark .danmaku-layer { display: none !important; }
+    .mode-dark .danmaku-layer,
+    .mode-board .danmaku-layer { display: none !important; }
+    .photo-nick {
+      margin-top: 2px;
+      font-size: max(10px, calc(var(--roster-name, 14px) * 0.78));
+      font-weight: 500;
+      opacity: 0.72;
+      letter-spacing: 0.02em;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    /* —— 全场中奖榜 —— */
+    .mode-board {
+      --ink: oklch(96% 0.02 85);
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 20% 10%, oklch(80% 0.12 75 / 0.18), transparent 22%),
+        linear-gradient(150deg, #7a0a12 0%, #4a0610 52%, #1f0408 100%);
+    }
+    .board-wrap {
+      position: absolute; inset: 10vh 3vw 12vh; z-index: 6;
+      display: flex; flex-direction: column; gap: 18px;
+      overflow: hidden;
+    }
+    .board-wrap h1 {
+      margin: 0; text-align: center;
+      font-family: var(--font-display); font-weight: 500;
+      font-size: clamp(1.8rem, 3.4vw, 2.8rem);
+      letter-spacing: 0.18em;
+      color: oklch(86% 0.1 85);
+    }
+    .board-scroll {
+      flex: 1; overflow: auto; padding: 4px 8px 24px;
+      display: flex; flex-direction: column; gap: 22px;
+      scrollbar-width: thin;
+    }
+    .board-section {
+      background: oklch(18% 0.04 25 / 0.45);
+      border: 1px solid oklch(84% 0.08 85 / 0.22);
+      border-radius: 18px;
+      padding: 16px 18px 18px;
+      backdrop-filter: blur(8px);
+    }
+    .board-section .award {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+      margin-bottom: 14px; padding-bottom: 10px;
+      border-bottom: 1px solid oklch(84% 0.08 85 / 0.18);
+    }
+    .board-section .award .lvl {
+      font-family: var(--font-display); font-size: clamp(1.1rem, 1.8vw, 1.55rem);
+      letter-spacing: 0.08em; color: oklch(88% 0.1 85);
+    }
+    .board-section .award .meta {
+      font-size: 13px; opacity: 0.7; white-space: nowrap;
+    }
+    .board-people {
+      display: flex; flex-wrap: wrap; gap: 14px 16px;
+    }
+    .board-person {
+      width: min(118px, 18vw);
+      text-align: center;
+    }
+    .board-person img {
+      width: min(88px, 14vw); height: min(88px, 14vw);
+      border-radius: 50%; object-fit: cover;
+      border: 2px solid oklch(88% 0.08 85 / 0.85);
+      background: oklch(30% 0.04 25);
+      box-shadow: 0 8px 20px oklch(10% 0.04 25 / 0.35);
+    }
+    .board-person .nm {
+      margin-top: 8px; font-size: 14px; font-weight: 600;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .board-person .nk {
+      margin-top: 2px; font-size: 12px; opacity: 0.7;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .board-empty {
+      opacity: 0.65; font-size: 14px; padding: 8px 0;
+    }
     .dm {
       position: absolute; left: 0; display: flex; align-items: center; gap: 8px;
       padding: 6px 14px 6px 6px; border-radius: 999px; white-space: nowrap;
@@ -565,7 +646,7 @@
 </head>
 <body>
   <div id="loadBanner" class="load-banner" role="status"></div>
-  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-02-roster-row-v1</div>
+  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-03-board-cadence-v1</div>
   <div id="app" class="mode-checkin">
     <div class="fx-fireworks" aria-hidden="true">
       <span class="fw fw1"></span>
@@ -631,6 +712,13 @@
       <div class="winner-grid" id="darkGrid"></div>
     </div>
 
+    <div id="panel-board" class="hidden">
+      <div class="board-wrap">
+        <h1>本场中奖名单</h1>
+        <div class="board-scroll" id="boardScroll"></div>
+      </div>
+    </div>
+
     <div class="danmaku-layer" id="dmLayer"></div>
 
     <div class="ctrl-hint" id="ctrlHint">主办台与大屏均可开奖</div>
@@ -686,8 +774,11 @@
     let pendingWinners = null
     let stopDrawResolvers = []
     /** 速度倍率：越小越慢（时长 = 基准 / factor） */
-    const LANTERN_SPEED = 0.8
-    const DM_SPEED = 0.7
+    const LANTERN_SPEED = 0.75
+    const DM_SPEED = 0.65
+    /** 同人冷却：飘出后多久才允许再上屏 */
+    const lanternCooldownUntil = new Map()
+    const dmPersonCooldownUntil = new Map()
 
     function authHeaders() {
       const h = {}
@@ -752,15 +843,14 @@
     let danmakuTimer = null
     let lanternInFlight = 0
     let danmakuInFlight = 0
-    const MAX_LANTERNS = 8
-    /** 同一人同时在屏上的灯笼上限，避免一人刷满屏 */
-    const MAX_LANTERNS_PER_PERSON = 2
-    const MAX_DANMAKU = 10
+    let animBudgetSig = ''
     let dmLane = 0
     /** 屏上每人灯笼数量 */
     const lanternOnScreen = new Map()
     /** 屏上已出现的「同人同文」弹幕，避免重复飘 */
     const dmOnScreen = new Set()
+    /** 屏上弹幕按人计数，避免同一人多条同时占屏 */
+    const dmPersonOnScreen = new Map()
 
     function dmFingerprint(d) {
       const name = String((d && d.nickName) || '').trim()
@@ -768,6 +858,42 @@
         d && d.content != null ? d.content : ('签到上墙 · ' + ((d && d.realName) || name))
       ).trim()
       return name + '\0' + text
+    }
+
+    function dmPersonKey(d) {
+      return String((d && (d.participantId || d.nickName || d.id)) || '').trim()
+    }
+
+    /**
+     * 按签到人数自适应密度：
+     * - 人少：慢发、同屏更少、同人严格 1 盏，冷却更长
+     * - 人多：略加密但仍控峰值，避免刷屏感
+     */
+    function animBudget() {
+      const n = Math.max(lanternQueue.size(), 0)
+      if (n <= 1) {
+        return { maxLanterns: 1, perPerson: 1, lanternMs: 4500, maxDm: 2, dmPerPerson: 1, dmMs: 5200, cooldown: 16000 }
+      }
+      if (n <= 5) {
+        return { maxLanterns: Math.min(3, n), perPerson: 1, lanternMs: 3000, maxDm: 4, dmPerPerson: 1, dmMs: 3800, cooldown: 12000 }
+      }
+      if (n <= 20) {
+        return { maxLanterns: 5, perPerson: 1, lanternMs: 2000, maxDm: 6, dmPerPerson: 1, dmMs: 3000, cooldown: 9000 }
+      }
+      if (n <= 60) {
+        return { maxLanterns: 7, perPerson: 1, lanternMs: 1600, maxDm: 8, dmPerPerson: 1, dmMs: 2400, cooldown: 7000 }
+      }
+      return { maxLanterns: 8, perPerson: 1, lanternMs: 1400, maxDm: 10, dmPerPerson: 1, dmMs: 2000, cooldown: 5500 }
+    }
+
+    function inCooldown(map, key) {
+      if (!key) return false
+      return Number(map.get(key) || 0) > Date.now()
+    }
+
+    function markCooldown(map, key, ms) {
+      if (!key) return
+      map.set(key, Date.now() + Math.max(0, Number(ms) || 0))
     }
 
     async function fetchSnap() {
@@ -794,10 +920,12 @@
 
     function setMode(ui) {
       const app = document.getElementById('app')
-      app.classList.remove('mode-checkin', 'mode-blue', 'mode-dark', 'is-result-view')
+      app.classList.remove('mode-checkin', 'mode-blue', 'mode-dark', 'mode-board', 'is-result-view')
       document.getElementById('panel-checkin').classList.add('hidden')
       document.getElementById('panel-blue').classList.add('hidden')
       document.getElementById('panel-dark').classList.add('hidden')
+      const board = document.getElementById('panel-board')
+      if (board) board.classList.add('hidden')
       const wrap = document.getElementById('blueTitleWrap')
       if (wrap && ui !== 'blue') wrap.classList.remove('is-win')
       const dm = document.getElementById('dmLayer')
@@ -809,6 +937,11 @@
       } else if (ui === 'blue') {
         app.classList.add('mode-blue')
         document.getElementById('panel-blue').classList.remove('hidden')
+        clearDanmakuLayer()
+      } else if (ui === 'board') {
+        app.classList.add('mode-board')
+        if (board) board.classList.remove('hidden')
+        markCtrl('result')
         clearDanmakuLayer()
       } else {
         app.classList.add('mode-dark')
@@ -824,6 +957,7 @@
       dm.style.display = 'none'
       dm.innerHTML = ''
       dmOnScreen.clear()
+      dmPersonOnScreen.clear()
       danmakuInFlight = 0
     }
 
@@ -978,8 +1112,10 @@
       if (!p) return false
       const key = lanternKeyOf(p)
       if (!key) return false
+      const budget = animBudget()
       const onScreen = Number(lanternOnScreen.get(key) || 0)
-      if (onScreen >= MAX_LANTERNS_PER_PERSON) return false
+      if (onScreen >= budget.perPerson) return false
+      if (inCooldown(lanternCooldownUntil, key)) return false
       const stage = document.getElementById('lanternStage')
       if (!stage) return false
       lanternInFlight += 1
@@ -988,7 +1124,7 @@
       el.className = 'lantern'
       el.dataset.person = key
       const left = 4 + Math.random() * 82
-      const dur = (10 + Math.random() * 5) / LANTERN_SPEED
+      const dur = (11 + Math.random() * 5) / LANTERN_SPEED
       el.style.left = left + '%'
       el.style.animationDuration = dur.toFixed(2) + 's'
       el.innerHTML = `
@@ -1002,6 +1138,7 @@
         const leftN = Math.max(0, Number(lanternOnScreen.get(key) || 1) - 1)
         if (leftN) lanternOnScreen.set(key, leftN)
         else lanternOnScreen.delete(key)
+        markCooldown(lanternCooldownUntil, key, animBudget().cooldown)
       })
       return true
     }
@@ -1009,17 +1146,22 @@
     function spawnDanmaku(d) {
       if (!d) return false
       if (!document.getElementById('app').classList.contains('mode-checkin')) return false
+      const budget = animBudget()
       const fp = dmFingerprint(d)
       if (dmOnScreen.has(fp)) return false
+      const personKey = dmPersonKey(d)
+      if (personKey && Number(dmPersonOnScreen.get(personKey) || 0) >= budget.dmPerPerson) return false
+      if (personKey && inCooldown(dmPersonCooldownUntil, personKey)) return false
       const layer = document.getElementById('dmLayer')
       if (!layer || layer.style.display === 'none') return false
       dmOnScreen.add(fp)
+      if (personKey) dmPersonOnScreen.set(personKey, Number(dmPersonOnScreen.get(personKey) || 0) + 1)
       danmakuInFlight += 1
       dmLane = (dmLane + 1) % 9
       const el = document.createElement('div')
       el.className = 'dm'
       el.style.top = (12 + dmLane * 8) + 'vh'
-      const dur = (14 + Math.random() * 6) / DM_SPEED
+      const dur = (15 + Math.random() * 6) / DM_SPEED
       el.style.animationDuration = dur.toFixed(2) + 's'
       const name = d.nickName || '嘉宾'
       const text = d.content != null ? d.content : ('签到上墙 · ' + (d.realName || name))
@@ -1028,6 +1170,12 @@
       el.addEventListener('animationend', () => {
         el.remove()
         dmOnScreen.delete(fp)
+        if (personKey) {
+          const leftN = Math.max(0, Number(dmPersonOnScreen.get(personKey) || 1) - 1)
+          if (leftN) dmPersonOnScreen.set(personKey, leftN)
+          else dmPersonOnScreen.delete(personKey)
+          markCooldown(dmPersonCooldownUntil, personKey, animBudget().cooldown)
+        }
         danmakuInFlight = Math.max(0, danmakuInFlight - 1)
       })
       return true
@@ -1035,9 +1183,10 @@
 
     function tickLanterns() {
       if (document.getElementById('app').classList.contains('mode-checkin') === false) return
-      if (lanternInFlight >= MAX_LANTERNS) return
+      const budget = animBudget()
+      if (lanternInFlight >= budget.maxLanterns) return
       if (!lanternQueue.size()) return
-      // 最多尝试一轮队列：同人已达上限则跳过，优先其他人；只剩一人时屏上最多 2 盏
+      // 最多尝试一轮队列：冷却中 / 同人已在屏则跳过
       const tries = Math.max(1, lanternQueue.size())
       for (let i = 0; i < tries; i++) {
         const next = lanternQueue.next()
@@ -1048,9 +1197,9 @@
 
     function tickDanmaku() {
       if (!document.getElementById('app').classList.contains('mode-checkin')) return
-      if (danmakuInFlight >= MAX_DANMAKU) return
+      const budget = animBudget()
+      if (danmakuInFlight >= budget.maxDm) return
       if (!danmakuQueue.size()) return
-      // 最多尝试队列长度次，跳过屏上已有的「同人同文」
       const tries = Math.max(1, danmakuQueue.size())
       for (let i = 0; i < tries; i++) {
         const next = danmakuQueue.next()
@@ -1060,12 +1209,19 @@
     }
 
     function ensureAnimLoops() {
+      const budget = animBudget()
+      const sig = [budget.lanternMs, budget.dmMs, budget.maxLanterns, budget.maxDm].join('|')
+      if (sig !== animBudgetSig) {
+        animBudgetSig = sig
+        if (lanternTimer) { clearInterval(lanternTimer); lanternTimer = null }
+        if (danmakuTimer) { clearInterval(danmakuTimer); danmakuTimer = null }
+      }
       if (!lanternTimer) {
-        lanternTimer = setInterval(tickLanterns, Math.round(1400 / LANTERN_SPEED))
+        lanternTimer = setInterval(tickLanterns, Math.round(budget.lanternMs / LANTERN_SPEED))
         tickLanterns()
       }
       if (!danmakuTimer) {
-        danmakuTimer = setInterval(tickDanmaku, Math.round(2600 / DM_SPEED))
+        danmakuTimer = setInterval(tickDanmaku, Math.round(budget.dmMs / DM_SPEED))
         tickDanmaku()
       }
     }
@@ -1229,6 +1385,15 @@
       return fallback || ''
     }
 
+    function nameBlockHtml(person, fallback) {
+      const real = String((person && person.realName) || '').trim()
+      const nick = String((person && (person.nickName || person.name)) || '').trim()
+      if (real && nick && real !== nick) {
+        return `<div class="photo-name">${escapeHtml(real)}</div><div class="photo-nick">${escapeHtml(nick)}</div>`
+      }
+      return `<div class="photo-name">${escapeHtml(real || nick || fallback || '')}</div>`
+    }
+
     /** 竖版圆角照片卡：滚动翻页 / 揭晓结果共用 */
     function photoSlotHtml(person, { flipping = false, reveal = false } = {}) {
       const cls = [
@@ -1240,8 +1405,63 @@
         <div class="photo-frame">
           <img src="${escapeAttr((person && person.avatarUrl) || './assets/prize-placeholder.svg')}" alt="" />
         </div>
-        <div class="photo-name">${escapeHtml(displayName(person, flipping ? '抽取中' : ''))}</div>
+        ${nameBlockHtml(person, flipping ? '抽取中' : '')}
       </div>`
+    }
+
+    function awardTitleOf(round) {
+      const prize = round && round.prize
+      const level = String((prize && prize.levelLabel) || '').trim()
+      const name = String((prize && prize.name) || '').trim()
+      if (level && name && level !== name) return `${level} · ${name}`
+      return level || name || prizeTitleOf(round) || '奖项'
+    }
+
+    /** 「看结果」：按奖项分区展示全场中奖名单（头像 + 姓名/昵称） */
+    function showAllResultsBoard() {
+      stopAvatarRoll()
+      setDrawButton('idle')
+      setMode('board')
+      const scroll = document.getElementById('boardScroll')
+      if (!scroll) return
+      const rounds = (snap && snap.rounds) || []
+      const all = ((snap && snap.winners) || []).filter((w) => !w.voided)
+      const byRound = new Map()
+      all.forEach((w) => {
+        const rid = String(w.roundId || '')
+        if (!byRound.has(rid)) byRound.set(rid, [])
+        byRound.get(rid).push(w)
+      })
+      if (!rounds.length) {
+        scroll.innerHTML = '<div class="board-empty">暂无奖项，请先在主办台配置</div>'
+        return
+      }
+      const sections = rounds.map((r) => {
+        const list = byRound.get(String(r.id)) || []
+        const people = list.length
+          ? list.map((w) => {
+              const real = String(w.realName || '').trim()
+              const nick = String(w.nickName || '').trim()
+              const nickLine = real && nick && real !== nick
+                ? `<div class="nk">${escapeHtml(nick)}</div>`
+                : ''
+              return `<div class="board-person">
+                <img src="${escapeAttr(w.avatarUrl || './assets/prize-placeholder.svg')}" alt="" />
+                <div class="nm">${escapeHtml(real || nick || '嘉宾')}</div>
+                ${nickLine}
+              </div>`
+            }).join('')
+          : '<div class="board-empty">尚未开奖</div>'
+        return `<section class="board-section">
+          <div class="award">
+            <div class="lvl">${escapeHtml(awardTitleOf(r))}</div>
+            <div class="meta">${list.length ? `中奖 ${list.length} 人` : '待开奖'}</div>
+          </div>
+          <div class="board-people">${people}</div>
+        </section>`
+      })
+      scroll.innerHTML = sections.join('')
+      pulseStage(scroll)
     }
 
     function setBlueWinChrome(isWin, round) {
@@ -1522,12 +1742,14 @@
       const ev = snap.event
       if (ev.status === 'closed') return alert('场次已关闭，无法抽奖')
       if (redraw && !ev.allowRedraw && !ev.testMode) return alert('本场已关闭重抽，请到主办台场次设置中开启')
-      const tip = redraw
-        ? (ev.testMode ? '确认重新抽取本轮测试结果？正式中奖不受影响。' : '确认重新抽取本轮？原正式中奖将作废。')
-        : (ev.testMode
-          ? `测试开奖：抽取 ${round.winnerCount} 人（不占正式名额）`
-          : `正式开奖：抽取 ${round.winnerCount} 人，写入正式中奖名单`)
-      if (!confirm(tip)) return
+      // 首次开奖：点「开始抽奖」即执行，不再弹浏览器 confirm
+      // 重抽会作废旧结果：仅此时确认一次
+      if (redraw) {
+        const tip = ev.testMode
+          ? '确认重新抽取本轮测试结果？正式中奖不受影响。'
+          : '确认重新抽取本轮？原正式中奖将作废。'
+        if (!confirm(tip)) return
+      }
       spinning = true
       holdStandby = false
       pendingWinners = null
@@ -1615,12 +1837,13 @@
       await setScreenMode('result', round && round.id)
       await fetchSnap()
       selectedRoundId = round && round.id
-      const picked = winnersForSelected()
-      if (picked.length) showResult(picked)
-      else {
-        alert('当前奖项尚未开奖')
+      const any = ((snap && snap.winners) || []).some((w) => !w.voided)
+      if (!any) {
+        alert('本场尚无中奖结果')
         showStandby()
+        return
       }
+      showAllResultsBoard()
     }
 
     async function loop() {
