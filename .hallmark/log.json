@@ -1,5 +1,13 @@
 [
   {
+    "date": "2026-12-03",
+    "macrostructure": "Ops Workbench",
+    "theme": "Cobalt desk",
+    "theme_axes": "light / grotesk-sans / cool-blue",
+    "enrichment": "none",
+    "brief": "gala-admin console: narrow desk max 880px, create-first hero, secondary back+spacing"
+  },
+  {
     "date": "2026-12-02",
     "macrostructure": "Auth Split Desk",
     "theme": "Blue Glass SaaS",
@@ -29,51 +37,6 @@
     "theme": "Warm Ledger",
     "theme_axes": "light / grotesk-sans / warm-rose",
     "enrichment": "none",
-    "brief": "主办台登录收敛为品牌、用途与验证码表单；控场台统一暖色工作台"
-  },
-  {
-    "date": "2026-11-23",
-    "macrostructure": "Photographic",
-    "theme": "Hum Warm Stage",
-    "theme_axes": "light / rounded-sans / warm-rose",
-    "enrichment": "E5 stage SVG",
-    "brief": "修复残缺HTML；登录改图片主导暖色；去蓝白"
-  },
-  {
-    "date": "2026-11-23",
-    "macrostructure": "Stat-Led",
-    "theme": "Coral Day light minimal",
-    "theme_axes": "light / geometric-sans / warm",
-    "enrichment": "E5 marketing SVG",
-    "brief": "主办台淡色简约 + 公司营销台品牌 + 场次删除"
-  },
-  {
-    "date": "2026-11-23",
-    "macrostructure": "Stat-Led",
-    "theme": "Lumen Night Foundry",
-    "theme_axes": "dark / classical-serif / warm-brass",
-    "enrichment": "none",
-    "brief": "主办台 luxury 综合管理入口重设计"
-  },
-  {
-    "date": "2026-11-23",
-    "macrostructure": "Workbench + Marquee Hero",
-    "theme": "Cobalt / Lumen Night Foundry",
-    "enrichment": "none",
-    "brief": "年会抽奖 PC 主办台 + 大屏重设计"
-  },
-  {
-    "date": "2026-11-23",
-    "macrostructure": "Marquee + Auth Rail",
-    "theme": "Cobalt Workbench",
-    "enrichment": "none",
-    "brief": "主办台登录注册重设计 + SEO 免费年会抽奖文案"
-  },
-  {
-    "date": "2026-11-23",
-    "macrostructure": "Workbench Hub + Ceremony Desk",
-    "theme": "Cobalt Workbench",
-    "enrichment": "none",
-    "brief": "主办台二级页控场/设置/名单；双端抽奖；场次可配置项"
+    "brief": "legacy warm login before blue pivot"
   }
 ]

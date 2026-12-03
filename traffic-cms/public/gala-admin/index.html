@@ -19,7 +19,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    /* Lottery Console · blue glass · AIGC SaaS reference */
+    /* Hallmark · macrostructure: Ops Workbench · tone: utilitarian · audience: 现场主办方
+     * use: 新建抽奖优先 · theme: Cobalt desk (light / grotesk-sans / cool-blue)
+     * nav: N3 side-rail preserved · enrichment: none
+     * Hallmark · pre-emit critique: P4 H5 E4 S4 R4 V4
+     */
     :root {
       --ink: #0f172a;
       --ink-2: #334155;
@@ -45,8 +49,14 @@
       --radius: 14px;
       --radius-lg: 18px;
       --radius-pill: 999px;
-      --rail: 232px;
+      --rail: 220px;
       --control-h: 44px;
+      --desk-max: 880px;
+      --space-xs: 8px;
+      --space-sm: 12px;
+      --space-md: 16px;
+      --space-lg: 24px;
+      --space-xl: 32px;
       --font: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", sans-serif;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
       --dur: 180ms;
@@ -275,17 +285,18 @@
       padding: 0; background: var(--paper);
     }
     .desk-header {
-      display: none; align-items: center; gap: 16px; flex-wrap: wrap;
-      padding: 16px clamp(18px, 2.5vw, 28px);
+      display: none; align-items: center; gap: 14px; flex-wrap: wrap;
+      padding: 14px clamp(16px, 2.5vw, 28px);
       background: rgba(255,255,255,.82); backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20;
     }
     body.is-console .desk-header { display: flex; }
+    .desk-header > * { max-width: 100%; }
     .desk-header h1 {
-      margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; min-width: 120px;
+      margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; min-width: 0;
     }
     .desk-search {
-      flex: 1; min-width: 180px; max-width: 360px; height: 38px;
+      flex: 1; min-width: 160px; max-width: 280px; height: 38px;
       border: 1px solid var(--line); border-radius: var(--radius-pill);
       background: #fff; padding: 0 14px 0 36px; font-size: 13px; color: var(--ink);
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238b92a8' stroke-width='1.8'%3E%3Ccircle cx='7' cy='7' r='5.2'/%3E%3Cpath d='M11 11l3.2 3.2'/%3E%3C/svg%3E");
@@ -302,29 +313,39 @@
       background: linear-gradient(135deg, #2563eb, #38bdf8); color: #fff;
       display: grid; place-items: center; font-size: 12px; font-weight: 700;
     }
-    .desk-body { padding: 20px clamp(18px, 2.5vw, 28px) 48px; flex: 1; }
+    .desk-body {
+      padding: var(--space-lg) clamp(16px, 2.5vw, 28px) 56px;
+      flex: 1;
+      width: 100%;
+      max-width: calc(var(--desk-max) + 56px);
+      margin: 0 auto;
+    }
 
     body.is-landing .topbar,
     body.is-console .topbar { display: none; }
 
     .page-head {
       display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
-      gap: 12px 20px; margin: 0 0 18px;
+      gap: var(--space-sm) var(--space-md); margin: 0 0 var(--space-md);
     }
-    .page-head h2 { margin: 0; font-size: clamp(1.25rem, 2vw, 1.5rem); font-weight: 700; letter-spacing: -0.02em; }
-    .page-head p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 48ch; }
+    .page-head h2 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+    .page-head p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 42ch; }
     .page-head .actions { margin: 0; }
 
     .panel, .composer, .stat-card, .event-card, .status-banner {
       background: var(--card); border: 1px solid rgba(232,235,245,.95);
       border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
     }
-    .panel { padding: 18px 18px 16px; margin-bottom: 16px; }
-    .panel h2, .panel h3 { font-weight: 700; letter-spacing: -0.02em; margin: 0 0 14px; color: var(--ink); }
+    .panel { padding: var(--space-md) var(--space-lg); margin-bottom: var(--space-lg); }
+    .panel h2, .panel h3 { font-weight: 700; letter-spacing: -0.02em; margin: 0 0 var(--space-md); color: var(--ink); }
     .panel h2 { font-size: 1.05rem; } .panel h3 { font-size: 0.98rem; }
-    .panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; }
+    .panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); margin: 0 0 var(--space-md); }
     .panel-head h2, .panel-head h3 { margin: 0; }
-    .eyebrow { display: none; }
+    .eyebrow {
+      display: inline-flex; align-items: center; margin: 0 0 8px;
+      font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--side-2);
+    }
 
     label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
     input, select, textarea {
@@ -366,28 +387,56 @@
     .btn-lg { height: 46px; padding: 0 20px; font-size: 14px; border-radius: 12px; }
     .btn-sm { height: 32px; padding: 0 12px; font-size: 12px; }
 
-    .stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
-    .stat-card { padding: 16px 18px; }
-    .stat-card .k { margin: 0; font-size: 12px; color: var(--muted); font-weight: 600; }
-    .stat-card .v { margin: 8px 0 0; font-size: 1.75rem; font-weight: 750; letter-spacing: -0.03em; color: var(--side); }
-    .stat-card .d { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
-
-    .composer { padding: 18px; margin-bottom: 16px; }
-    .composer h2 { margin: 0 0 6px; font-size: 1.05rem; }
-    .composer .hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
-    .create-title-field { margin-bottom: 12px; }
-    .create-secondary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
-    .create-secondary .actions { margin: 0; }
-
-    .event-list { display: grid; gap: 10px; }
-    .event-card {
-      display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center;
-      padding: 14px 16px; margin: 0;
+    .stat-row {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-sm); margin: 0 0 var(--space-lg);
     }
-    .event-card .title { margin: 0; font-weight: 700; font-size: 15px; }
-    .event-card .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+    .stat-card { padding: 12px 14px; box-shadow: var(--shadow-sm); }
+    .stat-card .k { margin: 0; font-size: 11px; color: var(--muted); font-weight: 650; letter-spacing: 0.02em; }
+    .stat-card .v { margin: 4px 0 0; font-size: 1.35rem; font-weight: 750; letter-spacing: -0.03em; color: var(--side); line-height: 1.1; }
+    .stat-card .d { margin: 4px 0 0; font-size: 11px; color: var(--muted); }
+
+    /* 首页主焦点：新建 */
+    .composer {
+      padding: var(--space-lg) var(--space-lg) var(--space-md);
+      margin-bottom: var(--space-lg);
+      border: 1px solid #bfdbfe;
+      background:
+        linear-gradient(180deg, #f8fbff 0%, #ffffff 42%),
+        var(--card);
+      box-shadow: var(--shadow-float);
+      position: relative;
+    }
+    .composer::before {
+      content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px;
+      border-radius: 0 4px 4px 0; background: linear-gradient(180deg, #2563eb, #38bdf8);
+    }
+    .composer h2 { margin: 0 0 6px; font-size: 1.2rem; font-weight: 750; letter-spacing: -0.02em; }
+    .composer .hint { margin: 0 0 var(--space-md); color: var(--muted); font-size: 13px; max-width: 48ch; }
+    .create-title-field { margin-bottom: var(--space-md); max-width: 520px; }
+    .create-secondary {
+      display: grid; grid-template-columns: minmax(0, 280px) auto;
+      gap: var(--space-md) var(--space-lg); align-items: end;
+    }
+    .create-secondary .field { max-width: 280px; }
+    .create-secondary .actions { margin: 0; }
+    .composer .btn-primary.btn-lg {
+      min-width: 168px; height: 48px; font-size: 15px;
+      box-shadow: 0 14px 28px -14px rgba(37, 99, 235, 0.95);
+    }
+    .composer.is-pulse {
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.28), var(--shadow-float);
+    }
+
+    .event-list { display: grid; gap: var(--space-sm); }
+    .event-card {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-md);
+      align-items: center; padding: var(--space-md) var(--space-lg); margin: 0;
+    }
+    .event-card .title { margin: 0; font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+    .event-card .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
     .event-empty { padding: 28px 12px; text-align: center; display: grid; gap: 6px; }
-    .list-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .list-actions { display: flex; flex-wrap: wrap; gap: 10px; }
     .list-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
     .list-row:last-child { border-bottom: 0; }
     .two-col { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 14px; }
@@ -400,35 +449,112 @@
     .badge.warn { background: #fff7e8; color: var(--warn); }
     .badge.muted { background: #f1f3f8; color: var(--muted); }
 
-    .crumb { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
-    .status-banner {
-      display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;
-      padding: 16px 18px; margin-bottom: 14px;
+    .crumb { margin: 0 0 var(--space-sm); font-size: 13px; color: var(--muted); line-height: 1.4; }
+    .event-top {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: var(--space-sm) var(--space-md); margin: 0 0 var(--space-md);
     }
-    .status-banner .big { margin: 0; font-size: 1.2rem; font-weight: 750; }
-    .status-banner .hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+    .btn-back {
+      height: 44px; padding: 0 16px 0 12px; border-radius: 12px;
+      border: 1px solid #93c5fd; background: #eff6ff; color: var(--side-2);
+      font-weight: 750; font-size: 14px; gap: 8px;
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-back:hover { background: #dbeafe; border-color: #60a5fa; color: var(--side); }
+    .btn-back .chev { font-size: 16px; line-height: 1; font-weight: 700; }
+    .event-top-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-left: auto; }
+    .status-banner {
+      display: flex; flex-wrap: wrap; gap: var(--space-md); align-items: center; justify-content: space-between;
+      padding: var(--space-md) var(--space-lg); margin-bottom: var(--space-md);
+    }
+    .status-banner .big { margin: 0; font-size: 1.15rem; font-weight: 750; overflow-wrap: anywhere; }
+    .status-banner .hint { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
     .badge-row { display: flex; flex-wrap: wrap; gap: 8px; }
     .desk-toolbar {
-      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-      padding: 10px 12px; margin-bottom: 14px; border-radius: var(--radius);
-      background: #fff; border: 1px solid var(--line); position: sticky; top: 68px; z-index: 15;
+      display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center;
+      padding: 12px 14px; margin-bottom: var(--space-md); border-radius: var(--radius);
+      background: #fff; border: 1px solid var(--line);
     }
-    .desk-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .desk-tabs {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      margin: 0 0 var(--space-lg); padding: 6px; border-radius: 14px;
+      background: #fff; border: 1px solid var(--line);
+    }
+    .desk-tabs button {
+      height: 40px; padding: 0 16px; border-radius: 10px; border-color: transparent;
+      background: transparent; color: var(--ink-2); font-weight: 650;
+    }
+    .desk-tabs button:hover { background: var(--accent-soft); color: var(--side-2); }
     .desk-tabs button[aria-selected="true"] {
-      background: var(--accent-soft); color: var(--side-2); border-color: #d7d1ff;
+      background: var(--accent-soft); color: var(--side-2); border-color: #bfdbfe;
+      box-shadow: inset 0 0 0 1px #bfdbfe;
     }
+    .desk-pane { display: grid; gap: var(--space-md); }
+    .control-stage {
+      background: linear-gradient(180deg, #1e3a8a 0%, #1d4ed8 55%, #2563eb 100%);
+      color: #fff; border-radius: var(--radius-lg);
+      padding: var(--space-lg); margin: 0;
+      box-shadow: var(--shadow-float);
+      display: grid; gap: var(--space-md);
+    }
+    .control-stage h2 { margin: 0; font-size: 1.15rem; font-weight: 750; letter-spacing: -0.02em; }
+    .control-stage .sub { margin: 0; color: rgba(255,255,255,.72); font-size: 13px; line-height: 1.5; max-width: 52ch; }
+    .control-stage label { color: rgba(255,255,255,.72); }
+    .control-stage select {
+      background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.22); color: #fff;
+    }
+    .control-stage select option { color: var(--ink); }
+    .control-actions {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 4px;
+    }
+    .control-actions button {
+      height: 44px; padding: 0 18px; border-radius: 12px; font-weight: 700;
+    }
+    .control-actions .go {
+      background: #fff; color: var(--side); border: 0;
+      box-shadow: 0 12px 24px -14px rgba(15, 23, 42, 0.45);
+    }
+    .control-actions .go:hover { filter: brightness(1.03); }
+    .control-actions .danger {
+      background: transparent; border: 1px solid rgba(255,180,180,.55); color: #fecaca;
+    }
+    .control-actions .danger:hover { background: rgba(229,72,77,.18); }
+    .control-actions .ghost {
+      background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); color: #fff;
+    }
+    .control-actions .ghost:hover { background: rgba(255,255,255,.18); }
     .stage-panel {
       background: linear-gradient(180deg, #1a1d2e, #252a40); color: #fff;
-      border-radius: var(--radius-lg); padding: 18px; margin-bottom: 14px;
+      border-radius: var(--radius-lg); padding: var(--space-lg); margin-bottom: var(--space-md);
       box-shadow: var(--shadow-float);
     }
     .stage-panel .muted { color: rgba(255,255,255,.6); }
-    .round-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+    .round-pick {
+      display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+      gap: var(--space-md); align-items: end;
+    }
     .round-chip {
       border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06);
       color: #fff; border-radius: 12px; padding: 12px; text-align: left; height: auto;
     }
     .round-chip[aria-current="true"] { border-color: #93c5fd; background: rgba(59,130,246,.14); }
+    .tabs-inline {
+      display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 var(--space-md);
+    }
+    .tabs-inline button {
+      height: 36px; border-radius: 999px; border-color: var(--line); background: #fff; color: var(--ink-2);
+    }
+    .tabs-inline button[aria-selected="true"] {
+      background: var(--accent-soft); border-color: #bfdbfe; color: var(--side-2);
+    }
+    .switch-row {
+      display: flex; gap: var(--space-md); align-items: center; justify-content: space-between;
+      padding: 14px 0; border-bottom: 1px solid var(--line);
+    }
+    .switch-row:last-of-type { border-bottom: 0; }
+    .switch-row .lab { font-size: 14px; font-weight: 650; color: var(--ink); }
+    .switch-row .desc { margin-top: 4px; font-size: 12px; color: var(--muted); line-height: 1.45; max-width: 42ch; }
+    .toggle { width: 42px; height: 24px; accent-color: var(--accent); flex-shrink: 0; }
     .auth-fields { display: grid; gap: 12px; }
     .code-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
     .toast {
@@ -591,8 +717,13 @@
     .next-step.show { display: block; }
     .screen-hint { display: none; color: var(--warn); font-size: 12px; }
     .screen-hint.show { display: inline; }
-    .foot { margin: 24px clamp(18px, 2.5vw, 28px) 0; color: var(--muted); font-size: 12px; }
-    body.is-console .foot { grid-column: 2; }
+    .foot {
+      margin: var(--space-xl) auto 0; padding: 0 4px;
+      width: 100%; max-width: var(--desk-max);
+      color: var(--muted); font-size: 12px;
+      display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between;
+    }
+    body.is-console .foot { grid-column: auto; }
     .cms-build { font-size: 11px; color: var(--muted); }
     body.is-landing .cms-build, body.is-landing .foot, body.is-landing .rail { display: none !important; }
     body.is-landing #view-home,
@@ -629,10 +760,18 @@
       body.is-console .foot { grid-column: 1; }
       .stat-row { grid-template-columns: 1fr; }
       .desk-toolbar { position: static; }
+      .round-pick { grid-template-columns: 1fr; }
+      .event-top { align-items: stretch; }
+      .event-top-actions { margin-left: 0; width: 100%; }
+      .event-top-actions .btn-primary { flex: 1; }
     }
     @media (max-width: 768px) {
       .grid-2, .two-col, .create-secondary { grid-template-columns: 1fr; }
+      .create-secondary .field { max-width: none; }
+      .create-title-field { max-width: none; }
       .event-card { grid-template-columns: 1fr; }
+      .control-actions { gap: 10px; }
+      .control-actions button { flex: 1 1 calc(50% - 10px); }
     }
     @media (prefers-reduced-motion: reduce) {
       * { transition-duration: 0.01ms !important; }
@@ -759,14 +898,33 @@
     </section>
 
 <section id="view-home" class="hidden">
-      <div class="page-head">
+      <div class="composer" id="createComposer" tabindex="-1">
+        <p class="eyebrow">进场第一步</p>
+        <h2>新建抽奖活动</h2>
+        <p class="hint">写好主题即可创建；创建后自动进入「奖项」去配奖，再打开大屏控场。</p>
+        <div class="create-title-field">
+          <label for="newTitle">主题名称</label>
+          <input id="newTitle" placeholder="例如：2026 星河科技年终盛典抽奖" maxlength="80" />
+        </div>
+        <div class="create-secondary">
+          <div class="field">
+            <label for="newRequireName">签到姓名要求</label>
+            <select id="newRequireName">
+              <option value="0">签到时选填真实姓名</option>
+              <option value="1">签到时必填真实姓名</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn-primary btn-lg" id="btnCreate">创建并进入配奖</button>
+          </div>
+        </div>
+      </div>
+      <div class="page-head" style="margin-bottom:12px">
         <div>
-          <h2>活动总览</h2>
-          <p>新建 → 配奖 → 打开大屏。控场与签到上墙在同一活动里完成。</p>
+          <h2 style="font-size:1rem">活动概览</h2>
+          <p>数字仅作扫读；正式开场请从下方活动列表进入控场。</p>
         </div>
-        <div class="actions">
-          <button type="button" class="btn-primary btn-lg" id="btnFocusCreate">新建活动</button>
-        </div>
+        <button type="button" class="btn-ghost btn-sm" id="btnFocusCreate">定位到新建</button>
       </div>
       <div class="stat-row" aria-label="活动统计">
         <div class="stat-card">
@@ -786,26 +944,6 @@
         </div>
       </div>
       <span id="hubTestCount" class="sr-only">0</span>
-      <div class="composer" id="createComposer">
-        <h2>新建活动</h2>
-        <p class="hint">写好主题即可创建；创建后自动进入「奖项」去配奖。</p>
-        <div class="create-title-field">
-          <label for="newTitle">主题名称</label>
-          <input id="newTitle" placeholder="例如：2026 星河科技年终盛典抽奖" maxlength="80" />
-        </div>
-        <div class="create-secondary">
-          <div class="field">
-            <label for="newRequireName">签到姓名要求</label>
-            <select id="newRequireName">
-              <option value="0">签到时选填真实姓名</option>
-              <option value="1">签到时必填真实姓名</option>
-            </select>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn-primary btn-lg" id="btnCreate">创建并进入配奖</button>
-          </div>
-        </div>
-      </div>
       <div class="panel">
         <div class="panel-head">
           <h2>我的活动</h2>
@@ -815,19 +953,20 @@
     </section>
 
         <section id="view-event" class="hidden event-desk">
+      <div class="event-top">
+        <button type="button" class="btn-back" id="btnEvBack"><span class="chev" aria-hidden="true">←</span> 返回总览</button>
+        <div class="event-top-actions">
+          <button type="button" class="btn-danger" id="btnEvDelete">删除活动</button>
+          <button type="button" class="btn-primary btn-lg" id="btnEvScreen">打开大屏</button>
+        </div>
+      </div>
       <div class="crumb" id="evCrumb"></div>
       <div class="status-banner" id="evBanner">
-        <div style="flex:1;min-width:220px">
+        <div style="flex:1;min-width:0">
           <p class="big" id="evTitle">活动</p>
           <p class="hint" id="evHint"></p>
         </div>
         <div class="badge-row" id="evBadges"></div>
-      </div>
-      <div class="desk-toolbar">
-        <button type="button" class="btn-ghost btn-sm" id="btnEvBack">返回总览</button>
-        <span class="grow"></span>
-        <button type="button" class="btn-danger btn-sm" id="btnEvDelete">删除活动</button>
-        <button type="button" class="btn-primary btn-lg" id="btnEvScreen">打开大屏</button>
       </div>
       <div class="next-step" id="nextStepBanner">
         <p id="nextStepText">还没有奖项。先配至少一个奖项，才能打开大屏开奖。</p>
@@ -848,7 +987,7 @@
           <p class="sub" id="ctrlSub">选择奖项后开奖；大屏同步切换。确认框会标明正式/测试。</p>
           <div class="round-pick">
             <div>
-              <label for="ctrlRound" style="color:rgba(255,255,255,0.75)">当前奖项</label>
+              <label for="ctrlRound">当前奖项</label>
               <select id="ctrlRound"></select>
             </div>
             <div class="badge-row" id="ctrlRoundMeta"></div>
@@ -861,7 +1000,7 @@
           </div>
         </div>
         <div class="panel">
-          <div class="desk-toolbar" style="margin:0 0 10px">
+          <div class="panel-head" style="margin-bottom:12px">
             <h3 class="section-title" style="margin:0">当前奖项结果</h3>
           </div>
           <div id="ctrlWinners" class="muted">尚未开奖</div>
@@ -984,6 +1123,9 @@
     </section>
 
 <section id="view-prize-form" class="hidden">
+      <div class="event-top">
+        <button type="button" class="btn-back" id="btnPrizeFormBack"><span class="chev" aria-hidden="true">←</span> 返回奖项</button>
+      </div>
       <div class="crumb" id="pfCrumb"></div>
       <div class="panel">
         <h2 id="pfTitle">新增奖项</h2>
@@ -1035,7 +1177,7 @@
     </div><!-- .main -->
   </div><!-- .shell -->
   <div class="toast" id="toast" role="status"></div>
-  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-02-login-onescreen-v2</div>
+  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-03-ops-workbench-v1</div>
   <div class="modal-mask" id="confirmMask" role="dialog" aria-modal="true">
     <div class="modal">
       <h3 id="confirmTitle">确认操作</h3>
@@ -2060,9 +2202,13 @@
     const btnHeaderCreate = document.getElementById('btnHeaderCreate')
     function focusCreateComposer() {
       const box = document.getElementById('createComposer')
-      if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      if (box) {
+        box.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        box.classList.add('is-pulse')
+        setTimeout(() => box.classList.remove('is-pulse'), 900)
+      }
       const inp = document.getElementById('newTitle')
-      if (inp) inp.focus()
+      if (inp) setTimeout(() => inp.focus(), 120)
     }
     if (btnFocusCreate) btnFocusCreate.onclick = focusCreateComposer
     if (btnHeaderCreate) {
@@ -2297,7 +2443,10 @@
     }
     document.getElementById('pfOne').onchange = () => renderItemEditor()
     document.getElementById('pfCount').oninput = () => syncPfQtyHint()
-    document.getElementById('btnCancelPrizeForm').onclick = () => setHash('event', currentEvent.id, 0, 'prizes')
+    const backPrize = () => setHash('event', currentEvent.id, 0, 'prizes')
+    document.getElementById('btnCancelPrizeForm').onclick = backPrize
+    const btnPrizeFormBack = document.getElementById('btnPrizeFormBack')
+    if (btnPrizeFormBack) btnPrizeFormBack.onclick = backPrize
     document.getElementById('btnSavePrizeForm').onclick = async () => {
       try {
         const items = draftItems.map((it, i) => ({
