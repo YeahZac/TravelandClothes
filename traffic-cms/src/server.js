@@ -3651,6 +3651,27 @@ app.get(
 )
 
 app.get(
+  '/api/traffic/v1/admin/trade-orders',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/activityService').listTradeOrdersAdmin({
+          actor: req.cmsAdmin,
+          q: req.query.q || '',
+          payStatus: req.query.payStatus || '',
+          orderStatus: req.query.orderStatus || req.query.status || '',
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 30),
+        })
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.get(
   '/api/traffic/v1/admin/activities/:id/finance-stats',
   adminSync((req, res) => {
     try {

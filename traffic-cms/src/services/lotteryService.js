@@ -473,6 +473,22 @@ function insertClaim(drawId, userId, prizeId, skuId) {
   return { claimToken: token, claimId: info.lastInsertRowid, expireAt: expire }
 }
 
+function parseOrderAddress(row) {
+  if (!row) return {}
+  try {
+    return JSON.parse(row.address_json || '{}') || {}
+  } catch (_) {
+    return {}
+  }
+}
+
+function orderNeedsAddress(row) {
+  if (!row || row.status !== 'pending') return false
+  const addr = parseOrderAddress(row)
+  if (addr.awaitingAddress) return true
+  return !(addr.name && addr.phone && addr.detail)
+}
+
 function consumeClaim(userId, claimToken, skuId) {
   ensureSchema()
   const d = db()
@@ -480,13 +496,21 @@ function consumeClaim(userId, claimToken, skuId) {
     .prepare(`SELECT * FROM lottery_win_claim WHERE claim_token=? AND user_id=?`)
     .get(String(claimToken || ''), userId)
   if (!row) return { ok: false, msg: '中奖凭证无效' }
+  if (skuId && row.sku_id && row.sku_id !== skuId) {
+    return { ok: false, msg: '兑奖商品与中奖不符' }
+  }
+  // 中奖已自动生成「待填地址」履约单：允许用同一凭证补地址，不再报已使用
+  if (row.status === 'used' && row.order_no) {
+    const order = d.prepare(`SELECT * FROM redeem_order WHERE order_no=?`).get(row.order_no)
+    if (order && Number(order.user_id) === Number(userId) && orderNeedsAddress(order)) {
+      return { ok: true, claim: row, awaitingAddress: true, order }
+    }
+    return { ok: false, msg: '中奖凭证已使用或失效' }
+  }
   if (row.status !== 'open') return { ok: false, msg: '中奖凭证已使用或失效' }
   if (row.expire_at && row.expire_at < now()) {
     d.prepare(`UPDATE lottery_win_claim SET status='expired' WHERE id=?`).run(row.id)
     return { ok: false, msg: '中奖凭证已过期' }
-  }
-  if (skuId && row.sku_id && row.sku_id !== skuId) {
-    return { ok: false, msg: '兑奖商品与中奖不符' }
   }
   return { ok: true, claim: row }
 }
@@ -729,10 +753,24 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
 
   let claimToken = ''
   let expireAt = ''
+  let orderNo = ''
   if (hit.prize_type === 'physical' && hit.product_id) {
     const c = insertClaim(drawId, userId, hit.id, hit.product_id)
     claimToken = c.claimToken
     expireAt = c.expireAt
+    try {
+      const created = require('./commerceService').createPendingLotteryOrderFromClaim({
+        userId,
+        claimId: c.claimId,
+        claimToken: c.claimToken,
+        productId: hit.product_id,
+        prizeName: hit.name,
+        drawId,
+      })
+      if (created && created.ok) orderNo = created.orderNo || ''
+    } catch (e) {
+      console.warn('[lottery] pending order', e && e.message)
+    }
   }
   if (hit.prize_type === 'seed') {
     try {
@@ -770,6 +808,7 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
     drawId,
     claimToken,
     expireAt,
+    orderNo,
     prize: {
       id: hit.id,
       name: hit.name,
@@ -960,12 +999,28 @@ function grantActivityPhysicalClaim({
     claim = insertClaim(drawId, uid, prizeId, sku)
   })
   tx()
+  let orderNo = ''
+  if (claim && claim.claimId) {
+    try {
+      const created = require('./commerceService').createPendingLotteryOrderFromClaim({
+        userId: uid,
+        claimId: claim.claimId,
+        claimToken: claim.claimToken,
+        productId: sku,
+        prizeName: giftName,
+        drawId,
+      })
+      if (created && created.ok) orderNo = created.orderNo || ''
+    } catch (e) {
+      console.warn('[lottery] grant pending order', e && e.message)
+    }
+  }
   return {
     ok: true,
     drawId,
     claimToken: (claim && claim.claimToken) || '',
-    claimStatus: 'open',
-    orderNo: '',
+    claimStatus: orderNo ? 'used' : 'open',
+    orderNo,
     productId: sku,
     prizeName: giftName,
     expireAt: (claim && claim.expireAt) || '',
@@ -1409,16 +1464,42 @@ async function drawAsync(userId, opts = {}) {
 
     let claimToken = ''
     let expireAt = ''
+    let orderNo = ''
     if (hit.prize_type === 'physical' && hit.product_id) {
       const token = makeClaimToken()
       const expire = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()
-      await dbMod.queryAsync(
+      const [ins] = await dbMod.queryAsync(
         `INSERT INTO lottery_win_claim (claim_token, draw_id, user_id, prize_id, sku_id, status, expire_at, order_no, created_at)
          VALUES (?,?,?,?,?,'open',?,'',?)`,
         [token, drawId, userId, hit.id, hit.product_id, expire, now()]
       )
       claimToken = token
       expireAt = expire
+      let claimId = Number((ins && (ins.insertId || ins.lastInsertRowid)) || 0)
+      if (!claimId) {
+        try {
+          const [cRows] = await dbMod.queryAsync(
+            `SELECT id FROM lottery_win_claim WHERE claim_token=? LIMIT 1`,
+            [token]
+          )
+          claimId = Number(cRows && cRows[0] && cRows[0].id) || 0
+        } catch (_) {}
+      }
+      try {
+        const created = await dbMod.runSync(() =>
+          require('./commerceService').createPendingLotteryOrderFromClaim({
+            userId,
+            claimId,
+            claimToken: token,
+            productId: hit.product_id,
+            prizeName: hit.name,
+            drawId,
+          })
+        )
+        if (created && created.ok) orderNo = created.orderNo || ''
+      } catch (e) {
+        console.warn('[lottery] pending order async', e && e.message)
+      }
     }
     if (hit.prize_type === 'seed') {
       try {
@@ -1468,6 +1549,7 @@ async function drawAsync(userId, opts = {}) {
       drawId,
       claimToken,
       expireAt,
+      orderNo,
       prize: {
         id: hit.id,
         name: hit.name,

@@ -2588,6 +2588,129 @@ function listMyRegistrations(userId, { page = 1, pageSize = 30 } = {}) {
   }
 }
 
+/**
+ * B 端「交易订单」：活动支付/报名订单，按组织隔离（非运营组织仅本组织活动）。
+ */
+function listTradeOrdersAdmin({
+  actor = null,
+  page = 1,
+  pageSize = 30,
+  payStatus = '',
+  orderStatus = '',
+  q = '',
+} = {}) {
+  ensureSchema()
+  const d = db()
+  const where = [`ar.order_no <> ''`]
+  const args = []
+  const scope = orgScopeWhere(actor, { alias: 'a' })
+  if (scope.sql) {
+    where.push(scope.sql)
+    args.push(...scope.args)
+  }
+  const psPay = String(payStatus || '').trim()
+  if (psPay) {
+    where.push(`IFNULL(NULLIF(r.pay_status,''), ar.pay_status)=?`)
+    args.push(psPay)
+  }
+  const psOrder = String(orderStatus || '').trim()
+  if (psOrder) {
+    where.push(`IFNULL(r.status, CASE
+      WHEN ar.pay_status='unpaid' OR ar.pay_status='prepay' THEN 'unpaid'
+      WHEN ar.pay_status='cancelled' THEN 'cancelled'
+      WHEN ar.pay_status='refunded' THEN 'refunded'
+      ELSE 'pending' END)=?`)
+    args.push(psOrder)
+  }
+  const keyword = String(q || '').trim()
+  if (keyword) {
+    where.push(
+      `(ar.order_no LIKE ? OR a.title LIKE ? OR IFNULL(u.nick_name,'') LIKE ? OR CAST(ar.user_id AS CHAR) LIKE ?)`
+    )
+    const like = `%${keyword}%`
+    args.push(like, like, like, like)
+  }
+  const w = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const total =
+    d
+      .prepare(
+        `SELECT COUNT(*) AS n
+         FROM activity_registration ar
+         JOIN activity a ON a.id=ar.activity_id
+         LEFT JOIN redeem_order r ON r.order_no=ar.order_no
+         LEFT JOIN user_account u ON u.id=ar.user_id
+         ${w}`
+      )
+      .get(...args).n || 0
+  const ps = Math.min(100, Math.max(1, Number(pageSize) || 30))
+  const pg = Math.max(1, Number(page) || 1)
+  const offset = (pg - 1) * ps
+  const rows = d
+    .prepare(
+      `SELECT ar.id AS registration_id, ar.activity_id, ar.user_id, ar.order_no, ar.ticket_names,
+              ar.qty AS reg_qty, ar.pay_cash_cent AS reg_pay_cash_cent, ar.pay_status AS reg_pay_status,
+              ar.audit_status, ar.verify_status, ar.created_at AS reg_created_at,
+              a.title AS activity_title, a.organization_id,
+              r.id AS order_id, r.status AS order_status, r.pay_status AS order_pay_status,
+              r.pay_cash_cent AS order_pay_cash_cent, r.refund_status, r.refund_cent,
+              r.wx_transaction_id, r.paid_at, r.created_at AS order_created_at, r.updated_at AS order_updated_at,
+              u.nick_name
+       FROM activity_registration ar
+       JOIN activity a ON a.id=ar.activity_id
+       LEFT JOIN redeem_order r ON r.order_no=ar.order_no
+       LEFT JOIN user_account u ON u.id=ar.user_id
+       ${w}
+       ORDER BY ar.id DESC
+       LIMIT ? OFFSET ?`
+    )
+    .all(...args, ps, offset)
+
+  const list = (rows || []).map((row) => {
+    const payCent = Number(row.order_pay_cash_cent != null ? row.order_pay_cash_cent : row.reg_pay_cash_cent) || 0
+    const paySt = String(row.order_pay_status || row.reg_pay_status || (payCent > 0 ? 'unpaid' : 'free'))
+    const orderSt = String(
+      row.order_status ||
+        (paySt === 'unpaid' || paySt === 'prepay'
+          ? 'unpaid'
+          : paySt === 'cancelled'
+            ? 'cancelled'
+            : paySt === 'refunded'
+              ? 'refunded'
+              : payCent > 0
+                ? 'pending'
+                : 'done')
+    )
+    return {
+      id: row.order_id || row.registration_id,
+      registrationId: row.registration_id,
+      activityId: row.activity_id,
+      activityTitle: row.activity_title || '',
+      organizationId: Number(row.organization_id) || 0,
+      userId: row.user_id,
+      nickName: row.nick_name || '',
+      orderNo: row.order_no || '',
+      ticketNames: row.ticket_names || '',
+      qty: Number(row.reg_qty) || 1,
+      payCashCent: payCent,
+      payStatus: paySt,
+      orderStatus: orderSt,
+      auditStatus: row.audit_status || '',
+      verifyStatus: row.verify_status || '',
+      refundStatus: row.refund_status || 'none',
+      refundCent: Number(row.refund_cent) || 0,
+      wxTransactionId: row.wx_transaction_id || '',
+      paidAt: row.paid_at || '',
+      createdAt: row.order_created_at || row.reg_created_at || '',
+      updatedAt: row.order_updated_at || '',
+    }
+  })
+  return { total, page: pg, pageSize: ps, list }
+}
+
+async function listTradeOrdersAdminAsync(opts = {}) {
+  return dbMod.runSync(() => listTradeOrdersAdmin(opts))
+}
+
 module.exports = {
   ensureSchema,
   ensureSchemaAsync,
@@ -2599,6 +2722,8 @@ module.exports = {
   upsertActivity,
   deleteActivity,
   listRegistrationsAdmin,
+  listTradeOrdersAdmin,
+  listTradeOrdersAdminAsync,
   getActivityFinanceStats,
   refundRegistrationAsync,
   reconcileRegistrationPayAsync,

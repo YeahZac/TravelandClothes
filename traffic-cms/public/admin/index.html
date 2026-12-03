@@ -875,6 +875,7 @@
       <button type="button" class="nav-group-title">B端功能</button>
       <div class="nav-items">
         <button class="nav" data-view="activities">活动管理</button>
+        <button class="nav" data-view="tradeOrders">交易订单</button>
         <button class="nav" data-view="votes">投票</button>
       </div>
     </div>
@@ -902,7 +903,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-bend-org-del-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-lottery-trade-orders-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1422,6 +1423,49 @@
       <!-- 汉服节运营台模块已下线；票务走「活动管理」+「验票管理员」 -->
 
       <!-- 活动管理 -->
+      <section class="panel" id="view-tradeOrders">
+        <div class="subview active" data-sub="list">
+          <div class="card">
+            <h2>交易订单</h2>
+            <p class="hint">活动报名产生的支付/免费订单。B 端账号仅可见本公司创建的活动相关订单；运营组织可见全部。</p>
+            <div class="toolbar">
+              <input id="tradeOrderQ" placeholder="单号 / 活动 / 用户" style="min-width:200px" />
+              <select id="tradeOrderPayStatus">
+                <option value="">全部支付</option>
+                <option value="unpaid">待支付</option>
+                <option value="paid">已支付</option>
+                <option value="free">免费</option>
+                <option value="refunded">已退款</option>
+                <option value="cancelled">已取消</option>
+              </select>
+              <select id="tradeOrderStatus">
+                <option value="">全部订单状态</option>
+                <option value="unpaid">待支付</option>
+                <option value="pending">待履约</option>
+                <option value="done">已完成</option>
+                <option value="refunded">已退款</option>
+                <option value="cancelled">已取消</option>
+              </select>
+              <button type="button" id="btnTradeOrderSearch">查询</button>
+              <button type="button" class="ghost" id="btnTradeOrderReload">刷新</button>
+            </div>
+            <div id="tradeOrderTable" class="muted" style="margin-top:10px">进入本页后自动加载</div>
+            <div class="toolbar" id="tradeOrderListPager" style="margin-top:10px;display:none;gap:8px;align-items:center;flex-wrap:wrap">
+              <label class="muted" for="tradeOrderPageSize">每页</label>
+              <select id="tradeOrderPageSize">
+                <option value="20">20</option>
+                <option value="30" selected>30</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+              </select>
+              <button type="button" class="ghost" id="btnTradeOrderPrev">上一页</button>
+              <span class="muted" id="tradeOrderPageInfo"></span>
+              <button type="button" class="ghost" id="btnTradeOrderNext">下一页</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel" id="view-activities">
         <div class="subview active" data-sub="list">
           <div class="card">
@@ -2998,6 +3042,7 @@
       galaHosts: 'B端抽奖用户',
       bendUsers: 'B端用户',
       activities: '活动管理',
+      tradeOrders: '交易订单',
       votes: '投票',
       staff: '账号与权限',
     }
@@ -3010,7 +3055,7 @@
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
       banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
-      activities: 'B端功能', votes: 'B端功能',
+      activities: 'B端功能', tradeOrders: 'B端功能', votes: 'B端功能',
       entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', bendUsers: '系统设置', staff: '系统设置',
     }
 
@@ -3508,6 +3553,7 @@
         rules: loadShellBundle,
         jar: loadShellBundle,
         activities: loadActivities,
+        tradeOrders: loadTradeOrders,
         votes: loadVotes,
         shell: loadShellBundle,
         entries: loadShellBundle,
@@ -6635,6 +6681,7 @@
       users: { page: 1, pageSize: 20 },
       galaHosts: { page: 1, pageSize: 30 },
       redeems: { page: 1, pageSize: 30 },
+      tradeOrders: { page: 1, pageSize: 30 },
       finance: { page: 1, pageSize: 50 },
       taskComps: { page: 1, pageSize: 50 },
       feedback: { page: 1, pageSize: 50 },
@@ -7174,6 +7221,98 @@
 
     let actRegCache = []
     let actRegMeta = { id: 0, title: '', formFields: [] }
+
+    async function loadTradeOrders() {
+      const st = listPager.tradeOrders
+      const q = (document.getElementById('tradeOrderQ') || {}).value || ''
+      const payStatus = (document.getElementById('tradeOrderPayStatus') || {}).value || ''
+      const orderStatus = (document.getElementById('tradeOrderStatus') || {}).value || ''
+      const params = new URLSearchParams({
+        page: String(st.page),
+        pageSize: String(st.pageSize),
+      })
+      if (String(q).trim()) params.set('q', String(q).trim())
+      if (payStatus) params.set('payStatus', payStatus)
+      if (orderStatus) params.set('orderStatus', orderStatus)
+      const data = await api(`/api/traffic/v1/admin/trade-orders?${params.toString()}`)
+      st.page = Number(data.page || st.page)
+      st.pageSize = Number(data.pageSize || st.pageSize)
+      const PAY_LAB = {
+        unpaid: '待支付',
+        prepay: '预下单',
+        paid: '已支付',
+        free: '免费',
+        refunded: '已退款',
+        cancelled: '已取消',
+        none: '—',
+      }
+      const ORDER_LAB = {
+        unpaid: '待支付',
+        pending: '待履约',
+        shipped: '已发货',
+        done: '已完成',
+        refunded: '已退款',
+        cancelled: '已取消',
+      }
+      const box = document.getElementById('tradeOrderTable')
+      if (!box) return
+      box.innerHTML = `
+        <div style="overflow:auto"><table>
+          <thead><tr><th>单号</th><th>活动</th><th>用户</th><th>票种</th><th>金额</th><th>支付</th><th>订单状态</th><th>审核</th><th>下单时间</th></tr></thead>
+          <tbody>${(data.list || []).map((r) => `
+            <tr>
+              <td>${esc(r.orderNo || '—')}<div class="muted">报名#${esc(r.registrationId || '')}</div></td>
+              <td><b>${esc(r.activityTitle || '')}</b><div class="muted">活动#${esc(r.activityId || '')}</div></td>
+              <td>${esc(r.nickName || r.userId || '—')}</td>
+              <td>${esc(r.ticketNames || '—')} ×${esc(r.qty || 1)}</td>
+              <td>${yuan(r.payCashCent || 0)}</td>
+              <td>${esc(PAY_LAB[r.payStatus] || r.payStatus || '—')}${r.refundStatus && r.refundStatus !== 'none' ? `<div class="muted">退:${esc(r.refundStatus)}</div>` : ''}</td>
+              <td>${esc(ORDER_LAB[r.orderStatus] || r.orderStatus || '—')}</td>
+              <td class="muted">${esc(r.auditStatus || '—')}</td>
+              <td class="muted">${esc((r.createdAt || '').replace('T', ' ').slice(0, 19))}</td>
+            </tr>`).join('') || '<tr><td colspan="9">暂无交易订单</td></tr>'}
+          </tbody>
+        </table></div>
+        <p class="muted">本页 ${(data.list || []).length} 单</p>`
+      bindListPager({
+        key: 'tradeOrders',
+        wrapId: 'tradeOrderListPager',
+        infoId: 'tradeOrderPageInfo',
+        prevId: 'btnTradeOrderPrev',
+        nextId: 'btnTradeOrderNext',
+        sizeId: 'tradeOrderPageSize',
+        total: data.total,
+        page: listPager.tradeOrders.page,
+        pageSize: listPager.tradeOrders.pageSize,
+        reload: () => loadTradeOrders().catch((e) => toast(e.message)),
+      })
+      const prev = document.getElementById('btnTradeOrderPrev')
+      const next = document.getElementById('btnTradeOrderNext')
+      if (prev) {
+        prev.onclick = () => {
+          if (listPager.tradeOrders.page > 1) {
+            listPager.tradeOrders.page -= 1
+            loadTradeOrders().catch((e) => toast(e.message))
+          }
+        }
+      }
+      if (next) {
+        next.onclick = () => {
+          listPager.tradeOrders.page += 1
+          loadTradeOrders().catch((e) => toast(e.message))
+        }
+      }
+    }
+
+    document.getElementById('btnTradeOrderSearch') &&
+      (document.getElementById('btnTradeOrderSearch').onclick = () => {
+        listPager.tradeOrders.page = 1
+        loadTradeOrders().catch((e) => toast(e.message))
+      })
+    document.getElementById('btnTradeOrderReload') &&
+      (document.getElementById('btnTradeOrderReload').onclick = () => {
+        loadTradeOrders().catch((e) => toast(e.message))
+      })
 
     async function loadActivities() {
       const panel = document.getElementById('view-activities')
@@ -9941,6 +10080,12 @@
           <tbody>${data.list.map((r) => {
             let addr = {}
             try { addr = JSON.parse(r.address_json || '{}') } catch (e) {}
+            const awaitingAddr = !!(
+              addr.awaitingAddress ||
+              (r.order_type === 'lottery' &&
+                r.status === 'pending' &&
+                (!addr.name || !addr.phone || !addr.detail))
+            )
             let items = []
             try {
               const raw = typeof r.items_json === 'string' ? JSON.parse(r.items_json || '[]') : (r.items_json || [])
@@ -9964,6 +10109,9 @@
               String(r.wx_shipping_status || '') !== 'ok' &&
               (isVirtualOrder ||
                 ((r.status === 'shipped' || r.status === 'done') && String(r.tracking_no || '').trim()))
+            const addrCell = awaitingAddr
+              ? `<span class="badge off">待用户填地址</span>`
+              : `${esc(addr.name || '')} ${esc(addr.phone || '')}<br/>${esc((addr.full || addr.detail || '').slice(0, 24))}`
             return `
             <tr>
               <td>${esc(r.order_no)}<div class="muted">${esc(r.carrier || '')} ${esc(r.tracking_no || '')}</div></td>
@@ -9972,11 +10120,12 @@
               <td>${itemsHtml}</td>
               <td>${yuan(r.pay_cash_cent)}${pts ? ` + ${pts}能量` : ''} / ${yuan(r.cost_cent)}</td>
               <td class="muted">${esc(paySt)}${r.refund_status && r.refund_status !== 'none' ? `<div class="muted">退:${esc(r.refund_status)}</div>` : ''}</td>
-              <td class="muted">${esc(addr.name || '')} ${esc(addr.phone || '')}<br/>${esc((addr.full || addr.detail || '').slice(0, 24))}</td>
+              <td class="muted">${addrCell}</td>
               <td>${stSelect}<div style="margin-top:6px"><button data-save-st="${r.id}">保存状态</button></div></td>
               <td>${wxShippingBadge(r)}</td>
               <td>
-                ${r.status === 'pending' || r.status === 'shipped' ? `<button data-ship="${r.id}">填物流</button>` : ''}
+                ${!awaitingAddr && (r.status === 'pending' || r.status === 'shipped') ? `<button data-ship="${r.id}">填物流</button>` : ''}
+                ${awaitingAddr && r.status === 'pending' ? `<span class="muted">待填地址</span>` : ''}
                 ${canResyncWx ? `<button class="ghost" data-wx-resync="${r.id}">重推微信</button>` : ''}
                 ${r.status === 'shipped' ? `<button data-done="${r.id}">完成</button>` : ''}
                 ${paySt === 'paid' && r.refund_status !== 'success' && r.status !== 'refunded' && Number(r.pay_cash_cent) > 0

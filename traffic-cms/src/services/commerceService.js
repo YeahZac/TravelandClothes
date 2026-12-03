@@ -457,6 +457,205 @@ function deductStockOrThrow(tdb, productId, qty, t) {
   if (!r || !r.changes) throw new Error('库存不足')
 }
 
+function parseAddressJson(raw) {
+  try {
+    return JSON.parse(raw || '{}') || {}
+  } catch (_) {
+    return {}
+  }
+}
+
+function isAwaitingAddressOrder(row) {
+  if (!row || String(row.status) !== 'pending') return false
+  const addr = parseAddressJson(row.address_json)
+  if (addr.awaitingAddress) return true
+  return !(addr.name && addr.phone && addr.detail)
+}
+
+/**
+ * 实物中奖后立即生成「待发货」履约单（地址待用户补齐），运营台代发货可见。
+ * 幂等：同一 claim 已绑单则直接返回。
+ */
+function createPendingLotteryOrderFromClaim({
+  userId,
+  claimId,
+  claimToken = '',
+  productId,
+  prizeName = '',
+  drawId = 0,
+} = {}) {
+  ensureOrderExtras()
+  const d = db()
+  const uid = Number(userId) || 0
+  const cid = Number(claimId) || 0
+  const sku = String(productId || '').trim()
+  if (!uid || !cid || !sku) return { ok: false, msg: '参数不完整' }
+
+  const claim = d.prepare(`SELECT * FROM lottery_win_claim WHERE id=? AND user_id=?`).get(cid, uid)
+  if (!claim) return { ok: false, msg: '中奖凭证不存在' }
+  if (claim.status === 'used' && claim.order_no) {
+    const exist = d.prepare(`SELECT * FROM redeem_order WHERE order_no=?`).get(claim.order_no)
+    if (exist && exist.status !== 'cancelled') {
+      return { ok: true, orderNo: exist.order_no, idempotent: true }
+    }
+  }
+  if (claim.status !== 'open') return { ok: false, msg: '中奖凭证不可用' }
+
+  const prod = d.prepare(`SELECT * FROM product WHERE id=?`).get(sku)
+  const productName = String(prizeName || (prod && prod.name) || '实物奖品').slice(0, 120)
+  const cost = Number((prod && prod.cost_cent) || 0)
+  const ono = `L${Date.now()}${Math.floor(Math.random() * 900 + 100)}`
+  const t = now()
+  const addrJson = {
+    awaitingAddress: true,
+    stockDeducted: false,
+    claimToken: String(claimToken || claim.claim_token || ''),
+    drawId: Number(drawId || claim.draw_id) || 0,
+    name: '',
+    phone: '',
+    province: '',
+    city: '',
+    district: '',
+    detail: '',
+    full: '',
+  }
+
+  let created = false
+  const tx = d.transaction(() => {
+    const fresh = d.prepare(`SELECT * FROM lottery_win_claim WHERE id=? AND status='open'`).get(cid)
+    if (!fresh) throw new Error('中奖凭证已使用或失效')
+    let stockDeducted = false
+    if (prod) {
+      try {
+        deductStockOrThrow(d, sku, 1, t)
+        stockDeducted = true
+      } catch (_) {
+        stockDeducted = false
+      }
+    }
+    addrJson.stockDeducted = stockDeducted
+    const cols = d.prepare('PRAGMA table_info(redeem_order)').all().map((c) => c.name)
+    const hasPay = cols.includes('pay_status')
+    const hasEntry = cols.includes('entry_from')
+    if (hasPay && hasEntry) {
+      d.prepare(
+        `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,pay_status,address_json,entry_from,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,'pending','none',?,?,?,?)`
+      ).run(ono, uid, 'lottery', sku, productName, 1, 0, 0, cost, JSON.stringify(addrJson), 'lottery', t, t)
+    } else if (hasPay) {
+      d.prepare(
+        `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,pay_status,address_json,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,'pending','none',?,?,?)`
+      ).run(ono, uid, 'lottery', sku, productName, 1, 0, 0, cost, JSON.stringify(addrJson), t, t)
+    } else if (hasEntry) {
+      d.prepare(
+        `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,address_json,entry_from,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?,?,?)`
+      ).run(ono, uid, 'lottery', sku, productName, 1, 0, 0, cost, JSON.stringify(addrJson), 'lottery', t, t)
+    } else {
+      d.prepare(
+        `INSERT INTO redeem_order (order_no,user_id,order_type,product_id,product_name,qty,pay_points,pay_cash_cent,cost_cent,status,address_json,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?,?)`
+      ).run(ono, uid, 'lottery', sku, productName, 1, 0, 0, cost, JSON.stringify(addrJson), t, t)
+    }
+    if (!require('./lotteryService').markClaimUsed(cid, ono)) {
+      throw new Error('中奖凭证已使用或失效')
+    }
+    created = true
+  })
+  try {
+    tx()
+  } catch (e) {
+    return { ok: false, msg: (e && e.message) || '生成履约单失败' }
+  }
+  return { ok: created, orderNo: ono }
+}
+
+let lotteryWinOrdersBackfilled = false
+
+/** 历史 open 中奖凭证补生成待发货单（进程内只跑一次） */
+function backfillLotteryWinPendingOrders() {
+  if (lotteryWinOrdersBackfilled) return { ok: true, skipped: true }
+  lotteryWinOrdersBackfilled = true
+  try {
+    ensureOrderExtras()
+    const d = db()
+    const openClaims = d
+      .prepare(
+        `SELECT c.*, d.prize_name
+         FROM lottery_win_claim c
+         LEFT JOIN lottery_draw d ON d.id=c.draw_id
+         WHERE c.status='open' AND IFNULL(c.sku_id,'')<>''
+         ORDER BY c.id ASC
+         LIMIT 200`
+      )
+      .all()
+    let n = 0
+    for (const c of openClaims) {
+      const r = createPendingLotteryOrderFromClaim({
+        userId: c.user_id,
+        claimId: c.id,
+        claimToken: c.claim_token,
+        productId: c.sku_id,
+        prizeName: c.prize_name || '',
+        drawId: c.draw_id,
+      })
+      if (r && r.ok) n += 1
+    }
+    return { ok: true, created: n }
+  } catch (e) {
+    lotteryWinOrdersBackfilled = false
+    console.warn('[commerce] backfill lottery win orders', e && e.message)
+    return { ok: false, msg: (e && e.message) || 'backfill failed' }
+  }
+}
+
+function fillLotteryOrderAddress(userId, orderRow, address) {
+  const d = db()
+  const addrJson = {
+    name: address.name,
+    phone: address.phone,
+    province: address.province || '',
+    city: address.city || '',
+    district: address.district || '',
+    detail: address.detail,
+    full:
+      address.full ||
+      `${address.province || ''}${address.city || ''}${address.district || ''}${address.detail}`,
+    awaitingAddress: false,
+    stockDeducted: true,
+    drawId: 0,
+    claimToken: '',
+  }
+  const prev = parseAddressJson(orderRow.address_json)
+  addrJson.drawId = prev.drawId || 0
+  addrJson.claimToken = prev.claimToken || ''
+  let stockDeducted = prev.stockDeducted !== false
+  const t = now()
+  const tx = d.transaction(() => {
+    if (prev.stockDeducted === false && orderRow.product_id) {
+      deductStockOrThrow(d, orderRow.product_id, Math.max(1, Number(orderRow.qty) || 1), t)
+      stockDeducted = true
+    }
+    addrJson.stockDeducted = stockDeducted
+    const r = d
+      .prepare(
+        `UPDATE redeem_order SET address_json=?, updated_at=?
+         WHERE order_no=? AND user_id=? AND status='pending'`
+      )
+      .run(JSON.stringify(addrJson), t, orderRow.order_no, userId)
+    if (!r || !r.changes) throw new Error('订单状态已变化，请刷新后重试')
+  })
+  tx()
+  return {
+    ok: true,
+    orderNo: orderRow.order_no,
+    order: getOrderByNo(userId, orderRow.order_no),
+    needWxPay: false,
+    wallet: require('./currencyService').getWallet(userId),
+  }
+}
+
 /**
  * 统一下单：mall / gift / jar / lottery_claim；商城多件传 items[]
  */
@@ -504,6 +703,25 @@ function placeOrder(userId, body = {}, extras = {}) {
   const addrErr = validateAddressPayload(address)
   if (addrErr) return { ok: false, msg: addrErr }
 
+  // 抽奖：先核销/识别「待填地址」单，避免已扣库存后被 stock 校验误拒
+  let claimRow = null
+  let payPoints = 0
+  let payCashCent = 0
+  if (orderType === 'lottery') {
+    const token = String(body.claimToken || '').trim()
+    if (!token) return { ok: false, msg: '缺少中奖凭证，请从中奖记录进入兑奖' }
+    const consumed = require('./lotteryService').consumeClaim(userId, token, productId)
+    if (!consumed.ok) return consumed
+    claimRow = consumed.claim
+    if (consumed.awaitingAddress && consumed.order) {
+      try {
+        return fillLotteryOrderAddress(userId, consumed.order, address)
+      } catch (e) {
+        return { ok: false, msg: (e && e.message) || '更新收货地址失败' }
+      }
+    }
+  }
+
   let prod = null
   if (productId) {
     const pref = extras && extras.prefetchedProduct
@@ -530,9 +748,6 @@ function placeOrder(userId, body = {}, extras = {}) {
   if (!wallet) return { ok: false, msg: '钱包不存在' }
 
   // 兑价一律由服务端决定，客户端 payPoints/payCashCent 仅作展示，不参与计价
-  let payPoints = 0
-  let payCashCent = 0
-  let claimRow = null
   let flashLock = null
   const entryFrom = String(body.entryFrom || body.from || body.channel || '')
     .trim()
@@ -541,13 +756,7 @@ function placeOrder(userId, body = {}, extras = {}) {
   const currency = require('./currencyService')
   currency.ensureMerged(userId)
 
-  // 抽奖兑奖：必须核销 claimToken，防止重复兑
   if (orderType === 'lottery') {
-    const token = String(body.claimToken || '').trim()
-    if (!token) return { ok: false, msg: '缺少中奖凭证，请从中奖记录进入兑奖' }
-    const consumed = require('./lotteryService').consumeClaim(userId, token, productId)
-    if (!consumed.ok) return consumed
-    claimRow = consumed.claim
     payPoints = 0
     payCashCent = 0
   } else if (orderType === 'mall') {
@@ -1032,6 +1241,9 @@ async function getOrderAsync(userId, idOrNo) {
 function restoreOrderStock(row) {
   const d = db()
   const t = now()
+  // 中奖自动建单时可能未扣库存，取消时不可误加回
+  const addrMeta = parseAddressJson(row && row.address_json)
+  if (addrMeta.stockDeducted === false) return
   const lines = parseOrderItems(row)
   if (lines.length) {
     lines.forEach((line) => {
@@ -1329,22 +1541,9 @@ async function placeOrderMysqlAsync(userId, body = {}) {
   const addrErr = validateAddressPayload(address)
   if (addrErr) return { ok: false, msg: addrErr }
 
-  const [prodRows] = await dbMod.queryAsync(`SELECT * FROM product WHERE id=? LIMIT 1`, [productId])
-  const prod = prodRows && prodRows[0]
-  if (!prod) return { ok: false, msg: '商品不存在或已下架' }
-  if (prod.status !== 'on') return { ok: false, msg: '商品已下架' }
-  if (Number(prod.stock || 0) < qty) return { ok: false, msg: '库存不足' }
-
-  const listingService = require('./listingService')
-  let channelOffer = null
+  let claimRow = null
   let payPoints = 0
   let payCashCent = 0
-  let claimRow = null
-  let flashLock = null
-  const entryFrom = String(body.entryFrom || body.from || body.channel || '')
-    .trim()
-    .slice(0, 64)
-
   if (orderType === 'lottery') {
     const token = String(body.claimToken || '').trim()
     if (!token) return { ok: false, msg: '缺少中奖凭证，请从中奖记录进入兑奖' }
@@ -1354,6 +1553,23 @@ async function placeOrderMysqlAsync(userId, body = {}) {
     )
     const crow = claimRows && claimRows[0]
     if (!crow) return { ok: false, msg: '中奖凭证无效' }
+    if (productId && crow.sku_id && crow.sku_id !== productId) {
+      return { ok: false, msg: '兑奖商品与中奖不符' }
+    }
+    if (crow.status === 'used' && crow.order_no) {
+      const [ordRows] = await dbMod.queryAsync(`SELECT * FROM redeem_order WHERE order_no=? LIMIT 1`, [
+        crow.order_no,
+      ])
+      const orderRow = ordRows && ordRows[0]
+      if (orderRow && Number(orderRow.user_id) === Number(userId) && isAwaitingAddressOrder(orderRow)) {
+        try {
+          return await dbMod.runSync(() => fillLotteryOrderAddress(userId, orderRow, address))
+        } catch (e) {
+          return { ok: false, msg: (e && e.message) || '更新收货地址失败' }
+        }
+      }
+      return { ok: false, msg: '中奖凭证已使用或失效' }
+    }
     if (crow.status !== 'open') return { ok: false, msg: '中奖凭证已使用或失效' }
     if (crow.expire_at && crow.expire_at < now()) {
       try {
@@ -1361,10 +1577,25 @@ async function placeOrderMysqlAsync(userId, body = {}) {
       } catch (_) {}
       return { ok: false, msg: '中奖凭证已过期' }
     }
-    if (productId && crow.sku_id && crow.sku_id !== productId) {
-      return { ok: false, msg: '兑奖商品与中奖不符' }
-    }
     claimRow = crow
+  }
+
+  const [prodRows] = await dbMod.queryAsync(`SELECT * FROM product WHERE id=? LIMIT 1`, [productId])
+  const prod = prodRows && prodRows[0]
+  if (!prod) return { ok: false, msg: '商品不存在或已下架' }
+  if (prod.status !== 'on') return { ok: false, msg: '商品已下架' }
+  if (Number(prod.stock || 0) < qty) return { ok: false, msg: '库存不足' }
+
+  const listingService = require('./listingService')
+  let channelOffer = null
+  let flashLock = null
+  const entryFrom = String(body.entryFrom || body.from || body.channel || '')
+    .trim()
+    .slice(0, 64)
+
+  if (orderType === 'lottery') {
+    payPoints = 0
+    payCashCent = 0
   } else if (orderType === 'mall') {
     channelOffer = await listingService.resolveChannelOfferAsync(productId, 'mall')
     if (!channelOffer || channelOffer.status !== 'on') {
@@ -1581,4 +1812,7 @@ module.exports = {
   statusText,
   ensureOrderExtras,
   listOrdersAsync,
+  createPendingLotteryOrderFromClaim,
+  backfillLotteryWinPendingOrders,
+  isAwaitingAddressOrder,
 }

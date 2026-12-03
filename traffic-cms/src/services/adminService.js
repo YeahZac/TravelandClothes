@@ -2137,6 +2137,9 @@ function listRedeems({ status = '', orderType = '', page = 1, pageSize = 30 } = 
   try {
     ensureOrderAdminColumns()
   } catch (_) {}
+  try {
+    require('./commerceService').backfillLotteryWinPendingOrders()
+  } catch (_) {}
   const d = db()
   const where = []
   const args = []
@@ -2166,6 +2169,9 @@ function listRedeems({ status = '', orderType = '', page = 1, pageSize = 30 } = 
 }
 
 async function listRedeemsAsync({ status = '', orderType = '', page = 1, pageSize = 30 } = {}) {
+  try {
+    await dbMod.runSync(() => require('./commerceService').backfillLotteryWinPendingOrders())
+  } catch (_) {}
   const where = []
   const args = []
   if (status === 'refunded') {
@@ -2251,6 +2257,22 @@ function updateRedeem(id, patch = {}) {
         : row.tracking_no || ''
   let payStatus = patch.payStatus != null ? String(patch.payStatus) : row.pay_status || 'none'
   if (patch.pay_status != null) payStatus = String(patch.pay_status)
+
+  // 抽奖实物：用户未填地址前不可发货
+  if (
+    (status === 'shipped' || status === 'done') &&
+    (row.order_type === 'lottery' || String(row.entry_from || '') === 'lottery')
+  ) {
+    let addr = {}
+    try {
+      addr = JSON.parse(row.address_json || '{}') || {}
+    } catch (_) {
+      addr = {}
+    }
+    if (addr.awaitingAddress || !addr.name || !addr.phone || !addr.detail) {
+      return { ok: false, msg: '用户尚未填写收货地址，暂不可发货' }
+    }
+  }
 
   const t = now()
   let shippedAt = row.shipped_at || ''

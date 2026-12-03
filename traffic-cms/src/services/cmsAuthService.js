@@ -34,6 +34,7 @@ const MODULES = [
   { key: 'articles', group: '内容与壳层', label: '文章 / 公告' },
   { key: 'copy', group: '内容与壳层', label: '文案合规' },
   { key: 'activities', group: 'B端功能', label: '活动管理' },
+  { key: 'tradeOrders', group: 'B端功能', label: '交易订单' },
   { key: 'votes', group: 'B端功能', label: '投票' },
   { key: 'shell', group: '内容与壳层', label: '品牌 / Tab / 模块' },
   { key: 'icons', group: '内容与壳层', label: '图标素材' },
@@ -73,6 +74,7 @@ const BUILTIN_ROLES = {
       'articles',
       'copy',
       'activities',
+      'tradeOrders',
       'votes',
       'shell',
       'icons',
@@ -87,7 +89,7 @@ const BUILTIN_ROLES = {
   },
   activity_ops: {
     name: '活动运营',
-    modules: ['dash', 'activities', 'votes', 'articles', 'banners', 'verifyStaff', 'bendUsers'],
+    modules: ['dash', 'activities', 'tradeOrders', 'votes', 'articles', 'banners', 'verifyStaff', 'bendUsers'],
   },
 }
 
@@ -775,6 +777,7 @@ function moduleForAdminPath(pathname) {
     return 'staff'
   }
   if (rel.startsWith('activities') || rel.startsWith('activity-registrations')) return 'activities'
+  if (rel.startsWith('trade-orders')) return 'tradeOrders'
   if (rel.startsWith('votes') || rel.startsWith('vote-entries')) return 'votes'
   if (
     rel.startsWith('activity-verify-staff') ||

@@ -1158,6 +1158,17 @@ async function shipOrder(id, { carrier = '', trackingNo = '' } = {}) {
   if (row.status !== 'pending' && row.status !== 'shipped') {
     return { ok: false, msg: '仅待发货订单可填写物流' }
   }
+  if (row.order_type === 'lottery' || String(row.entry_from || '') === 'lottery') {
+    let addr = {}
+    try {
+      addr = JSON.parse(row.address_json || '{}') || {}
+    } catch (_) {
+      addr = {}
+    }
+    if (addr.awaitingAddress || !addr.name || !addr.phone || !addr.detail) {
+      return { ok: false, msg: '用户尚未填写收货地址，暂不可发货' }
+    }
+  }
   const track = String(trackingNo || '').trim()
   if (!track) return { ok: false, msg: '请填写运单号' }
   d.prepare(
