@@ -495,12 +495,19 @@ function fmtDetailTime(startAt, endAt) {
   return `${a} ~ ${b}`
 }
 
+function ticketUnitPrice(t) {
+  if (!t) return 0
+  // ticketsOf → mapTicket 产出 priceYuan；原始行是 price_yuan。两处兼容，避免列表误显示「免费」
+  const n = Number(t.priceYuan != null ? t.priceYuan : t.price_yuan)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
 function computePriceDisplay(row, tickets) {
   const custom = String(row.price_display || '').trim()
   if (custom) return custom
   const prices = (tickets || [])
-    .filter((t) => t.status !== 'off')
-    .map((t) => Number(t.price_yuan) || 0)
+    .filter((t) => String(t.status || 'on') !== 'off')
+    .map((t) => ticketUnitPrice(t))
   if (!prices.length) {
     const min = Number(row.price_min_yuan) || 0
     const max = Number(row.price_max_yuan) || 0
@@ -518,8 +525,8 @@ function computePriceDisplay(row, tickets) {
 
 function listPriceLabel(row, tickets) {
   const prices = (tickets || [])
-    .filter((t) => t.status !== 'off')
-    .map((t) => Number(t.price_yuan) || 0)
+    .filter((t) => String(t.status || 'on') !== 'off')
+    .map((t) => ticketUnitPrice(t))
   if (!prices.length) {
     const min = Number(row.price_min_yuan) || 0
     return min <= 0 ? '免费' : `¥${min} 起`
