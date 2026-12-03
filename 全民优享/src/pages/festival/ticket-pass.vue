@@ -1,18 +1,16 @@
 <template>
   <view class="yx-page page yx-safe-bottom" v-if="ticket">
-    <view class="pass" :class="{ used: !ticket.valid }">
+    <view class="pass" :class="{ muted: isMuted }">
       <text class="badge">{{ ticket.statusLabel }}</text>
       <text class="sku">{{ ticket.skuName }}</text>
       <text class="day">{{ ticket.dayLabel }} · 岭南印象园</text>
 
       <view class="qr-wrap">
         <image v-if="ticket.qrImageUrl" class="qr" :src="ticket.qrImageUrl" mode="aspectFit" />
-        <view v-if="!ticket.valid" class="stamp">已核验失效</view>
+        <TicketQrStamp :kind="stampKind" />
       </view>
 
-      <text class="hint">
-        {{ ticket.usableToday ? '今日可用 · 入场出示此码 · 当日可反复进出' : '请在票面标注日期出示 · 非当日不可入场' }}
-      </text>
+      <text class="hint">{{ hintText }}</text>
       <view class="meta">
         <view class="line"><text>票号</text><text class="val">{{ ticket.ticketNo }}</text></view>
         <view class="line"><text>出行人</text><text class="val">{{ ticket.visitor || '—' }}</text></view>
@@ -27,13 +25,39 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { USE_REMOTE, request } from '../../api/request.js'
 import { requireAuth } from '../../utils/loginGate.js'
+import { usePageShare } from '../../utils/share.js'
+import TicketQrStamp from '../../components/TicketQrStamp.vue'
+usePageShare({ channel: 'share_ticket' })
 
 const ticket = ref(null)
 const err = ref('')
+
+const stampKind = computed(() => {
+  const t = ticket.value
+  if (!t) return ''
+  if (t.stamp) return t.stamp
+  if (t.status === 'used') return 'used'
+  if (t.status === 'expired' || t.status === 'refunded' || t.status === 'cancelled') return 'expired'
+  if (!t.valid) return 'expired'
+  if (!t.usableToday) return 'pending'
+  return ''
+})
+
+const isMuted = computed(() => stampKind.value === 'used' || stampKind.value === 'expired')
+
+const hintText = computed(() => {
+  const t = ticket.value
+  if (!t) return ''
+  if (stampKind.value === 'used') return '该票已使用，不能再次入场'
+  if (stampKind.value === 'expired') return '该票已过期（不可用）'
+  if (stampKind.value === 'pending') return '未到使用日 · 待使用（不影响日后扫码）'
+  if (t.usableToday) return '今日可用 · 入场出示此码 · 当日可反复进出'
+  return '请在票面标注日期出示 · 非当日不可入场'
+})
 
 onLoad(async (q) => {
   const ticketNo = decodeURIComponent((q && q.ticketNo) || '')
@@ -68,9 +92,9 @@ onLoad(async (q) => {
   border: 1rpx solid #e8ddd0;
   text-align: center;
 }
-.pass.used {
-  filter: grayscale(0.85);
-  opacity: 0.75;
+.pass.muted {
+  filter: grayscale(0.55);
+  opacity: 0.88;
 }
 .badge {
   display: inline-block;
@@ -109,18 +133,6 @@ onLoad(async (q) => {
 .qr {
   width: 320rpx;
   height: 320rpx;
-}
-.stamp {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(43, 37, 32, 0.45);
-  color: #fff;
-  font-size: 36rpx;
-  font-weight: 800;
-  letter-spacing: 4rpx;
 }
 .hint {
   display: block;

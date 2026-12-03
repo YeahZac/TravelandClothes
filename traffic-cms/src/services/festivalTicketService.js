@@ -691,17 +691,34 @@ function mapPass(row, { todayKey = '', forceTodayNos = null } = {}) {
   const isTodayTicket = validDays.length === 0 ? true : validDays.includes(today)
   let status = row.status || 'valid'
   let statusLabel = '待使用'
-  if (status === 'used') statusLabel = '已使用'
-  else if (status === 'refunded') statusLabel = '已退款'
-  else if (status === 'cancelled') statusLabel = '已取消'
-  else if (status === 'expired') statusLabel = '已过期'
-  else if (status === 'valid') {
+  let stamp = ''
+  if (status === 'used') {
+    statusLabel = '已使用'
+    stamp = 'used'
+  } else if (status === 'refunded') {
+    statusLabel = '已退款'
+    stamp = 'expired'
+  } else if (status === 'cancelled') {
+    statusLabel = '已取消'
+    stamp = 'expired'
+  } else if (status === 'expired') {
+    statusLabel = '已过期'
+    stamp = 'expired'
+  } else if (status === 'valid') {
     if (validDays.length && validDays.every((d) => d < today)) {
       status = 'expired'
       statusLabel = '已过期'
-    } else if (isTodayTicket) statusLabel = row.verified_at ? '今日可入场' : '待使用'
-    else if (validDays.length && validDays.every((d) => d > today)) statusLabel = '未到使用日'
-    else statusLabel = '待使用'
+      stamp = 'expired'
+    } else if (validDays.length && validDays.every((d) => d > today)) {
+      statusLabel = '待使用'
+      stamp = 'pending'
+    } else if (isTodayTicket) {
+      statusLabel = row.verified_at ? '今日可入场' : '待使用'
+      stamp = ''
+    } else {
+      statusLabel = '待使用'
+      stamp = 'pending'
+    }
   }
   const todayCn = dayKeyToCnLabel(today)
   let dayLabel = row.day_label || (sku && sku.dayLabel) || ''
@@ -731,6 +748,7 @@ function mapPass(row, { todayKey = '', forceTodayNos = null } = {}) {
     phone: row.phone || '',
     status,
     statusLabel,
+    stamp,
     verifiedAt: row.verified_at || '',
     verifiedBy: row.verified_by || '',
     createdAt: row.created_at || '',
@@ -1091,18 +1109,20 @@ function findPassRow(code) {
   ensureSchema()
   const raw = String(code || '').trim()
   if (!raw) return null
-  let ticketNo = raw
-  let verify = raw
+  const d = db()
   if (raw.startsWith('FEST|')) {
     const parts = raw.split('|')
-    ticketNo = parts[1] || ''
-    verify = parts[2] || ''
+    const ticketNo = String(parts[1] || '').trim()
+    const verify = String(parts[2] || '').trim()
+    // 必须票号+核销码同时命中，防止只知票号即可验票
+    if (!ticketNo || !verify) return null
+    return (
+      d.prepare(`SELECT * FROM festival_ticket WHERE ticket_no=? AND verify_code=?`).get(ticketNo, verify) ||
+      null
+    )
   }
-  const d = db()
-  let row = d.prepare(`SELECT * FROM festival_ticket WHERE ticket_no=?`).get(ticketNo)
-  if (!row) row = d.prepare(`SELECT * FROM festival_ticket WHERE verify_code=?`).get(verify)
-  if (!row) row = d.prepare(`SELECT * FROM festival_ticket WHERE verify_code=?`).get(raw)
-  return row || null
+  // 裸字符串只认核销码（足够随机），不认票号 alone
+  return d.prepare(`SELECT * FROM festival_ticket WHERE verify_code=?`).get(raw) || null
 }
 
 /**

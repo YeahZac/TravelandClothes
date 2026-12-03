@@ -1979,15 +1979,46 @@ function ensureRegistrationPass(regId) {
   return db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(id)
 }
 
+/** 活动时间窗：before / during / after（缺省时间视为 during） */
+function activityPassWindow(act, nowMs = Date.now()) {
+  if (!act) return 'during'
+  const startMs = Date.parse(act.start_at || '')
+  const endMs = Date.parse(act.end_at || '')
+  const hasStart = Number.isFinite(startMs)
+  const hasEnd = Number.isFinite(endMs)
+  if (hasStart && nowMs < startMs) return 'before'
+  if (hasEnd && nowMs > endMs) return 'after'
+  return 'during'
+}
+
+/**
+ * 票面印章：used / expired / pending / ''（进行中有效不盖章，便于扫码）
+ */
+function resolvePassStamp({ status, pay, window }) {
+  if (pay === 'refunded' || status === 'refunded' || pay === 'cancelled') return 'expired'
+  if (status === 'used') return 'used'
+  if (status === 'valid') {
+    if (window === 'after') return 'expired'
+    if (window === 'before') return 'pending'
+    return ''
+  }
+  return 'expired'
+}
+
 function mapPassFromReg(row, act) {
   if (!row || !row.ticket_no) return null
   const form = parseJson(row.form_json, {}) || {}
-  const status = String(row.verify_status || 'valid')
+  let status = String(row.verify_status || 'valid')
   const pay = String(row.pay_status || '')
-  let statusLabel = '有效'
+  const window = activityPassWindow(act)
+  if (status === 'valid' && window === 'after') status = 'expired'
+  let statusLabel = '待使用'
   if (pay === 'refunded' || status === 'refunded') statusLabel = '已退款'
   else if (status === 'used') statusLabel = '已使用'
-  else if (status === 'valid') statusLabel = '有效'
+  else if (status === 'expired' || window === 'after') statusLabel = '已过期'
+  else if (status === 'valid' && window === 'before') statusLabel = '待使用'
+  else if (status === 'valid') statusLabel = '待使用'
+  const stamp = resolvePassStamp({ status: row.verify_status || 'valid', pay, window })
   const qrPayload = `ACT|${row.ticket_no}|${row.verify_code}`
   return {
     ticketNo: row.ticket_no,
@@ -2001,9 +2032,13 @@ function mapPassFromReg(row, act) {
     qty: Number(row.qty) || 1,
     visitor: form.name || form.姓名 || form.realName || '',
     phone: form.phone || form.mobile || form.手机 || '',
-    status,
+    status: status === 'expired' ? 'expired' : String(row.verify_status || 'valid'),
     statusLabel,
-    valid: status === 'valid' && pay !== 'refunded' && pay !== 'cancelled',
+    stamp,
+    passWindow: window,
+    startAt: (act && act.start_at) || '',
+    endAt: (act && act.end_at) || '',
+    valid: status === 'valid' && pay !== 'refunded' && pay !== 'cancelled' && window !== 'after',
     verifiedAt: row.verified_at || '',
     verifiedBy: row.verified_by || '',
   }
@@ -2075,14 +2110,29 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
   if (!parsed.ticketNo && !parsed.verifyCode) {
     return { ok: false, code: 'EMPTY', msg: '请输入或扫码' }
   }
-  let row = null
-  if (parsed.ticketNo) {
-    row = db().prepare(`SELECT * FROM activity_registration WHERE ticket_no=?`).get(parsed.ticketNo)
+  // 防枚举：禁止仅凭票号核验；须完整 ACT|票号|核销码，或单独核销码
+  const fromQr = /^ACT\|/i.test(String(code || '').trim())
+  if (fromQr) {
+    if (!parsed.ticketNo || !parsed.verifyCode) {
+      return { ok: false, code: 'BAD_PAYLOAD', msg: '二维码不完整，请重新出示电子票' }
+    }
+  } else if (parsed.ticketNo && !parsed.verifyCode) {
+    return {
+      ok: false,
+      code: 'NEED_SECRET',
+      msg: '请扫码或输入完整「票号+核销码」，不可仅用票号',
+    }
   }
-  if (!row && parsed.verifyCode) {
+
+  let row = null
+  if (parsed.ticketNo && parsed.verifyCode) {
+    row = db()
+      .prepare(`SELECT * FROM activity_registration WHERE ticket_no=? AND verify_code=?`)
+      .get(parsed.ticketNo, parsed.verifyCode)
+  } else if (parsed.verifyCode) {
     row = db().prepare(`SELECT * FROM activity_registration WHERE verify_code=?`).get(parsed.verifyCode)
   }
-  if (!row) return { ok: false, code: 'NOT_FOUND', msg: '票不存在' }
+  if (!row) return { ok: false, code: 'NOT_FOUND', msg: '票不存在或核销码错误' }
   if (Number(row.activity_id) !== aid) {
     const act = db().prepare(`SELECT title FROM activity WHERE id=?`).get(row.activity_id)
     return {
@@ -2096,7 +2146,7 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
   if (!row.ticket_no) {
     row = ensureRegistrationPass(row.id) || row
   }
-  if (parsed.verifyCode && row.verify_code && parsed.verifyCode !== row.verify_code) {
+  if (row.verify_code && parsed.verifyCode && parsed.verifyCode !== row.verify_code) {
     return { ok: false, code: 'BAD_CODE', msg: '核销码不匹配', ticket: mapPassFromReg(row, act) }
   }
   if (row.pay_status === 'refunded' || row.verify_status === 'refunded') {
@@ -2108,6 +2158,28 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
   if (!registrationEligibleForPass(row) && row.verify_status !== 'used') {
     return { ok: false, code: 'NOT_READY', msg: '报名尚未生效（待支付/待审核）', ticket: mapPassFromReg(row, act) }
   }
+
+  const window = activityPassWindow(act)
+  // 作废允许活动外操作；普通查验必须在活动进行中
+  if (!invalidate) {
+    if (window === 'before') {
+      return {
+        ok: false,
+        code: 'TOO_EARLY',
+        msg: `活动尚未开始（${(act && act.start_at) || '未配置开始时间'}），暂不可验票入场`,
+        ticket: mapPassFromReg(row, act),
+      }
+    }
+    if (window === 'after') {
+      return {
+        ok: false,
+        code: 'EXPIRED',
+        msg: `活动已结束（${(act && act.end_at) || '未配置结束时间'}），票已过期不可入场`,
+        ticket: mapPassFromReg(row, act),
+      }
+    }
+  }
+
   const who = String(by || 'staff').slice(0, 64)
   const t = nowIso()
   if (invalidate) {
@@ -2120,11 +2192,21 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
         invalidated: true,
       }
     }
-    db()
+    const info = db()
       .prepare(
-        `UPDATE activity_registration SET verify_status='used', verified_at=?, verified_by=?, updated_at=? WHERE id=?`
+        `UPDATE activity_registration SET verify_status='used', verified_at=?, verified_by=?, updated_at=?
+         WHERE id=? AND verify_status='valid'`
       )
       .run(t, who, t, row.id)
+    if (!Number(info.changes || 0)) {
+      const cur = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
+      return {
+        ok: false,
+        code: 'RACE',
+        msg: '状态已变更，请重新扫码',
+        ticket: mapPassFromReg(cur, act),
+      }
+    }
     const updated = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
     return {
       ok: true,
@@ -2280,6 +2362,11 @@ function getRegistration(userId, id) {
   else if (audit === 'approved' || audit === 'none') statusLabel = '报名成功'
   const pass = mapPassFromReg(row, act)
   const verified = !!(pass && pass.status === 'used')
+  const stamp = (pass && pass.stamp) || ''
+  let passHint = '请向验票员出示此码'
+  if (stamp === 'used') passHint = '该票已使用，不能再次入场'
+  else if (stamp === 'expired') passHint = '该票已过期（不可用）'
+  else if (stamp === 'pending') passHint = '活动尚未开始 · 待使用（开始后方可验票入场）'
   return {
     id: row.id,
     activityId: row.activity_id,
@@ -2287,6 +2374,8 @@ function getRegistration(userId, id) {
     activityCoverUrl: act ? clientMedia(act.cover_url) : '',
     activityStatus: (act && act.status) || 'off',
     timeText: act ? fmtDetailTime(act.start_at, act.end_at) : '',
+    startAt: (act && act.start_at) || '',
+    endAt: (act && act.end_at) || '',
     address: act
       ? act.address || [act.province, act.city, act.district].filter(Boolean).join('')
       : '',
@@ -2299,7 +2388,14 @@ function getRegistration(userId, id) {
     refundStatus,
     refundCent,
     needWxPay: Number(row.pay_cash_cent) > 0 && (payStatus === 'unpaid' || payStatus === 'prepay'),
-    statusLabel: verified ? '已核销' : statusLabel,
+    statusLabel:
+      stamp === 'used'
+        ? '已使用'
+        : stamp === 'expired'
+          ? '已过期'
+          : stamp === 'pending'
+            ? '待使用'
+            : statusLabel,
     form: parseJson(row.form_json, {}),
     contactQrUrl: act ? clientMedia(act.contact_qr_url) : '',
     contactName: act ? act.contact_name || '' : '',
@@ -2309,6 +2405,9 @@ function getRegistration(userId, id) {
     createdAt: row.created_at,
     ticketNo: pass ? pass.ticketNo : '',
     verifyStatus: pass ? pass.status : '',
+    stamp,
+    passWindow: (pass && pass.passWindow) || 'during',
+    passHint,
     verified,
     verifiedAt: pass ? pass.verifiedAt || '' : '',
     qrPayload: pass ? pass.qrPayload : '',

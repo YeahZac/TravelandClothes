@@ -21,13 +21,21 @@
       </view>
     </view>
 
-    <view v-if="reg.qrImageUrl && !isRejected && !needPay && reg.auditStatus !== 'pending'" class="qr-box pass-box" :class="{ used: reg.verified }">
+    <view
+      v-if="reg.qrImageUrl && !isRejected && !needPay && reg.auditStatus !== 'pending'"
+      class="qr-box pass-box"
+      :class="{ muted: stampKind === 'used' || stampKind === 'expired' }"
+    >
       <text class="pass-t">入场电子票</text>
-      <image class="qr" :src="reg.qrImageUrl" mode="aspectFit" show-menu-by-longpress />
+      <view class="qr-frame">
+        <image class="qr" :src="reg.qrImageUrl" mode="aspectFit" show-menu-by-longpress />
+        <TicketQrStamp :kind="stampKind" />
+      </view>
       <text class="qn">票号 {{ reg.ticketNo }}</text>
-      <text v-if="reg.verified" class="verified-tip">已核销</text>
-      <text v-if="reg.verified && reg.verifiedAt" class="verified-tip date">{{ formatVerifiedAt(reg.verifiedAt) }}</text>
-      <text v-else class="qh">请向验票员出示此码</text>
+      <text v-if="stampKind === 'used' && reg.verifiedAt" class="verified-tip date">{{
+        formatVerifiedAt(reg.verifiedAt)
+      }}</text>
+      <text class="qh">{{ passHint }}</text>
     </view>
 
     <view v-if="reg.contactQrUrl && !isRejected && !needPay" class="qr-box">
@@ -64,6 +72,7 @@ import { request } from '../../api/request.js'
 import { payOrder } from '../../store/order.js'
 import { usePageShare } from '../../utils/share.js'
 import CmsImage from '../../components/CmsImage.vue'
+import TicketQrStamp from '../../components/TicketQrStamp.vue'
 
 function formatVerifiedAt(raw) {
   const s = String(raw || '').trim()
@@ -90,6 +99,26 @@ const needPay = computed(
     )
 )
 const isRejected = computed(() => reg.value && reg.value.auditStatus === 'rejected')
+const stampKind = computed(() => {
+  const r = reg.value
+  if (!r) return ''
+  if (r.stamp) return r.stamp
+  if (r.verified || r.verifyStatus === 'used') return 'used'
+  if (r.verifyStatus === 'expired') return 'expired'
+  const win = r.passWindow || ''
+  if (win === 'after') return 'expired'
+  if (win === 'before') return 'pending'
+  return ''
+})
+const passHint = computed(() => {
+  const r = reg.value
+  if (!r) return ''
+  if (r.passHint) return r.passHint
+  if (stampKind.value === 'used') return '该票已使用，不能再次入场'
+  if (stampKind.value === 'expired') return '该票已过期（不可用）'
+  if (stampKind.value === 'pending') return '活动尚未开始 · 待使用'
+  return '请向验票员出示此码'
+})
 const statusTone = computed(() => {
   if (!reg.value) return ''
   if (needPay.value || reg.value.payStatus === 'cancelled') return 'warn'
@@ -243,13 +272,22 @@ onShow(() => {
 }
 .qr-box { margin-top: 36rpx; text-align: center; }
 .pass-box { padding: 28rpx 20rpx; background: #f8faf8; border-radius: 20rpx; }
-.pass-box.used .qr { opacity: 0.45; filter: grayscale(1); }
+.pass-box.muted .qr { opacity: 0.55; filter: grayscale(0.7); }
 .pass-t { display: block; font-size: 28rpx; font-weight: 800; color: #1a1a1a; margin-bottom: 12rpx; }
+.qr-frame {
+  position: relative;
+  width: 280rpx;
+  height: 280rpx;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 12rpx;
+  overflow: hidden;
+}
 .verified-tip {
   display: block; margin-top: 16rpx; font-size: 34rpx; font-weight: 800; color: #e5484d;
 }
 .verified-tip.date { margin-top: 8rpx; font-size: 28rpx; }
-.qr { width: 280rpx; height: 280rpx; background: #f3f3f3; }
+.qr { width: 280rpx; height: 280rpx; background: #f3f3f3; display: block; }
 .qn { display: block; margin-top: 12rpx; font-weight: 700; }
 .qh { display: block; margin-top: 6rpx; color: #999; font-size: 24rpx; }
 .save {

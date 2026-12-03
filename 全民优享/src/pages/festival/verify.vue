@@ -17,7 +17,7 @@
       </view>
 
       <button class="yx-btn yx-btn-orange scan" :disabled="!currentActivity" @click="scan">扫一扫验票</button>
-      <input class="inp" v-model="code" placeholder="ACT|票号|核销码 或票号" />
+      <input class="inp" v-model="code" placeholder="扫码或粘贴 ACT|票号|核销码（不可仅票号）" />
       <button class="yx-btn manual" :loading="busy" :disabled="!currentActivity" @click="submit(false)">确认查验</button>
       <button class="yx-btn void" :loading="busy" :disabled="!currentActivity" @click="confirmVoid">标记已使用</button>
     </view>
