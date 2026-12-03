@@ -1164,7 +1164,10 @@ function replaceFormFields(activityId, formFields) {
     }
     const options = JSON.stringify(opts)
     const ticketIdsJson = JSON.stringify(normalizeForTicketIds(f.forTicketIds || f.forTickets || []))
-    const sort = Number(f.sortOrder ?? f.sort_order ?? i) || i
+    // sortOrder=0 必须保留（越小越靠前）；勿用 || i 把 0 吃掉
+    const sortRaw = f.sortOrder != null ? f.sortOrder : f.sort_order != null ? f.sort_order : i
+    const sortNum = Number(sortRaw)
+    const sort = Number.isFinite(sortNum) ? sortNum : i
     if (fid) {
       const exist = db().prepare(`SELECT id FROM activity_form_field WHERE id=? AND activity_id=?`).get(fid, activityId)
       if (exist) {

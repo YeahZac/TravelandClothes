@@ -577,6 +577,25 @@
       color: #b0a79e;
       font-variant-numeric: tabular-nums;
     }
+    .act-field-sort {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .act-field-sort input[type='number'] {
+      width: 72px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .act-field-sort button {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      line-height: 30px;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 700;
+    }
     .entry-card-fields {
       display: grid;
       grid-template-columns: 1.4fr 1fr 72px 72px;
@@ -837,7 +856,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-price-range-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-field-sort-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1468,7 +1487,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。左侧 <b>⋮⋮</b> 可拖动调整字段顺序；上方勾选适用票种（只显示票种名）。类型含文本 / 数字 / 手机 / 多行 / <b>单选</b> / <b>多选</b>；单选多选需配置选项。</p>
+            <p class="hint">默认 1 项，可继续添加。「排序」数字越小越靠前，可直接改数字或点 ±；也可拖左侧 <b>⋮⋮</b>。上方勾选适用票种。类型含文本 / 数字 / 手机 / 多行 / 单选 / 多选。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -6858,6 +6877,30 @@
       return true
     }
 
+    function actFieldSortValue(f, fallback = 0) {
+      const n = Number(f && (f.sortOrder != null ? f.sortOrder : f.sort_order))
+      return Number.isFinite(n) ? n : fallback
+    }
+
+    function sortActDraftFieldsInPlace() {
+      actDraftFields.sort((a, b) => {
+        const d = actFieldSortValue(a, 0) - actFieldSortValue(b, 0)
+        if (d !== 0) return d
+        return Number(a && a.id || 0) - Number(b && b.id || 0)
+      })
+    }
+
+    function nextActFieldSortOrder() {
+      if (!actDraftFields.length) return 0
+      return Math.max(...actDraftFields.map((f, i) => actFieldSortValue(f, i))) + 10
+    }
+
+    function reindexActFieldSortOrders() {
+      actDraftFields.forEach((f, i) => {
+        f.sortOrder = i * 10
+      })
+    }
+
     function moveActDraftField(from, to) {
       const a = Number(from)
       const b = Number(to)
@@ -6865,6 +6908,16 @@
       if (a < 0 || b < 0 || a >= actDraftFields.length || b >= actDraftFields.length) return
       const [item] = actDraftFields.splice(a, 1)
       actDraftFields.splice(b, 0, item)
+      reindexActFieldSortOrders()
+      renderActFields()
+    }
+
+    function bumpActFieldSort(index, delta) {
+      const f = actDraftFields[index]
+      if (!f) return
+      const cur = actFieldSortValue(f, index * 10)
+      f.sortOrder = cur + Number(delta || 0)
+      sortActDraftFieldsInPlace()
       renderActFields()
     }
 
@@ -6911,6 +6964,7 @@
     function renderActFields() {
       const box = document.getElementById('actFieldEditor')
       if (!box) return
+      sortActDraftFieldsInPlace()
       const labelListId = 'actFieldLabelPresets'
       const keyListId = 'actFieldKeyPresets'
       const ticketScopeHtml = (f, fi) => {
@@ -6941,11 +6995,21 @@
           .map((f, i) => {
             const optsText = Array.isArray(f.options) ? f.options.join('\n') : String(f.options || '')
             const needOpts = f.type === 'radio' || f.type === 'checkbox'
+            const sortVal = actFieldSortValue(f, i * 10)
+            f.sortOrder = sortVal
             return `
         <div class="form-grid act-field-card" data-af-card="${i}">
           <div class="act-field-drag" data-af-drag draggable="true" title="拖动排序">⋮⋮</div>
-          <div class="act-field-ord">${i + 1}</div>
+          <div class="act-field-ord">#${i + 1}</div>
           ${ticketScopeHtml(f, i)}
+          <div>
+            <label>排序（越小越前）</label>
+            <div class="act-field-sort">
+              <button type="button" class="ghost" data-af-sort-bump="${i}" data-delta="-1" title="减小">−</button>
+              <input data-af="${i}" data-k="sortOrder" type="number" step="1" value="${sortVal}" />
+              <button type="button" class="ghost" data-af-sort-bump="${i}" data-delta="1" title="增大">＋</button>
+            </div>
+          </div>
           <div><label>key</label><input data-af="${i}" data-k="key" list="${keyListId}" value="${esc(f.key || '')}" placeholder="name / age / phone…" /></div>
           <div><label>标签</label><input data-af="${i}" data-k="label" list="${labelListId}" value="${esc(f.label || '')}" placeholder="姓名 / 年龄 / 电话…" /></div>
           <div><label>类型</label>
@@ -6977,7 +7041,15 @@
           const k = el.dataset.k
           if (!actDraftFields[i]) return
           if (k === 'required') actDraftFields[i].required = el.value === '1'
-          else if (k === 'options') {
+          else if (k === 'sortOrder') {
+            const n = Number(el.value)
+            actDraftFields[i].sortOrder = Number.isFinite(n) ? n : 0
+            if (ev && ev.type === 'change') {
+              sortActDraftFieldsInPlace()
+              renderActFields()
+            }
+            return
+          } else if (k === 'options') {
             actDraftFields[i].options = String(el.value || '')
               .split(/[\n,，]/)
               .map((s) => s.trim())
@@ -7000,6 +7072,11 @@
         }
         el.oninput = (ev) => syncField(ev)
         el.onchange = (ev) => syncField(ev)
+      })
+      box.querySelectorAll('[data-af-sort-bump]').forEach((b) => {
+        b.onclick = () => {
+          bumpActFieldSort(Number(b.dataset.afSortBump), Number(b.dataset.delta) || 0)
+        }
       })
       box.querySelectorAll('[data-af-ticket]').forEach((el) => {
         el.onchange = () => {
@@ -7225,6 +7302,7 @@
             placeholder: '请输入姓名',
             options: [],
             forTicketIds: [],
+            sortOrder: 0,
           },
         ]
         actDraftDetailImages = []
@@ -7265,12 +7343,13 @@
       document.getElementById('actContactName').value = a.contactName || ''
       document.getElementById('actContactHint').value = a.contactHint || ''
       actDraftTickets = (a.tickets || []).map((t) => ({ ...t }))
-      actDraftFields = (a.formFields || []).map((f) => ({
+      actDraftFields = (a.formFields || []).map((f, i) => ({
         ...f,
         options: Array.isArray(f.options) ? f.options.slice() : [],
         forTicketIds: Array.isArray(f.forTicketIds)
           ? f.forTicketIds.map((x) => String(x))
           : [],
+        sortOrder: Number.isFinite(Number(f.sortOrder)) ? Number(f.sortOrder) : i * 10,
       }))
       renderActTickets()
       renderActFields()
@@ -7948,6 +8027,7 @@
         placeholder: '',
         options: [],
         forTicketIds: [],
+        sortOrder: nextActFieldSortOrder(),
       })
       renderActFields()
     })
