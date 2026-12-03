@@ -1160,6 +1160,54 @@ function createBendUser(body = {}, actor = null) {
   return { organization: org, admin }
 }
 
+/**
+ * 删除 B 端组织（非运营）：清后台账号与登录态，活动解除组织绑定，抽奖主办解除关联。
+ */
+function deleteOrganization(id, actor = null) {
+  ensureSchema()
+  assertStaffActor(actor)
+  if (!isOpsAdmin(actor)) {
+    const e = new Error('仅运营公司可删除组织')
+    e.status = 403
+    throw e
+  }
+  const oid = Number(id) || 0
+  if (!oid) throw new Error('缺少组织 id')
+  const row = db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(oid)
+  if (!row) throw new Error('组织不存在')
+  if (Number(row.is_ops) === 1 || row.code === OPS_ORG_CODE || row.name === OPS_ORG_NAME) {
+    throw new Error('运营公司不可删除')
+  }
+  const admins = db().prepare(`SELECT id FROM cms_admin WHERE organization_id=?`).all(oid)
+  const adminIds = (admins || []).map((a) => Number(a.id)).filter(Boolean)
+  const tx = db().transaction(() => {
+    if (adminIds.length) {
+      const placeholders = adminIds.map(() => '?').join(',')
+      try {
+        db()
+          .prepare(`DELETE FROM cms_admin_token WHERE admin_id IN (${placeholders})`)
+          .run(...adminIds)
+      } catch (_) {}
+      db()
+        .prepare(`DELETE FROM cms_admin WHERE id IN (${placeholders})`)
+        .run(...adminIds)
+    }
+    try {
+      db().prepare(`UPDATE activity SET organization_id=0, updated_at=? WHERE organization_id=?`).run(nowIso(), oid)
+    } catch (_) {}
+    try {
+      // 抽奖台主办若按组织绑定则解除
+      db().prepare(`UPDATE gala_account SET organization_id=0 WHERE organization_id=?`).run(oid)
+    } catch (_) {}
+    try {
+      db().prepare(`UPDATE vote_campaign SET organization_id=0 WHERE organization_id=?`).run(oid)
+    } catch (_) {}
+    db().prepare(`DELETE FROM cms_organization WHERE id=?`).run(oid)
+  })
+  tx()
+  return { ok: true, id: oid, deletedAdmins: adminIds.length }
+}
+
 module.exports = {
   MODULES,
   ALL_MODULE_KEYS,
@@ -1180,6 +1228,7 @@ module.exports = {
   listOrganizations,
   createOrganization,
   updateOrganization,
+  deleteOrganization,
   getOrganizationPublic,
   listBendUsers,
   createBendUser,

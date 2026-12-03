@@ -346,6 +346,17 @@ app.patch(
   })
 )
 
+app.delete(
+  '/api/traffic/v1/admin/organizations/:id',
+  adminSync((req, res) => {
+    try {
+      ok(res, cmsAuth.deleteOrganization(req.params.id, req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '删除失败')
+    }
+  })
+)
+
 /** 系统设置 · B端用户（非运营组织 + /qmyx 账号，仅本组织活动） */
 app.get(
   '/api/traffic/v1/admin/bend-users',

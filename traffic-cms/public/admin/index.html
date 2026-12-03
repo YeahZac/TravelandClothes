@@ -902,7 +902,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-org-qr-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-bend-org-del-v1</div>
   </aside>
 
   <div class="workspace">
@@ -2928,11 +2928,14 @@
               <select id="staffStatus"><option value="active">启用</option><option value="disabled">禁用</option></select>
             </div>
             <div id="staffOrgSelectWrap"><label>所属组织</label><select id="staffOrganizationId"></select></div>
-            <div id="staffOrgNameWrap" class="full" style="display:none">
+            <!-- 新建/编辑账号不再展示「或新建组织名称」「当前组织」；B 端组织请走「B端用户」开通 -->
+            <div id="staffOrgNameWrap" class="full" style="display:none" hidden>
               <label>或新建组织名称（运营公司可用）</label>
               <input id="staffOrganizationName" placeholder="如：某某文化公司" />
             </div>
-            <div class="full"><label>当前组织</label><input id="staffOrgReadonly" disabled /></div>
+            <div class="full" id="staffOrgReadonlyWrap" style="display:none" hidden>
+              <label>当前组织</label><input id="staffOrgReadonly" disabled />
+            </div>
             <div class="full"><label>密码（新建必填；编辑留空不改）</label><input id="staffPassword" type="password" autocomplete="new-password" /></div>
             <div class="full" style="display:flex; gap:8px; flex-wrap:wrap">
               <button type="button" class="primary" id="btnStaffSave">保存账号</button>
@@ -12140,13 +12143,16 @@
       const isOps = !!(cmsAdmin && (cmsAdmin.isOpsOrg || cmsAdmin.isSuper))
       const selWrap = document.getElementById('staffOrgSelectWrap')
       const nameWrap = document.getElementById('staffOrgNameWrap')
+      const readonlyWrap = document.getElementById('staffOrgReadonlyWrap')
       const readonly = document.getElementById('staffOrgReadonly')
       const orgId = (row && row.organizationId) || (cmsAdmin && cmsAdmin.organizationId) || ''
       if (readonly) {
         readonly.value = (row && row.organizationName) || (cmsAdmin && cmsAdmin.organizationName) || '海川众核'
       }
+      // 运营可选所属组织；「新建组织名称 / 当前组织」永久隐藏（B 端组织走「B端用户」）
       if (selWrap) selWrap.style.display = isOps ? '' : 'none'
-      if (nameWrap) nameWrap.style.display = isOps && !cmsStaffEditId ? '' : 'none'
+      if (nameWrap) nameWrap.style.display = 'none'
+      if (readonlyWrap) readonlyWrap.style.display = 'none'
       fillOrgSelect(orgId)
       const nameInput = document.getElementById('staffOrganizationName')
       if (nameInput) nameInput.value = ''
@@ -12362,7 +12368,16 @@
               <td>${phoneHtml}</td>
               <td>${verifyHtml}</td>
               <td>${org.status === 'active' ? '启用' : '停用'}</td>
-              <td><button type="button" class="ghost" data-bend-profile="${org.id}">编辑资料</button></td>
+              <td style="white-space:nowrap">
+                <button type="button" class="ghost" data-bend-profile="${org.id}">编辑资料</button>
+                ${
+                  isOps
+                    ? `<button type="button" class="ghost" data-bend-del="${org.id}" data-bend-name="${esc(
+                        org.name || ''
+                      )}">删除组织</button>`
+                    : ''
+                }
+              </td>
             </tr>`
           })
           .join('')}</tbody></table>`
@@ -12370,6 +12385,30 @@
           btn.onclick = () => {
             const row = (rows || []).find((x) => String((x.organization || {}).id) === String(btn.dataset.bendProfile))
             openBendProfile(row && row.organization)
+          }
+        })
+        box.querySelectorAll('[data-bend-del]').forEach((btn) => {
+          btn.onclick = async () => {
+            const oid = Number(btn.dataset.bendDel || 0)
+            const oname = btn.dataset.bendName || `#${oid}`
+            if (!oid) return
+            if (
+              !confirm(
+                `确定删除 B 端组织「${oname}」？\n将同时删除该组织下后台账号；活动记录会保留但解除组织绑定。此操作不可恢复。`
+              )
+            ) {
+              return
+            }
+            try {
+              await api(`/api/traffic/v1/admin/organizations/${oid}`, { method: 'DELETE' })
+              toast('组织已删除')
+              await loadBendUsers()
+              try {
+                cmsOrgsCache = await api('/api/traffic/v1/admin/organizations')
+              } catch (_) {}
+            } catch (e) {
+              toast((e && e.message) || '删除失败')
+            }
           }
         })
       } catch (e) {
@@ -12499,12 +12538,7 @@
             }
             const isOps = !!(cmsAdmin && (cmsAdmin.isOpsOrg || cmsAdmin.isSuper))
             if (isOps) {
-              const newOrgName = (document.getElementById('staffOrganizationName') || {}).value
-              if (!cmsStaffEditId && String(newOrgName || '').trim()) {
-                body.organizationName = String(newOrgName).trim()
-              } else {
-                body.organizationId = Number((document.getElementById('staffOrganizationId') || {}).value) || 0
-              }
+              body.organizationId = Number((document.getElementById('staffOrganizationId') || {}).value) || 0
             }
             if (!cmsStaffEditId && !body.password) throw new Error('请设置初始密码')
             if (!body.password) delete body.password
