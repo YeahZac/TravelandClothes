@@ -502,40 +502,44 @@ function ticketUnitPrice(t) {
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
+/** 列表/详情统一：免费 / ¥199 / ¥199-¥559（小程序直接展示 priceText，无需发版） */
+function formatPriceRangeText(minRaw, maxRaw) {
+  const min = Math.max(0, Number(minRaw) || 0)
+  const max = Math.max(0, Number(maxRaw) || 0)
+  const lo = Math.min(min, max || min)
+  const hi = Math.max(min, max || min)
+  if (lo <= 0 && hi <= 0) return '免费'
+  if (hi <= 0) return lo <= 0 ? '免费' : `¥${lo}`
+  if (lo <= 0) return `¥0-¥${hi}`
+  if (lo === hi) return `¥${lo}`
+  return `¥${lo}-¥${hi}`
+}
+
+function priceBoundsFromTickets(row, tickets) {
+  const prices = (tickets || [])
+    .filter((t) => String(t.status || 'on') !== 'off')
+    .map((t) => ticketUnitPrice(t))
+    .filter((n) => n > 0)
+  if (prices.length) {
+    return { min: Math.min(...prices), max: Math.max(...prices) }
+  }
+  // 票种价读失败时回落活动表缓存区间（线上曾有 min/max 正确但文案仍「免费」）
+  return {
+    min: Number(row && row.price_min_yuan) || 0,
+    max: Number(row && row.price_max_yuan) || 0,
+  }
+}
+
 function computePriceDisplay(row, tickets) {
   const custom = String(row.price_display || '').trim()
   if (custom) return custom
-  const prices = (tickets || [])
-    .filter((t) => String(t.status || 'on') !== 'off')
-    .map((t) => ticketUnitPrice(t))
-  if (!prices.length) {
-    const min = Number(row.price_min_yuan) || 0
-    const max = Number(row.price_max_yuan) || 0
-    if (min <= 0 && max <= 0) return '免费'
-    if (min === max) return min <= 0 ? '免费' : `¥${min}`
-    return `¥${min} ~ ${max}`
-  }
-  const min = Math.min(...prices)
-  const max = Math.max(...prices)
-  if (min <= 0 && max <= 0) return '免费'
-  if (min === max) return min <= 0 ? '免费' : `¥${min}`
-  if (min <= 0) return `¥0 起`
-  return `¥${min} ~ ${max}`
+  const { min, max } = priceBoundsFromTickets(row, tickets)
+  return formatPriceRangeText(min, max)
 }
 
 function listPriceLabel(row, tickets) {
-  const prices = (tickets || [])
-    .filter((t) => String(t.status || 'on') !== 'off')
-    .map((t) => ticketUnitPrice(t))
-  if (!prices.length) {
-    const min = Number(row.price_min_yuan) || 0
-    return min <= 0 ? '免费' : `¥${min} 起`
-  }
-  const min = Math.min(...prices)
-  const max = Math.max(...prices)
-  if (min <= 0 && max <= 0) return '免费'
-  if (min === max) return min <= 0 ? '免费' : `¥${min}`
-  return min <= 0 ? '¥0 起' : `¥${min} 起`
+  const { min, max } = priceBoundsFromTickets(row, tickets)
+  return formatPriceRangeText(min, max)
 }
 
 function mapTicket(row) {
