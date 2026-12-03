@@ -276,6 +276,59 @@ async function warmMysqlExtras() {
     ref_id VARCHAR(64) NOT NULL DEFAULT '', created_at VARCHAR(40) NOT NULL,
     KEY idx_wl_user (user_id), KEY idx_wl_created (created_at)
   )`)
+
+  // 邀请 / 好友：历史上只在 SQLite ensureTables 建表，云托管 MySQL 会漏表导致后台下级为空
+  await addCol('user_account', 'inviter_id', 'INT NULL')
+  await addCol('user_account', 'invite_qr_path', "VARCHAR(255) NOT NULL DEFAULT ''")
+  await run(`CREATE TABLE IF NOT EXISTS invite_event (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    inviter_id INT NOT NULL,
+    invitee_id INT NOT NULL,
+    day_key VARCHAR(16) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    created_at VARCHAR(40) NOT NULL,
+    confirmed_at VARCHAR(40) NULL,
+    UNIQUE KEY uk_invite_event_invitee (invitee_id),
+    KEY idx_invite_event_inviter (inviter_id, status)
+  )`)
+  await run(`CREATE TABLE IF NOT EXISTS invite_reward_hold (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    tier_need INT NOT NULL DEFAULT 0,
+    reward_json TEXT NOT NULL,
+    unlock_at BIGINT NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'frozen',
+    created_at VARCHAR(40) NOT NULL,
+    claimed_at VARCHAR(40) NULL,
+    KEY idx_invite_hold_user (user_id, status)
+  )`)
+  await run(`CREATE TABLE IF NOT EXISTS friend_edge (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    friend_user_id INT NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
+    created_at VARCHAR(40) NOT NULL,
+    UNIQUE KEY uk_friend_edge (user_id, friend_user_id),
+    KEY idx_friend_user (user_id)
+  )`)
+  await run(`CREATE TABLE IF NOT EXISTS social_action_day (
+    user_id INT NOT NULL,
+    day_key VARCHAR(16) NOT NULL,
+    steals INT NOT NULL DEFAULT 0,
+    helps INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day_key)
+  )`)
+  await run(`CREATE TABLE IF NOT EXISTS social_feed (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    actor_name VARCHAR(64) NOT NULL DEFAULT '',
+    feed_type VARCHAR(32) NOT NULL DEFAULT '',
+    amount INT NOT NULL DEFAULT 0,
+    tip VARCHAR(255) NOT NULL DEFAULT '',
+    created_at VARCHAR(40) NOT NULL,
+    read_flag TINYINT NOT NULL DEFAULT 0,
+    KEY idx_social_feed_user (user_id, id)
+  )`)
 }
 
 async function warmAllSchemasAsync() {
@@ -321,6 +374,11 @@ async function warmAllSchemasAsync() {
     () => require('./services/promoterService').ensureSettlementSchema(),
     () => require('./services/riskService').ensureSchema(),
     () => require('./services/cmsAuthService').ensureSchema(),
+    () => require('./services/inviteService').ensureTables(),
+    () => {
+      const social = require('./services/socialService')
+      if (typeof social.ensureTables === 'function') social.ensureTables()
+    },
   ]
   for (const fn of markers) {
     try {

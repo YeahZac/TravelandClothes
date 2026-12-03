@@ -799,7 +799,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-vote-intro-len-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-invite-downline-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1700,7 +1700,7 @@
               <button type="button" class="ghost" id="btnUserRiskRescan" title="对有邀请行为的账号重算风险分">扫描可疑</button>
             </div>
             <div id="userRiskSummary" class="toolbar" style="margin-top:8px;gap:8px;flex-wrap:wrap"></div>
-            <p class="hint">默认只显示真实微信注册用户（过滤 demo_/dev_/空 openid）。风险标识用于邀请真金白银结算前复核：观察/可疑/高风险可筛选；详情页展示命中规则与证据。「扫描可疑」会重算有邀请行为的账号（高风险同步抽奖实物限制）。</p>
+            <p class="hint">默认只显示真实微信注册用户（过滤 demo_/dev_/空 openid）。「邀请/有效」点数字进详情邀请 Tab 看下级（待首签 / 已有效）。风险标识用于结算前复核；「扫描可疑」重算有邀请行为的账号。</p>
             <div id="userTable"></div>
             <div class="toolbar" id="userListPager" style="margin-top:10px;display:none;gap:8px;align-items:center;flex-wrap:wrap">
               <label class="muted" for="userListPageSize">每页</label>
@@ -6369,23 +6369,23 @@
         const validN = Number(panel.validInviteCount != null ? panel.validInviteCount : c.validInvitees || 0)
         const settleRows = p.settlements || []
         body.innerHTML = `
-          <div class="toolbar" style="margin-bottom:10px">
-            <span class="badge on">邀请人数 ${inviteTotal}</span>
-            <span class="badge">有效邀请 ${validN}</span>
-            <span class="muted">点击头像 / ID / 昵称可打开该用户详情</span>
+          <div class="toolbar" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
+            <span class="badge on">下级 ${inviteTotal}</span>
+            <span class="badge">有效邀请（已首签） ${validN}</span>
+            <span class="muted">数据来自邀请事件；待首签不算有效。点击头像 / ID / 昵称可打开该用户详情</span>
           </div>
-          <table><thead><tr><th>头像</th><th>ID</th><th>昵称</th><th>邀请码</th><th>渠道</th><th>注册</th><th>最近活跃</th><th>状态</th></tr></thead>
+          <table><thead><tr><th>头像</th><th>ID</th><th>昵称</th><th>邀请状态</th><th>邀请码</th><th>渠道</th><th>绑定/首签</th><th>账号状态</th></tr></thead>
           <tbody>${(panel.list || []).map((r) => `
             <tr>
               <td>${userAvatarHtml(r.avatarUrl, r.id, 36)}</td>
-              <td><a href="#" data-open-user="${r.id}">${r.id}</a></td>
-              <td><a href="#" data-open-user="${r.id}">${esc(r.nickName || '—')}</a></td>
+              <td>${r.id ? `<a href="#" data-open-user="${r.id}">${r.id}</a>` : '—'}</td>
+              <td>${r.id ? `<a href="#" data-open-user="${r.id}">${esc(r.nickName || '—')}</a>` : esc(r.nickName || '—')}</td>
+              <td><span class="badge ${r.inviteStatus === 'confirmed' ? 'on' : ''}">${esc(r.inviteStatusLabel || r.inviteStatus || '—')}</span></td>
               <td>${esc(r.inviteCode || '')}</td>
               <td>${esc(r.channel || '')}</td>
-              <td>${esc(shortTime(r.registeredAt))}</td>
-              <td>${esc(shortTime(r.lastActiveAt))}</td>
+              <td class="muted">${esc(shortTime(r.boundAt || r.registeredAt))} → ${esc(shortTime(r.confirmedAt) || '待首签')}</td>
               <td>${esc(r.status || '')}</td>
-            </tr>`).join('') || '<tr><td colspan="8">暂无下级</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="8">暂无下级。若小程序显示已达成，请确认云托管已重部署；打开本页会自动回写邀请关系。</td></tr>'}
           </tbody></table>
           <h3 style="margin:16px 0 8px">结算记录</h3>
           ${
@@ -7988,7 +7988,7 @@
         <table>
           <thead><tr>
             <th>ID</th><th>头像</th><th>昵称</th><th>风险</th><th>性别</th><th>注册时间（东八区）</th>
-            <th>活跃次数</th><th>最近活跃（东八区）</th><th>兑换</th><th>抽奖</th><th>中奖</th><th>邀请</th>
+            <th>活跃次数</th><th>最近活跃（东八区）</th><th>兑换</th><th>抽奖</th><th>中奖</th><th>邀请/有效</th>
             <th>能量值</th><th>状态</th><th>操作</th>
           </tr></thead>
           <tbody>${(data.list || []).map((u) => `
@@ -8004,7 +8004,7 @@
               <td>${Number(u.redeemCount || u.redeem_count || 0)}</td>
               <td>${Number(u.lotteryCount || u.lottery_count || 0)}</td>
               <td>${Number(u.lotteryWinCount || u.lottery_win_count || 0)}</td>
-              <td>${Number(u.inviteCount || u.invite_count || 0)}</td>
+              <td><a href="#" data-open-user-invite="${u.id}" title="查看下级">${Number(u.inviteCount || u.invite_count || 0)} / ${Number(u.validInviteCount || u.valid_invite_count || 0)}</a></td>
               <td data-energy-for="${u.id}">${Number(u.energy || 0) + Number(u.points || 0) + Number(u.coins || 0)}</td>
               <td><span class="badge ${u.status === 'active' ? 'on' : 'off'}">${u.status || 'active'}</span></td>
               <td>
@@ -8033,6 +8033,14 @@
         b.onclick = (e) => {
           e.preventDefault()
           openUserDetail(b.dataset.openUser || b.getAttribute('data-open-user')).catch((err) => toast(err.message))
+        }
+      })
+      document.querySelectorAll('#userTable [data-open-user-invite]').forEach((b) => {
+        b.onclick = (e) => {
+          e.preventDefault()
+          openUserDetail(b.dataset.openUserInvite || b.getAttribute('data-open-user-invite'), 'invite').catch((err) =>
+            toast(err.message)
+          )
         }
       })
       document.querySelectorAll('#userTable [data-ban]').forEach((b) => {

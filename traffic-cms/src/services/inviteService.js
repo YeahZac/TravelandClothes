@@ -112,13 +112,17 @@ async function checkCodeAsync(inviteCode) {
   }
 }
 
+function hasInviterBound(inviterId) {
+  return Number(inviterId || 0) > 0
+}
+
 function tryBind(inviteeId, inviteCode) {
   ensureTables()
   if (!inviteCode) return { ok: false, msg: '无邀请码' }
   const d = dbMod.open()
   const me = d.prepare(`SELECT id, inviter_id, invite_code FROM user_account WHERE id=?`).get(inviteeId)
   if (!me) return { ok: false, msg: '用户不存在' }
-  if (me.inviter_id) return { ok: false, msg: '已绑定过' }
+  if (hasInviterBound(me.inviter_id)) return { ok: false, msg: '已绑定过' }
   const code = String(inviteCode).trim().toUpperCase()
   if (me.invite_code && me.invite_code.toUpperCase() === code) {
     return { ok: false, msg: '不能邀请自己' }
@@ -131,10 +135,12 @@ function tryBind(inviteeId, inviteCode) {
   const now = dbMod.nowIso()
   let bound = false
   const tx = d.transaction(() => {
-    // 条件绑定：并发登录时只有一次能写入，避免重复发欢迎能量
+    // 条件绑定：并发登录时只有一次能写入，避免重复发欢迎能量；0 视同未绑定
     const r = dbMod
       .open()
-      .prepare(`UPDATE user_account SET inviter_id=?, updated_at=? WHERE id=? AND inviter_id IS NULL`)
+      .prepare(
+        `UPDATE user_account SET inviter_id=?, updated_at=? WHERE id=? AND (inviter_id IS NULL OR inviter_id=0)`
+      )
       .run(inviter.id, now, inviteeId)
     if (!r || !r.changes) return
     bound = true
@@ -176,7 +182,7 @@ async function tryBindAsync(inviteeId, inviteCode) {
   ])
   const me = meRows && meRows[0]
   if (!me) return { ok: false, msg: '用户不存在' }
-  if (me.inviter_id) return { ok: false, msg: '已绑定过' }
+  if (hasInviterBound(me.inviter_id)) return { ok: false, msg: '已绑定过' }
   if (me.invite_code && String(me.invite_code).toUpperCase() === code) {
     return { ok: false, msg: '不能邀请自己' }
   }
@@ -189,7 +195,7 @@ async function tryBindAsync(inviteeId, inviteCode) {
   let bound = false
   await dbMod.withTransactionAsync(async ({ query }) => {
     const [r] = await query(
-      `UPDATE user_account SET inviter_id=?, updated_at=? WHERE id=? AND inviter_id IS NULL`,
+      `UPDATE user_account SET inviter_id=?, updated_at=? WHERE id=? AND (inviter_id IS NULL OR inviter_id=0)`,
       [inviter.id, now, inviteeId]
     )
     if (!r || !Number(r.affectedRows || r.changes || 0)) return
@@ -435,9 +441,9 @@ function buildInviteSummary(userId, cfg, count, me, holdsRows, boundInviterId) {
     validInviteCount: count,
     freezeHours: cfg.freezeHours,
     welcomeEnergy: cfg.welcomeEnergy,
-    hasInviter: !!(boundInviterId && boundInviterId.inviter_id),
-    inviterId: (boundInviterId && boundInviterId.inviter_id) || null,
-    canBindInvite: !(boundInviterId && boundInviterId.inviter_id),
+    hasInviter: !!(boundInviterId && Number(boundInviterId.inviter_id || 0) > 0),
+    inviterId: Number((boundInviterId && boundInviterId.inviter_id) || 0) || null,
+    canBindInvite: !(boundInviterId && Number(boundInviterId.inviter_id || 0) > 0),
     unlockReadyCount: unlockReady.length,
     canUnlock: unlockReady.length > 0,
     tiers: cfg.tiers.map((t) => ({
@@ -504,6 +510,141 @@ async function summaryAsync(userId) {
   return buildInviteSummary(userId, cfg, count, me, holdsRows || [], boundInviterId)
 }
 
+/**
+ * 把 invite_event 回写到 user_account.inviter_id，修复「小程序有效邀请有数、后台下级为空」。
+ */
+function repairInviterLinks(limit = 500) {
+  ensureTables()
+  const d = dbMod.open()
+  const lim = Math.min(2000, Math.max(1, Number(limit) || 500))
+  const rows = d
+    .prepare(
+      `SELECT ie.invitee_id, ie.inviter_id
+       FROM invite_event ie
+       LEFT JOIN user_account u ON u.id = ie.invitee_id
+       WHERE ie.inviter_id > 0
+         AND (u.inviter_id IS NULL OR u.inviter_id = 0 OR u.inviter_id <> ie.inviter_id)
+       ORDER BY ie.id DESC
+       LIMIT ?`
+    )
+    .all(lim)
+  let fixed = 0
+  const now = dbMod.nowIso()
+  const upd = d.prepare(
+    `UPDATE user_account SET inviter_id=?, updated_at=? WHERE id=? AND (inviter_id IS NULL OR inviter_id=0 OR inviter_id<>?)`
+  )
+  rows.forEach((r) => {
+    const info = upd.run(r.inviter_id, now, r.invitee_id, r.inviter_id)
+    if (info && info.changes) fixed += 1
+  })
+  // 有 inviter_id 但缺 invite_event 的，补一条 confirmed（视作历史已绑定）
+  const orphans = d
+    .prepare(
+      `SELECT u.id AS invitee_id, u.inviter_id
+       FROM user_account u
+       LEFT JOIN invite_event ie ON ie.invitee_id = u.id
+       WHERE u.inviter_id IS NOT NULL AND u.inviter_id > 0 AND ie.id IS NULL
+       LIMIT ?`
+    )
+    .all(lim)
+  const ins = d.prepare(
+    `INSERT OR IGNORE INTO invite_event (inviter_id, invitee_id, day_key, status, created_at, confirmed_at)
+     VALUES (?,?,?,'confirmed',?,?)`
+  )
+  let backfilledEvents = 0
+  orphans.forEach((r) => {
+    const info = ins.run(r.inviter_id, r.invitee_id, dayKey(), now, now)
+    if (info && info.changes) backfilledEvents += 1
+  })
+  return { ok: true, fixed, backfilledEvents, scanned: rows.length + orphans.length }
+}
+
+/** 运营台下级列表：以 invite_event 为准（含 pending/confirmed），并附带用户资料 */
+function listInviteesAdmin(inviterId, { page = 1, pageSize = 20 } = {}) {
+  ensureTables()
+  try {
+    repairInviterLinks(200)
+  } catch (_) {}
+  const uid = Number(inviterId)
+  const d = dbMod.open()
+  const ps = Math.min(50, Math.max(5, Number(pageSize) || 20))
+  const pg = Math.max(1, Number(page) || 1)
+  const mediaUrl = require('../mediaUrl')
+  const { formatChinaDateTime } = require('./chinaDay')
+  let total = 0
+  let validInviteCount = 0
+  try {
+    total = d.prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=?`).get(uid).n
+    validInviteCount = d
+      .prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=? AND status='confirmed'`)
+      .get(uid).n
+  } catch (_) {
+    total = d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n
+  }
+  let list = []
+  try {
+    list = d
+      .prepare(
+        `SELECT ie.id AS event_id, ie.status AS invite_status, ie.created_at AS bound_at, ie.confirmed_at,
+                ie.invitee_id, u.id, u.nick_name, u.avatar_url, u.invite_code, u.channel,
+                u.created_at, u.last_active_at, u.status, u.openid
+         FROM invite_event ie
+         LEFT JOIN user_account u ON u.id = ie.invitee_id
+         WHERE ie.inviter_id=?
+         ORDER BY ie.id DESC
+         LIMIT ? OFFSET ?`
+      )
+      .all(uid, ps, (pg - 1) * ps)
+      .map((x) => ({
+        id: Number(x.id || x.invitee_id) || 0,
+        eventId: Number(x.event_id) || 0,
+        nickName: String(x.nick_name || '').trim() || (x.id || x.invitee_id ? '未设置昵称' : '账号已删除'),
+        avatarUrl: mediaUrl.adminDisplayUrl(x.avatar_url) || '',
+        inviteCode: x.invite_code || '',
+        channel: x.channel || '',
+        openid: x.openid || '',
+        inviteStatus: x.invite_status || 'pending',
+        inviteStatusLabel: x.invite_status === 'confirmed' ? '有效' : '待首签',
+        boundAt: formatChinaDateTime(x.bound_at) || x.bound_at || '',
+        confirmedAt: formatChinaDateTime(x.confirmed_at) || x.confirmed_at || '',
+        registeredAt: formatChinaDateTime(x.created_at) || x.created_at || '',
+        lastActiveAt: formatChinaDateTime(x.last_active_at) || x.last_active_at || '',
+        status: x.status || '',
+      }))
+  } catch (_) {
+    list = d
+      .prepare(
+        `SELECT id, nick_name, avatar_url, invite_code, channel, created_at, last_active_at, status, openid
+         FROM user_account WHERE inviter_id=? ORDER BY id DESC LIMIT ? OFFSET ?`
+      )
+      .all(uid, ps, (pg - 1) * ps)
+      .map((x) => ({
+        id: x.id,
+        nickName: String(x.nick_name || '').trim() || '未设置昵称',
+        avatarUrl: mediaUrl.adminDisplayUrl(x.avatar_url) || '',
+        inviteCode: x.invite_code || '',
+        channel: x.channel || '',
+        openid: x.openid || '',
+        inviteStatus: 'bound',
+        inviteStatusLabel: '已绑定',
+        registeredAt: formatChinaDateTime(x.created_at) || x.created_at || '',
+        lastActiveAt: formatChinaDateTime(x.last_active_at) || x.last_active_at || '',
+        status: x.status || 'active',
+      }))
+  }
+  const inviteCountByAccount = d
+    .prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`)
+    .get(uid).n
+  return {
+    total: Math.max(total, inviteCountByAccount),
+    page: pg,
+    pageSize: ps,
+    validInviteCount,
+    inviteCount: Math.max(total, inviteCountByAccount),
+    list,
+  }
+}
+
 module.exports = {
   ensureTables,
   checkCodeAsync,
@@ -520,4 +661,6 @@ module.exports = {
   buildInviteScene,
   parseInviteScene,
   getInviteQrcode,
+  repairInviterLinks,
+  listInviteesAdmin,
 }

@@ -247,42 +247,49 @@ function unbindPromoter(userId) {
 
 /** 邀请下级明细（含头像，供用户详情） */
 function listInvitees(userId, { page = 1, pageSize = 20 } = {}) {
-  ensureSchema()
-  const uid = Number(userId)
-  const d = db()
-  const ps = Math.min(50, Math.max(5, Number(pageSize) || 20))
-  const pg = Math.max(1, Number(page) || 1)
-  const total = d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n
-  let validInviteCount = 0
+  // 与小程序有效邀请同源：invite_event 为准，并回写 inviter_id
   try {
-    validInviteCount = d
-      .prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=? AND status='confirmed'`)
-      .get(uid).n
-  } catch (_) {}
-  const list = d
-    .prepare(
-      `SELECT id, nick_name, avatar_url, invite_code, channel, created_at, last_active_at, status, openid
-       FROM user_account WHERE inviter_id=? ORDER BY id DESC LIMIT ? OFFSET ?`
-    )
-    .all(uid, ps, (pg - 1) * ps)
-    .map((x) => ({
-      id: x.id,
-      nickName: String(x.nick_name || '').trim() || '未设置昵称',
-      avatarUrl: mediaUrl.adminDisplayUrl(x.avatar_url) || '',
-      inviteCode: x.invite_code || '',
-      channel: x.channel || '',
-      openid: x.openid || '',
-      registeredAt: formatChinaDateTime(x.created_at) || x.created_at || '',
-      lastActiveAt: formatChinaDateTime(x.last_active_at) || x.last_active_at || '',
-      status: x.status || 'active',
-    }))
-  return {
-    total,
-    page: pg,
-    pageSize: ps,
-    validInviteCount,
-    inviteCount: total,
-    list,
+    return require('./inviteService').listInviteesAdmin(userId, { page, pageSize })
+  } catch (_) {
+    ensureSchema()
+    const uid = Number(userId)
+    const d = db()
+    const ps = Math.min(50, Math.max(5, Number(pageSize) || 20))
+    const pg = Math.max(1, Number(page) || 1)
+    const total = d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n
+    let validInviteCount = 0
+    try {
+      validInviteCount = d
+        .prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=? AND status='confirmed'`)
+        .get(uid).n
+    } catch (__) {}
+    const list = d
+      .prepare(
+        `SELECT id, nick_name, avatar_url, invite_code, channel, created_at, last_active_at, status, openid
+         FROM user_account WHERE inviter_id=? ORDER BY id DESC LIMIT ? OFFSET ?`
+      )
+      .all(uid, ps, (pg - 1) * ps)
+      .map((x) => ({
+        id: x.id,
+        nickName: String(x.nick_name || '').trim() || '未设置昵称',
+        avatarUrl: mediaUrl.adminDisplayUrl(x.avatar_url) || '',
+        inviteCode: x.invite_code || '',
+        channel: x.channel || '',
+        openid: x.openid || '',
+        inviteStatus: 'bound',
+        inviteStatusLabel: '已绑定',
+        registeredAt: formatChinaDateTime(x.created_at) || x.created_at || '',
+        lastActiveAt: formatChinaDateTime(x.last_active_at) || x.last_active_at || '',
+        status: x.status || 'active',
+      }))
+    return {
+      total,
+      page: pg,
+      pageSize: ps,
+      validInviteCount,
+      inviteCount: total,
+      list,
+    }
   }
 }
 

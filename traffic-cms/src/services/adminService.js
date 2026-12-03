@@ -716,6 +716,7 @@ function mapUserListRow(u) {
     lotteryCount: Number(u.lottery_count || 0),
     lotteryWinCount: Number(u.lottery_win_count || 0),
     inviteCount: Number(u.invite_count || 0),
+    validInviteCount: Number(u.valid_invite_count || 0),
     isReal: !isNonRealOpenid(u.openid) && String(u.channel || '') !== 'demo',
     riskScore: Number(u.risk_score || 0),
     riskLevel: u.risk_level || 'clean',
@@ -731,7 +732,21 @@ const USER_LIST_SELECT = `SELECT u.*, w.energy, w.points, w.coins, w.lottery_cha
           WHERE l.user_id = u.id
             AND IFNULL(l.prize_type,'') NOT IN ('','empty')
         ) AS lottery_win_count,
-        (SELECT COUNT(*) FROM user_account i WHERE i.inviter_id = u.id) AS invite_count
+        (SELECT COUNT(*) FROM invite_event ie WHERE ie.inviter_id = u.id) AS invite_count,
+        (SELECT COUNT(*) FROM invite_event ie WHERE ie.inviter_id = u.id AND ie.status='confirmed') AS valid_invite_count
+       FROM user_account u
+       LEFT JOIN user_wallet w ON w.user_id = u.id`
+
+/** invite_event 尚未建表时的兜底（避免用户列表整页 500） */
+const USER_LIST_SELECT_FALLBACK = `SELECT u.*, w.energy, w.points, w.coins, w.lottery_chance,
+        (SELECT COUNT(*) FROM redeem_order r WHERE r.user_id = u.id) AS redeem_count,
+        (SELECT COUNT(*) FROM lottery_draw l WHERE l.user_id = u.id) AS lottery_count,
+        (SELECT COUNT(*) FROM lottery_draw l
+          WHERE l.user_id = u.id
+            AND IFNULL(l.prize_type,'') NOT IN ('','empty')
+        ) AS lottery_win_count,
+        (SELECT COUNT(*) FROM user_account i WHERE i.inviter_id = u.id) AS invite_count,
+        0 AS valid_invite_count
        FROM user_account u
        LEFT JOIN user_wallet w ON w.user_id = u.id`
 
@@ -750,15 +765,27 @@ function listUsers(opts = {}) {
   try {
     require('./riskService').ensureSchema()
   } catch (_) {}
+  try {
+    require('./inviteService').ensureTables()
+  } catch (_) {}
   const d = db()
   const { args, w } = buildUserListFilter(opts)
   const ps = clampPageSize(pageSize, 20, 100)
   const pg = Math.max(1, Number(page) || 1)
   const total = d.prepare(`SELECT COUNT(*) AS n FROM user_account u ${w}`).get(...args).n
   const offset = (pg - 1) * ps
-  const rows = d
-    .prepare(`${USER_LIST_SELECT} ${w} ORDER BY u.risk_score DESC, u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`)
-    .all(...args, ps, offset)
+  let rows
+  try {
+    rows = d
+      .prepare(`${USER_LIST_SELECT} ${w} ORDER BY u.risk_score DESC, u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`)
+      .all(...args, ps, offset)
+  } catch (_) {
+    rows = d
+      .prepare(
+        `${USER_LIST_SELECT_FALLBACK} ${w} ORDER BY u.risk_score DESC, u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`
+      )
+      .all(...args, ps, offset)
+  }
   let riskSummary = null
   try {
     riskSummary = require('./riskService').countByLevel({ realOnly })
@@ -787,10 +814,23 @@ async function listUsersAsync(opts = {}) {
     opts.riskLevel || opts.suspiciousOnly || opts.riskMin
       ? `ORDER BY u.risk_score DESC, u.id DESC`
       : `ORDER BY u.created_at DESC, u.id DESC`
-  const [[countRows], [rows]] = await Promise.all([
-    dbMod.queryAsync(`SELECT COUNT(*) AS n FROM user_account u ${w}`, args),
-    dbMod.queryAsync(`${USER_LIST_SELECT} ${w} ${orderBy} LIMIT ? OFFSET ?`, [...args, ps, offset]),
-  ])
+  const [countRowsWrap] = await dbMod.queryAsync(`SELECT COUNT(*) AS n FROM user_account u ${w}`, args)
+  let rows
+  try {
+    const [rowWrap] = await dbMod.queryAsync(`${USER_LIST_SELECT} ${w} ${orderBy} LIMIT ? OFFSET ?`, [
+      ...args,
+      ps,
+      offset,
+    ])
+    rows = rowWrap
+  } catch (_) {
+    const [rowWrap] = await dbMod.queryAsync(
+      `${USER_LIST_SELECT_FALLBACK} ${w} ${orderBy} LIMIT ? OFFSET ?`,
+      [...args, ps, offset]
+    )
+    rows = rowWrap
+  }
+  const countRows = countRowsWrap
   const total = Number((countRows && countRows[0] && countRows[0].n) || 0)
   let riskSummary = null
   try {
@@ -1061,8 +1101,17 @@ function getUserDetail(id, { tab = 'overview', page = 1, pageSize = 20, directio
     lottery: 0,
     lotteryWin: 0,
     checkinDays: 0,
-    invitees: d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n,
+    invitees: 0,
     stepsDays: 0,
+  }
+  try {
+    const fromEvent = d.prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=?`).get(uid).n
+    const fromAccount = d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n
+    counts.invitees = Math.max(Number(fromEvent) || 0, Number(fromAccount) || 0)
+  } catch (_) {
+    try {
+      counts.invitees = d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n
+    } catch (__) {}
   }
   try {
     counts.lottery = d.prepare(`SELECT COUNT(*) AS n FROM lottery_draw WHERE user_id=?`).get(uid).n
@@ -1190,26 +1239,32 @@ function getUserDetail(id, { tab = 'overview', page = 1, pageSize = 20, directio
     } catch (_) {}
   } else if (tab === 'invite') {
     try {
-      panel = require('./promoterService').listInvitees(uid, { page: pg, pageSize: ps })
+      panel = require('./inviteService').listInviteesAdmin(uid, { page: pg, pageSize: ps })
     } catch (_) {
-      const total = d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n
-      const list = d
-        .prepare(
-          `SELECT id, nick_name, avatar_url, invite_code, channel, created_at, last_active_at, status
-           FROM user_account WHERE inviter_id=? ORDER BY id DESC LIMIT ? OFFSET ?`
-        )
-        .all(uid, ps, (pg - 1) * ps)
-        .map((x) => ({
-          id: x.id,
-          nickName: String(x.nick_name || '').trim(),
-          avatarUrl: mediaUrl.adminDisplayUrl(x.avatar_url) || '',
-          inviteCode: x.invite_code || '',
-          channel: x.channel || '',
-          registeredAt: formatChinaDateTime(x.created_at) || x.created_at || '',
-          lastActiveAt: formatChinaDateTime(x.last_active_at) || x.last_active_at || '',
-          status: x.status || 'active',
-        }))
-      panel = { total, page: pg, pageSize: ps, list, inviteCount: total, validInviteCount }
+      try {
+        panel = require('./promoterService').listInvitees(uid, { page: pg, pageSize: ps })
+      } catch (__) {
+        const total = d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n
+        const list = d
+          .prepare(
+            `SELECT id, nick_name, avatar_url, invite_code, channel, created_at, last_active_at, status
+             FROM user_account WHERE inviter_id=? ORDER BY id DESC LIMIT ? OFFSET ?`
+          )
+          .all(uid, ps, (pg - 1) * ps)
+          .map((x) => ({
+            id: x.id,
+            nickName: String(x.nick_name || '').trim(),
+            avatarUrl: mediaUrl.adminDisplayUrl(x.avatar_url) || '',
+            inviteCode: x.invite_code || '',
+            channel: x.channel || '',
+            inviteStatus: 'bound',
+            inviteStatusLabel: '已绑定',
+            registeredAt: formatChinaDateTime(x.created_at) || x.created_at || '',
+            lastActiveAt: formatChinaDateTime(x.last_active_at) || x.last_active_at || '',
+            status: x.status || 'active',
+          }))
+        panel = { total, page: pg, pageSize: ps, list, inviteCount: total, validInviteCount }
+      }
     }
   } else {
     // overview: recent slices
