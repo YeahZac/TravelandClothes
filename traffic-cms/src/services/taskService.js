@@ -16,7 +16,7 @@ const ACTIVE_ACTIONS = [
     defaultEnergy: 30,
     defaultDesc: '好友通过邀请进入并登录',
     quantify: '当日成功邀请人数 / 目标（如 0/3）',
-    frontend: '点「去完成」→ 邀请页；达标后点「领取」',
+    frontend: '点「去完成」→ 邀请页；达标后点「领取」；实物奖励再点「去兑换」填地址',
     progressSource: 'invite',
     hideInTaskList: false,
   },
@@ -485,6 +485,39 @@ function assembleTodayList(userId, dk, defs, progressByAction, claimedIds) {
       progress = Math.min(target, Number(progressByAction[action]) || 0)
     const claimed = claimedIds.has(String(t.id))
     const st = statusFor(t, progress, claimed)
+    // 已领任务若含实物：查兑奖凭证；历史漏发则补发，供前端「去兑换」
+    let pendingGiftClaim = null
+    if (claimed && t.rewardGiftId) {
+      try {
+        pendingGiftClaim = pendingGiftClaimFor(userId, t, dk)
+        if (!pendingGiftClaim) {
+          const issued = grantTaskGiftClaim(
+            userId,
+            t.rewardGiftId,
+            t.id,
+            dk,
+            t.rewardGiftName || t.reward || ''
+          )
+          if (issued && issued.ok && issued.claimToken) {
+            pendingGiftClaim = {
+              claimToken: issued.claimToken,
+              productId: issued.productId || t.rewardGiftId,
+              name: issued.prizeName || t.rewardGiftName || '',
+              claimStatus: 'open',
+            }
+          } else if (issued && issued.ok) {
+            pendingGiftClaim = {
+              claimToken: '',
+              productId: issued.productId || t.rewardGiftId,
+              orderNo: issued.orderNo || '',
+              claimStatus: issued.claimStatus || 'used',
+            }
+          }
+        }
+      } catch (_) {
+        pendingGiftClaim = null
+      }
+    }
     return {
       ...t,
       dayKey: dk,
@@ -494,6 +527,8 @@ function assembleTodayList(userId, dk, defs, progressByAction, claimedIds) {
       status: st,
       canClaim: st === 'claim',
       done: st === 'done',
+      pendingGiftClaim,
+      canRedeem: !!(pendingGiftClaim && pendingGiftClaim.claimToken),
     }
   })
   return {
@@ -594,24 +629,68 @@ async function listTodayAsync(userId) {
   return assembleTodayList(userId, dk, defs, progressByAction, claimedIds)
 }
 
-function grantTaskGift(userId, giftId, taskId) {
+function taskGiftActionId(userId, taskId, dk) {
+  return `task_gift_${userId}_${taskId}_${dk}`.slice(0, 96)
+}
+
+/**
+ * 任务实物：发 lottery 兑奖凭证（与签到/步数一致），由用户填地址核销。
+ * 禁止直接建无地址 pending 单，否则前端只能看到死「已完成」。
+ */
+function grantTaskGiftClaim(userId, giftId, taskId, dk, prizeName) {
   if (!giftId) return null
   try {
-    const ord = require('./adminService').createRedeemOrder({
+    return require('./lotteryService').grantActivityPhysicalClaim({
       userId,
-      orderType: 'gift',
+      source: 'task',
+      sourceKey: `${taskId}_${dk}`,
       productId: giftId,
-      qty: 1,
-      payPoints: 0,
-      payCashCent: 0,
-      entryFrom: 'task',
-      address: { note: `自定义任务 ${taskId}`, entryFrom: 'task' },
+      prizeName: prizeName || '',
+      actionId: taskGiftActionId(userId, taskId, dk),
     })
-    return ord && ord.ok ? ord : null
   } catch (e) {
-    console.warn('[task] gift order', taskId, e && e.message)
+    console.warn('[task] gift claim', taskId, e && e.message)
     return null
   }
+}
+
+/** 仅查询已有凭证，不新建（listToday 热路径） */
+function lookupTaskGiftClaim(userId, taskId, dk, giftId) {
+  const gift = String(giftId || '').trim()
+  if (!gift) return null
+  try {
+    const d = db()
+    const aid = taskGiftActionId(userId, taskId, dk)
+    const draw = d.prepare(`SELECT id, prize_name, product_id FROM lottery_draw WHERE user_id=? AND action_id=?`).get(
+      userId,
+      aid
+    )
+    if (!draw) return null
+    const c = d
+      .prepare(`SELECT claim_token, status, order_no FROM lottery_win_claim WHERE draw_id=? AND user_id=?`)
+      .get(draw.id, userId)
+    if (!c) return null
+    if (c.status === 'open' && c.claim_token) {
+      return {
+        claimToken: c.claim_token,
+        productId: draw.product_id || gift,
+        name: draw.prize_name || '',
+        claimStatus: 'open',
+      }
+    }
+    return {
+      claimToken: '',
+      productId: draw.product_id || gift,
+      orderNo: c.order_no || '',
+      claimStatus: c.status || 'used',
+    }
+  } catch (_) {
+    return null
+  }
+}
+
+function pendingGiftClaimFor(userId, task, dk) {
+  return lookupTaskGiftClaim(userId, task.id, dk, task.rewardGiftId)
 }
 
 /**
@@ -769,14 +848,20 @@ function complete(userId, taskId, { includeToday = true } = {}) {
   tx()
   if (!claimedNow) return withToday({ ok: false, msg: '今日已完成' })
 
-  let giftOrder = null
+  let giftClaim = null
   if (def.rewardGiftId) {
-    giftOrder = grantTaskGift(userId, def.rewardGiftId, taskId)
-    if (!giftOrder) {
+    giftClaim = grantTaskGiftClaim(
+      userId,
+      def.rewardGiftId,
+      taskId,
+      dk,
+      def.rewardGiftName || def.reward || ''
+    )
+    if (!giftClaim || !giftClaim.ok) {
       return withToday({
         ok: true,
         partial: true,
-        msg: '奖励已到账，礼品下单失败请联系客服',
+        msg: '奖励已到账，礼品凭证发放失败请联系客服',
         reward,
         wallet: require('./currencyService').getWallet(userId),
       })
@@ -786,12 +871,23 @@ function complete(userId, taskId, { includeToday = true } = {}) {
   const parts = []
   if (energyOnly > 0) parts.push(`能量+${energyOnly}`)
   if (coinsOnly > 0) parts.push(`金币+${coinsOnly}`)
-  if (giftOrder) parts.push('礼品已生成兑礼单')
+  if (giftClaim && giftClaim.claimToken) parts.push('请填写地址兑礼')
+  else if (giftClaim && giftClaim.claimStatus === 'used') parts.push('礼品已兑换')
   return withToday({
     ok: true,
     msg: parts.length ? `任务完成 · ${parts.join(' · ')}` : '任务完成',
     reward,
-    giftOrder,
+    claimToken: (giftClaim && giftClaim.claimToken) || '',
+    productId: (giftClaim && giftClaim.productId) || def.rewardGiftId || '',
+    pendingGiftClaim:
+      giftClaim && giftClaim.claimToken
+        ? {
+            claimToken: giftClaim.claimToken,
+            productId: giftClaim.productId || def.rewardGiftId,
+            name: giftClaim.prizeName || def.rewardGiftName || '',
+            claimStatus: 'open',
+          }
+        : null,
     wallet: require('./currencyService').getWallet(userId),
   })
 }
@@ -818,7 +914,34 @@ async function completeAsync(userId, taskId) {
     [userId, tid, dk]
   )
   if (claimRows && claimRows[0]) {
-    return { ok: false, msg: '今日已完成', ...(await listTodayAsync(userId)) }
+    // 历史：completeAsync 曾漏发实物凭证 → 已完成时补发，前端可「去兑换」
+    let repairClaim = null
+    if (def.rewardGiftId) {
+      repairClaim = grantTaskGiftClaim(
+        userId,
+        def.rewardGiftId,
+        tid,
+        dk,
+        def.rewardGiftName || def.reward || ''
+      )
+    }
+    const todayDone = await listTodayAsync(userId)
+    return {
+      ...todayDone,
+      ok: false,
+      msg: '今日已完成',
+      claimToken: (repairClaim && repairClaim.claimToken) || '',
+      productId: (repairClaim && repairClaim.productId) || def.rewardGiftId || '',
+      pendingGiftClaim:
+        repairClaim && repairClaim.claimToken
+          ? {
+              claimToken: repairClaim.claimToken,
+              productId: repairClaim.productId || def.rewardGiftId,
+              name: repairClaim.prizeName || def.rewardGiftName || '',
+              claimStatus: 'open',
+            }
+          : null,
+    }
   }
 
   // 进度：复用 listTodayAsync 组装结果，避免再跑同步 progressFor
@@ -880,15 +1003,44 @@ async function completeAsync(userId, taskId) {
     wallet = await require('./currencyService').getWalletAsync(userId)
   }
 
+  let giftClaim = null
+  if (def.rewardGiftId) {
+    giftClaim = grantTaskGiftClaim(
+      userId,
+      def.rewardGiftId,
+      tid,
+      dk,
+      def.rewardGiftName || def.reward || ''
+    )
+  }
+
   const parts = []
   if (energyOnly > 0) parts.push(`能量+${energyOnly}`)
   if (coinsOnly > 0) parts.push(`金币+${coinsOnly}`)
+  if (giftClaim && giftClaim.claimToken) parts.push('请填写地址兑礼')
+  else if (def.rewardGiftId && (!giftClaim || !giftClaim.ok)) {
+    parts.push('礼品凭证发放失败请联系客服')
+  } else if (giftClaim && giftClaim.claimStatus === 'used') {
+    parts.push('礼品已兑换')
+  }
   const today = await listTodayAsync(userId)
   return {
     ...today,
     ok: true,
+    partial: !!(def.rewardGiftId && (!giftClaim || !giftClaim.ok)),
     msg: parts.length ? `任务完成 · ${parts.join(' · ')}` : '任务完成',
     reward,
+    claimToken: (giftClaim && giftClaim.claimToken) || '',
+    productId: (giftClaim && giftClaim.productId) || def.rewardGiftId || '',
+    pendingGiftClaim:
+      giftClaim && giftClaim.claimToken
+        ? {
+            claimToken: giftClaim.claimToken,
+            productId: giftClaim.productId || def.rewardGiftId,
+            name: giftClaim.prizeName || def.rewardGiftName || '',
+            claimStatus: 'open',
+          }
+        : null,
     wallet,
   }
 }

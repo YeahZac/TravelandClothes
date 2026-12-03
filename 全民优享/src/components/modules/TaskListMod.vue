@@ -61,13 +61,13 @@
             <text v-if="t.__ok && t.progressText" class="prog yx-num">进度 {{ t.progressText }}</text>
           </view>
           <button
-            v-if="t.__ok && t.status !== 'done'"
+            v-if="t.__ok && showTaskCta(t)"
             class="act"
-            :class="t.status === 'claim' ? 'claim' : 'todo'"
+            :class="taskCtaClass(t)"
             :loading="busyId === t.id"
             @click.stop="onTask(t)"
           >
-            {{ t.status === 'claim' ? '领取' : '去完成' }}
+            {{ taskCtaLabel(t) }}
           </button>
           <view v-else-if="t.__ok" class="done-pill">
             <text class="done-t">已完成</text>
@@ -254,6 +254,8 @@ const rows = computed(() => {
       rewardGiftId: item.rewardGiftId || extra.rewardGiftId || '',
       rewardGiftName: item.rewardGiftName || extra.rewardGiftName || '',
       rewardGiftImageUrl: item.rewardGiftImageUrl || extra.rewardGiftImageUrl || '',
+      pendingGiftClaim: item.pendingGiftClaim || null,
+      canRedeem: !!item.canRedeem,
       status: item.status || 'todo',
       progressText: item.progressText || `${item.progress || 0}/${item.targetCount || 1}`,
       targetCount: item.targetCount || extra.targetCount || 1,
@@ -430,11 +432,85 @@ async function remoteComplete(taskId) {
   }
 }
 
+function hasPhysicalGift(t) {
+  return !!(t && (t.rewardGiftId || rewardGiftText(t)))
+}
+
+function openGiftClaim(t) {
+  const pending = (t && t.pendingGiftClaim) || null
+  const token = (pending && pending.claimToken) || ''
+  const pid = (pending && pending.productId) || (t && t.rewardGiftId) || ''
+  if (!token || !pid) {
+    uni.showToast({ title: '兑奖凭证准备中，请稍后重试', icon: 'none' })
+    refreshToday()
+    return
+  }
+  uni.navigateTo({
+    url: `/pages/order/confirm?type=lottery&productId=${encodeURIComponent(pid)}&claimToken=${encodeURIComponent(token)}&entryFrom=task`,
+  })
+}
+
+function showTaskCta(t) {
+  if (!t || !t.__ok) return false
+  if (t.status === 'todo' || t.status === 'claim') return true
+  if (t.status === 'done' && hasPhysicalGift(t)) {
+    const p = t.pendingGiftClaim
+    return !!(p && p.claimToken)
+  }
+  return false
+}
+
+function taskCtaLabel(t) {
+  if (t.status === 'claim') return '领取'
+  if (t.status === 'done' && hasPhysicalGift(t)) return '去兑换'
+  return '去完成'
+}
+
+function taskCtaClass(t) {
+  if (t.status === 'claim') return 'claim'
+  if (t.status === 'done' && hasPhysicalGift(t)) return 'redeem'
+  return 'todo'
+}
+
+function promptGiftRedeem(r, fallbackTask) {
+  const token = (r && r.claimToken) || (r && r.pendingGiftClaim && r.pendingGiftClaim.claimToken) || ''
+  const pid =
+    (r && r.productId) ||
+    (r && r.pendingGiftClaim && r.pendingGiftClaim.productId) ||
+    (fallbackTask && fallbackTask.rewardGiftId) ||
+    ''
+  if (!token || !pid) {
+    uni.showToast({ title: (r && r.msg) || '领取成功', icon: 'none' })
+    return
+  }
+  uni.showModal({
+    title: '领取成功',
+    content: ((r && r.msg) || '获得实物礼品') + '\n请填写地址完成兑换',
+    confirmText: '去兑换',
+    success: (res) => {
+      if (!res.confirm) return
+      uni.navigateTo({
+        url: `/pages/order/confirm?type=lottery&productId=${encodeURIComponent(pid)}&claimToken=${encodeURIComponent(token)}&entryFrom=task`,
+      })
+    },
+  })
+}
+
 async function onClaim(t) {
   if (!requireAuth('/pages/energy/index')) return
   const r = await remoteComplete(t.id)
-  if (r && r.ok !== false) {
+  if (!r) return
+  if (r.ok !== false) {
+    if (hasPhysicalGift(t) || r.claimToken || (r.pendingGiftClaim && r.pendingGiftClaim.claimToken)) {
+      promptGiftRedeem(r, t)
+      return
+    }
     uni.showToast({ title: (r && r.msg) || '领取成功', icon: 'none' })
+    return
+  }
+  // 已完成但补发了兑奖凭证
+  if (hasPhysicalGift(t) && (r.claimToken || (r.pendingGiftClaim && r.pendingGiftClaim.claimToken))) {
+    promptGiftRedeem({ ...r, msg: '礼品待兑换' }, t)
   }
 }
 
@@ -471,7 +547,12 @@ async function onTask(t) {
     uni.showToast({ title: '待配置', icon: 'none' })
     return
   }
-  if (t.status === 'done' || busyId.value) return
+  if (busyId.value) return
+  if (t.status === 'done' && hasPhysicalGift(t)) {
+    openGiftClaim(t)
+    return
+  }
+  if (t.status === 'done') return
   if (t.path) return openLink(t)
 
   const action = normalizeAction(t.action || t.id)
@@ -792,7 +873,13 @@ onUnmounted(() => {
   color: #fff;
   border: none;
 }
+.act.redeem {
+  background: #ff5c4a;
+  color: #fff;
+  border: none;
+}
 .act.claim:active,
+.act.redeem:active,
 .act.todo:active {
   transform: scale(0.98);
   opacity: 0.92;

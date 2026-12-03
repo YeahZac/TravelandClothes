@@ -41,8 +41,13 @@ const iconSrc = computed(
 )
 
 const ctaText = computed(() => {
-  if (props.task.status === 'done') return '已完成'
-  if (props.task.status === 'claim') return '领取'
+  const t = props.task
+  if (t.status === 'done') {
+    if (t.pendingGiftClaim && t.pendingGiftClaim.claimToken) return '去兑换'
+    if (t.rewardGiftId) return '去兑换'
+    return '已完成'
+  }
+  if (t.status === 'claim') return '领取'
   return '去完成'
 })
 </script>
