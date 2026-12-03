@@ -542,25 +542,71 @@
     .act-field-card {
       position: relative;
       border: 1px solid var(--line, #e8e4dc);
-      padding: 10px 10px 10px 36px;
-      border-radius: 10px;
-      margin-bottom: 8px;
+      padding: 8px 8px 8px 34px;
+      border-radius: 8px;
+      margin-bottom: 6px;
       background: #fff;
+      gap: 8px 10px;
     }
     .act-field-card.dragging { opacity: 0.45; }
     .act-field-card.drag-over { border-color: var(--accent, #c45c3e); box-shadow: 0 0 0 2px rgba(196, 92, 62, 0.15); }
+    .act-field-card > label,
+    .act-field-card label {
+      margin-bottom: 2px;
+      font-size: 11px;
+      line-height: 1.2;
+    }
+    .act-field-card input,
+    .act-field-card select,
+    .act-field-card textarea {
+      padding: 6px 8px;
+      min-height: 0;
+      line-height: 1.25;
+    }
+    .act-field-card textarea {
+      min-height: 52px;
+      resize: vertical;
+    }
+    .act-field-ticket-scope {
+      grid-column: 1 / -1;
+      margin: 0;
+    }
+    .act-field-ticket-scope > label {
+      margin-bottom: 4px;
+    }
+    .act-field-ticket-list {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 6px 12px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .act-field-ticket-list > label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin: 0;
+      font-weight: 500;
+      font-size: 12px;
+      white-space: nowrap;
+      flex: 0 0 auto;
+      cursor: pointer;
+    }
+    .act-field-ticket-list > label span {
+      white-space: nowrap;
+    }
     .act-field-drag {
       position: absolute;
-      left: 8px;
-      top: 12px;
-      width: 22px;
-      height: 28px;
+      left: 6px;
+      top: 8px;
+      width: 20px;
+      height: 24px;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: grab;
       color: #a8a094;
-      font-size: 14px;
+      font-size: 13px;
       line-height: 1;
       user-select: none;
       border-radius: 6px;
@@ -569,31 +615,31 @@
     .act-field-drag:hover { background: #f6f1ea; color: #5c574f; }
     .act-field-ord {
       position: absolute;
-      left: 8px;
-      top: 42px;
-      width: 22px;
+      left: 6px;
+      top: 34px;
+      width: 20px;
       text-align: center;
-      font-size: 11px;
+      font-size: 10px;
       color: #b0a79e;
       font-variant-numeric: tabular-nums;
     }
     .act-field-sort {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
     }
     .act-field-sort input[type='number'] {
-      width: 72px;
+      width: 56px;
       text-align: center;
       font-variant-numeric: tabular-nums;
     }
     .act-field-sort button {
-      width: 32px;
-      height: 32px;
+      width: 28px;
+      height: 28px;
       padding: 0;
-      line-height: 30px;
-      border-radius: 8px;
-      font-size: 16px;
+      line-height: 26px;
+      border-radius: 6px;
+      font-size: 14px;
       font-weight: 700;
     }
     .entry-card-fields {
@@ -856,7 +902,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-field-sort-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-field-compact-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1487,7 +1533,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。「排序」数字越小越靠前，可直接改数字或点 ±；也可拖左侧 <b>⋮⋮</b>。上方勾选适用票种。类型含文本 / 数字 / 手机 / 多行 / 单选 / 多选。</p>
+            <p class="hint">默认 1 项，可继续添加。排序：数字越小越靠前（可改数字、点 ±，或拖左侧 ⋮⋮）。勾选适用票种。类型含文本 / 数字 / 手机 / 多行 / 单选 / 多选。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -6971,15 +7017,15 @@
         if (!actDraftTickets.length) {
           return `<div class="full muted" style="font-size:12px">请先添加票种，再勾选本字段适用票种</div>`
         }
-        return `<div class="full act-field-ticket-scope">
-          <label style="display:block;margin-bottom:6px">哪些票种需要填写本字段</label>
-          <div style="display:flex;flex-wrap:wrap;gap:8px 14px">
+        return `<div class="act-field-ticket-scope">
+          <label>适用票种</label>
+          <div class="act-field-ticket-list">
             ${actDraftTickets
               .map((t, ti) => {
                 const ref = actTicketRef(t, ti)
                 const name = String(t.name || '').trim() || `票种${ti + 1}`
                 const on = actFieldTicketChecked(f, ref)
-                return `<label style="display:inline-flex;align-items:center;gap:6px;font-weight:500;cursor:pointer">
+                return `<label title="${esc(name)}">
                   <input type="checkbox" data-af-ticket="${fi}" data-ticket-ref="${esc(ref)}" ${on ? 'checked' : ''} />
                   <span>${esc(name)}</span>
                 </label>`
@@ -7003,10 +7049,10 @@
           <div class="act-field-ord">#${i + 1}</div>
           ${ticketScopeHtml(f, i)}
           <div>
-            <label>排序（越小越前）</label>
+            <label title="数字越小越靠前">排序</label>
             <div class="act-field-sort">
               <button type="button" class="ghost" data-af-sort-bump="${i}" data-delta="-1" title="减小">−</button>
-              <input data-af="${i}" data-k="sortOrder" type="number" step="1" value="${sortVal}" />
+              <input data-af="${i}" data-k="sortOrder" type="number" step="1" value="${sortVal}" title="数字越小越靠前" />
               <button type="button" class="ghost" data-af-sort-bump="${i}" data-delta="1" title="增大">＋</button>
             </div>
           </div>
@@ -7028,9 +7074,9 @@
               <option value="0" ${f.required === false ? 'selected' : ''}>否</option>
             </select>
           </div>
-          <div class="full"><label>说明</label><input data-af="${i}" data-k="hint" value="${esc(f.hint || '')}" /></div>
-          <div class="full"><label>占位</label><input data-af="${i}" data-k="placeholder" value="${esc(f.placeholder || '')}" /></div>
-          ${needOpts ? `<div class="full"><label>选项（每行一个，或逗号分隔）</label><textarea data-af="${i}" data-k="options" rows="3">${esc(optsText)}</textarea></div>` : ''}
+          <div><label>说明</label><input data-af="${i}" data-k="hint" value="${esc(f.hint || '')}" /></div>
+          <div><label>占位</label><input data-af="${i}" data-k="placeholder" value="${esc(f.placeholder || '')}" /></div>
+          ${needOpts ? `<div class="full"><label>选项（每行一个，或逗号分隔）</label><textarea data-af="${i}" data-k="options" rows="2">${esc(optsText)}</textarea></div>` : ''}
           <div><button type="button" class="ghost" data-del-af="${i}">删除</button></div>
         </div>`
           })
