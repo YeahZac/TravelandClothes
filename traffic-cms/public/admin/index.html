@@ -902,7 +902,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-qr-release-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-time-cst-v1</div>
   </aside>
 
   <div class="workspace">
@@ -6797,18 +6797,37 @@
       renderActDetailImages()
     }
 
+    /**
+     * datetime-local ↔ 活动墙钟时间（东八区）。
+     * 禁止 toISOString()：浏览器本地 13:00 会存成 UTC 05:00Z，云托管列表再按 UTC 显示就少 8 小时。
+     */
     function toLocalInput(iso) {
       if (!iso) return ''
-      const d = new Date(Date.parse(iso))
-      if (!Number.isFinite(d.getTime())) return String(iso).slice(0, 16)
+      const s = String(iso).trim()
+      // 已是东八区墙钟 / 带 +08:00：直接取数字
+      const mWall = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
+      const hasZone = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(s)
+      if (mWall && !hasZone) {
+        return `${mWall[1]}-${mWall[2]}-${mWall[3]}T${mWall[4]}:${mWall[5]}`
+      }
+      // UTC ISO / 带偏移：转东八区墙钟再填入
+      let instant = s
+      if (!hasZone && s.includes('T')) instant = `${s.replace(/\.\d+$/, '')}Z`
+      else if (!hasZone && /^\d{4}-\d{2}-\d{2}[ ]\d{2}:\d{2}/.test(s)) {
+        instant = `${s.replace(' ', 'T').replace(/\.\d+$/, '')}Z`
+      }
+      const d = new Date(instant)
+      if (!Number.isFinite(d.getTime())) return s.slice(0, 16).replace(' ', 'T')
+      const c = new Date(d.getTime() + 8 * 3600 * 1000)
       const p = (n) => String(n).padStart(2, '0')
-      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+      return `${c.getUTCFullYear()}-${p(c.getUTCMonth() + 1)}-${p(c.getUTCDate())}T${p(c.getUTCHours())}:${p(c.getUTCMinutes())}`
     }
     function fromLocalInput(v) {
       const s = String(v || '').trim()
       if (!s) return ''
-      const d = new Date(s)
-      return Number.isFinite(d.getTime()) ? d.toISOString() : s
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
+      if (m) return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+08:00`
+      return s
     }
 
     function actTicketRef(t, i) {

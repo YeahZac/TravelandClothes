@@ -458,41 +458,43 @@ function syncPriceRangeFromTickets(tickets) {
   return { min: Math.min(...prices), max: Math.max(...prices) }
 }
 
-function weekdayCn(iso) {
-  const t = Date.parse(iso)
+/** 活动时间展示一律东八区，禁止用服务器本地 getHours（云托管 UTC 会少 8 小时） */
+function weekdayCnFromChinaYmdHm(chinaYmdHm) {
+  // chinaYmdHm: YYYY-MM-DD HH:mm → 按东八区瞬时算星期
+  const s = String(chinaYmdHm || '').trim()
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/)
+  if (!m) return ''
+  const t = Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+08:00`)
   if (!Number.isFinite(t)) return ''
-  const w = new Date(t).getDay()
-  return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][w] || ''
+  const c = new Date(t + 8 * 3600 * 1000)
+  return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][c.getUTCDay()] || ''
+}
+
+function fmtActWallClock(startAt, endAt, sep) {
+  const { formatChinaDateTime } = require('./chinaDay')
+  const fmt = (x) => {
+    const china = formatChinaDateTime(x) // YYYY-MM-DD HH:mm（东八区）
+    if (!china) return ''
+    const [ymd, hm] = china.split(' ')
+    if (!ymd || !hm) return china
+    const parts = ymd.split('-')
+    if (parts.length < 3) return china
+    const md = `${parts[1]}/${parts[2]}`
+    return `${md} ${weekdayCnFromChinaYmdHm(china)} ${hm}`
+  }
+  const a = fmt(startAt)
+  const b = fmt(endAt)
+  if (!a) return ''
+  if (!b) return a
+  return `${a} ${sep} ${b}`
 }
 
 function fmtListDate(startAt, endAt) {
-  const fmt = (x) => {
-    const d = new Date(Date.parse(x))
-    if (!Number.isFinite(d.getTime())) return ''
-    const md = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
-    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-    return `${md} ${weekdayCn(x)} ${hm}`
-  }
-  const a = fmt(startAt)
-  const b = fmt(endAt)
-  if (!a) return ''
-  if (!b) return a
-  return `${a} - ${b}`
+  return fmtActWallClock(startAt, endAt, '-')
 }
 
 function fmtDetailTime(startAt, endAt) {
-  const fmt = (x) => {
-    const d = new Date(Date.parse(x))
-    if (!Number.isFinite(d.getTime())) return ''
-    const md = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
-    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-    return `${md} ${weekdayCn(x)} ${hm}`
-  }
-  const a = fmt(startAt)
-  const b = fmt(endAt)
-  if (!a) return ''
-  if (!b) return a
-  return `${a} ~ ${b}`
+  return fmtActWallClock(startAt, endAt, '~')
 }
 
 function ticketUnitPrice(t) {
