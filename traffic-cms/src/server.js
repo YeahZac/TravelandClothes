@@ -168,16 +168,36 @@ function qrFileName(kind, id, title) {
   return `${kind}-${id}${safe ? '-' + safe : ''}.png`
 }
 
-/** 活动 a=编号 → 活动详情；投票 v=编号 → 投票主页。scene 最长 32。 */
+/** 活动 a=编号 → 活动详情；投票 v=编号 → 投票主页。scene 最长 32。对外码固定正式版。 */
 async function sendEntryQr(res, { kind, id, title }) {
   const vote = kind === 'vote'
   const scene = `${vote ? 'v' : 'a'}=${id}`.slice(0, 32)
   const page = vote ? 'pages/vote/home' : 'pages/activity/detail'
-  const buf = await require('./services/wxAuth').getWxaCodeUnlimited({ scene, page })
+  const wxAuth = require('./services/wxAuth')
+  // 运营台「下载二维码」发给用户扫：必须正式版；仅当正式版接口失败时再降级（少见）
+  let buf
+  let usedEnv = 'release'
+  const prefer = ['release', 'trial', 'develop']
+  let lastErr
+  for (const envVersion of prefer) {
+    try {
+      buf = await wxAuth.getWxaCodeUnlimited({ scene, page, envVersion })
+      usedEnv = envVersion
+      break
+    } catch (e) {
+      lastErr = e
+      console.warn('[qr]', kind, id, envVersion, e && e.message)
+    }
+  }
+  if (!buf) throw lastErr || new Error('生成二维码失败')
+  if (usedEnv !== 'release') {
+    console.warn('[qr]', kind, id, `正式版不可用，已降级为 ${usedEnv}；请确认小程序已发布正式版`)
+  }
   const filename = qrFileName(vote ? 'vote' : 'activity', id, title)
   res.status(200)
   res.set('Content-Type', 'image/png')
   res.set('Cache-Control', 'private, no-store')
+  res.set('X-Wx-Env-Version', usedEnv)
   res.set(
     'Content-Disposition',
     `attachment; filename="${vote ? 'vote' : 'activity'}-${id}.png"; filename*=UTF-8''${encodeURIComponent(filename)}`

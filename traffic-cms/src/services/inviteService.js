@@ -283,6 +283,7 @@ async function getInviteQrcode(userId, { force = false } = {}) {
     const buf = await wxAuth.getWxaCodeUnlimited({
       scene,
       page: 'pages/home/index',
+      envVersion: 'release',
     })
     const cos = require('../cos')
     const key = `qmyx/invite-qr/u${userId}_${me.invite_code}.png`

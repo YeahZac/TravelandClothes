@@ -902,7 +902,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-vote-camp-audit-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-qr-release-v1</div>
   </aside>
 
   <div class="workspace">
@@ -3185,6 +3185,7 @@
         } catch (_) {}
         throw new Error(msg)
       }
+      const envVer = String(res.headers.get('x-wx-env-version') || 'release').toLowerCase()
       const blob = await res.blob()
       const safe = String(title || id).replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)
       const a = document.createElement('a')
@@ -3192,7 +3193,11 @@
       a.download = `${kind === 'vote' ? 'vote' : 'activity'}-${id}-${safe}.png`
       a.click()
       URL.revokeObjectURL(a.href)
-      toast('二维码已下载')
+      if (envVer === 'release') {
+        toast('二维码已下载（正式版）')
+      } else {
+        toast(`二维码已下载，但当前为${envVer === 'trial' ? '体验版' : '开发版'}；请先发布正式版后再重新下载`, 8000)
+      }
     }
 
     async function api(path, opts = {}) {

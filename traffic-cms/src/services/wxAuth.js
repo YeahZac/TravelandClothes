@@ -261,10 +261,13 @@ async function getWxaCodeUnlimited({ scene, page = 'pages/home/index', envVersio
   if (!sc) throw new Error('缺少 scene')
   const token = await getAccessToken()
   const base = openApiBase()
-  const env =
-    envVersion ||
-    process.env.WX_QR_ENV_VERSION ||
-    (process.env.NODE_ENV === 'production' ? 'release' : 'trial')
+  // 对外扫码默认正式版：活动/投票/邀请码会发给 C 端用户，不能落到体验版/开发版
+  const rawEnv = String(
+    envVersion || process.env.WX_QR_ENV_VERSION || 'release'
+  )
+    .trim()
+    .toLowerCase()
+  const env = ['release', 'trial', 'develop'].includes(rawEnv) ? rawEnv : 'release'
   const body = {
     scene: sc,
     page,
