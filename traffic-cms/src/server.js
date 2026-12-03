@@ -3022,6 +3022,19 @@ app.get(
   })
 )
 
+/** 准点各整点礼品目录（小程序兑换记录页，兑好礼列表同款） */
+app.get(
+  '/api/traffic/v1/flash/slots',
+  wrap(async (req, res) => {
+    try {
+      const data = await require('./services/flashRedeemService').listSlotGiftsPublicAsync()
+      ok(res, data)
+    } catch (e) {
+      fail(res, 500, e.message || 'flash slots failed')
+    }
+  })
+)
+
 app.get(
   '/api/traffic/v1/activity/feed',
   wrap(async (req, res) => {

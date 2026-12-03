@@ -902,7 +902,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-act-time-cst-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-flash-5min-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1182,7 +1182,7 @@
       <section class="panel" id="view-flash">
         <div class="card" style="margin-top:16px">
           <h2>准点兑换 · 24 小时整点</h2>
-          <p class="hint">按 0–23 点各配一档：可启停、绑「物料中心」实物（启用且库存&gt;1）。开兑窗口默认整点起 2 分钟。兑价：能量值与现金（元）可组合，启用时至少填一项。小程序不展示库存数量；倒计时到下一次开兑。</p>
+          <p class="hint">按 0–23 点各配一档：可启停、绑「物料中心」实物（启用且库存&gt;1）。开兑窗口默认整点起 5 分钟。兑价：能量值与现金（元）可组合，启用时至少填一项。小程序不展示库存数量；倒计时到下一次开兑。</p>
           <div id="flashSlotTable"></div>
           <div class="edit-foot">
             <button type="button" class="primary" id="btnFlashSlotSave">保存全部已改场次</button>
@@ -10373,7 +10373,7 @@
         payEnergy: Number(s.payEnergy || 0),
         payCashYuan: Number(s.payCashYuan != null ? s.payCashYuan : (s.payCashCent || 0) / 100) || 0,
         payLabel: s.payLabel || '',
-        windowSec: s.windowSec || 120,
+        windowSec: s.windowSec || 300,
         dailyStock: s.dailyStock,
         usedToday: Number(s.usedToday || 0),
         dirty: false,
@@ -10502,7 +10502,7 @@
               productId: s.productId || '',
               payEnergy: Number(s.payEnergy) || 0,
               payCashYuan: Number(s.payCashYuan) || 0,
-              windowSec: s.windowSec || 120,
+              windowSec: s.windowSec || 300,
               title: '准点兑换',
               tag: `${s.hour}点`,
             })),

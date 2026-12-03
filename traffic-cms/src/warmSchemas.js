@@ -162,9 +162,9 @@ async function warmMysqlExtras() {
   await run(`CREATE TABLE IF NOT EXISTS flash_slot (
     id VARCHAR(64) NOT NULL PRIMARY KEY, title VARCHAR(128) NOT NULL,
     tag VARCHAR(32) NOT NULL DEFAULT '', start_hm VARCHAR(8) NOT NULL DEFAULT '00:00',
-    end_hm VARCHAR(8) NOT NULL DEFAULT '00:02', hour_num INT NOT NULL DEFAULT 0,
+    end_hm VARCHAR(8) NOT NULL DEFAULT '00:05', hour_num INT NOT NULL DEFAULT 0,
     product_id VARCHAR(64) NOT NULL DEFAULT '', pay_energy INT NOT NULL DEFAULT 0,
-    pay_cash_cent INT NOT NULL DEFAULT 0, window_sec INT NOT NULL DEFAULT 120,
+    pay_cash_cent INT NOT NULL DEFAULT 0, window_sec INT NOT NULL DEFAULT 300,
     daily_stock INT NOT NULL DEFAULT 9999, sort_order INT NOT NULL DEFAULT 0,
     status VARCHAR(16) NOT NULL DEFAULT 'off', updated_at VARCHAR(40) NULL
   )`)
@@ -177,7 +177,7 @@ async function warmMysqlExtras() {
   await addCol('flash_slot', 'hour_num', 'INT NOT NULL DEFAULT 0')
   await addCol('flash_slot', 'pay_energy', 'INT NOT NULL DEFAULT 0')
   await addCol('flash_slot', 'pay_cash_cent', 'INT NOT NULL DEFAULT 0')
-  await addCol('flash_slot', 'window_sec', 'INT NOT NULL DEFAULT 120')
+  await addCol('flash_slot', 'window_sec', 'INT NOT NULL DEFAULT 300')
   await addCol('flash_redeem_log', 'order_no', "VARCHAR(64) NOT NULL DEFAULT ''")
   await run(`CREATE UNIQUE INDEX uk_flash_log_user_slot_day ON flash_redeem_log(user_id, slot_id, day)`)
 

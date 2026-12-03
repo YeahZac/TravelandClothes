@@ -143,7 +143,7 @@
     {
       "path": "pages/vote/manage",
       "style": {
-        "navigationBarTitleText": "我的投票",
+        "navigationBarTitleText": "我创建的投票",
         "navigationBarBackgroundColor": "#F7F8FA",
         "navigationBarTextStyle": "black"
       }
@@ -161,7 +161,7 @@
       "path": "pages/energy/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "每日任务",
+        "navigationBarTitleText": "能量罐",
         "enablePullDownRefresh": true
       }
     },
@@ -244,7 +244,7 @@
     {
       "path": "pages/flash/history",
       "style": {
-        "navigationBarTitleText": "准点兑换记录",
+        "navigationBarTitleText": "准点兑换礼品",
         "navigationBarBackgroundColor": "#FBF8F4",
         "navigationBarTextStyle": "black",
         "enablePullDownRefresh": true
@@ -430,7 +430,7 @@
       },
       {
         "pagePath": "pages/energy/index",
-        "text": "每日任务",
+        "text": "能量罐",
         "iconPath": "static/tab/energy.png",
         "selectedIconPath": "static/tab/energy-active.png"
       },

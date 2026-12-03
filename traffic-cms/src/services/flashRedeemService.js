@@ -1,13 +1,20 @@
 /**
- * 准点兑换：24 小时整点档（可启停）+ 开兑窗口默认 2 分钟
+ * 准点兑换：24 小时整点档（可启停）+ 开兑窗口默认 5 分钟
  * 兑价：能量 / 现金可组合，至少填一项
  */
 const dbMod = require('../db')
 const mediaUrl = require('../mediaUrl')
 
-const WINDOW_SEC_DEFAULT = 120
+const WINDOW_SEC_DEFAULT = 300
 let schemaReady = false
 let schemaReadyAsync = false
+
+function endHmForHour(hour, windowSec) {
+  const h = ((Number(hour) || 0) % 24 + 24) % 24
+  const win = Math.max(30, Number(windowSec) || WINDOW_SEC_DEFAULT)
+  const endMin = Math.min(59, Math.floor(win / 60))
+  return `${String(h).padStart(2, '0')}:${String(endMin).padStart(2, '0')}`
+}
 
 function db() {
   return dbMod.open()
@@ -66,12 +73,12 @@ function ensureSchema() {
         title TEXT NOT NULL,
         tag TEXT DEFAULT '',
         start_hm TEXT NOT NULL DEFAULT '00:00',
-        end_hm TEXT NOT NULL DEFAULT '00:02',
+        end_hm TEXT NOT NULL DEFAULT '00:05',
         hour_num INTEGER NOT NULL DEFAULT 0,
         product_id TEXT NOT NULL DEFAULT '',
         pay_energy INTEGER NOT NULL DEFAULT 0,
         pay_cash_cent INTEGER NOT NULL DEFAULT 0,
-        window_sec INTEGER NOT NULL DEFAULT 120,
+        window_sec INTEGER NOT NULL DEFAULT 300,
         daily_stock INTEGER NOT NULL DEFAULT 9999,
         sort_order INTEGER DEFAULT 0,
         status TEXT DEFAULT 'off',
@@ -91,7 +98,7 @@ function ensureSchema() {
     ['hour_num', 'INT NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'],
     ['pay_energy', 'INT NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'],
     ['pay_cash_cent', 'INT NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'],
-    ['window_sec', 'INT NOT NULL DEFAULT 120', 'INTEGER NOT NULL DEFAULT 120'],
+    ['window_sec', 'INT NOT NULL DEFAULT 300', 'INTEGER NOT NULL DEFAULT 300'],
   ].forEach(([col, my, sq]) => add(d, 'flash_slot', col, my, sq))
   add(d, 'flash_redeem_log', 'order_no', "VARCHAR(64) NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''")
   try {
@@ -113,18 +120,18 @@ async function ensureSchemaAsync() {
     ? `CREATE TABLE IF NOT EXISTS flash_slot (
         id VARCHAR(64) NOT NULL PRIMARY KEY, title VARCHAR(128) NOT NULL,
         tag VARCHAR(32) NOT NULL DEFAULT '', start_hm VARCHAR(8) NOT NULL DEFAULT '00:00',
-        end_hm VARCHAR(8) NOT NULL DEFAULT '00:02', hour_num INT NOT NULL DEFAULT 0,
+        end_hm VARCHAR(8) NOT NULL DEFAULT '00:05', hour_num INT NOT NULL DEFAULT 0,
         product_id VARCHAR(64) NOT NULL DEFAULT '', pay_energy INT NOT NULL DEFAULT 0,
-        pay_cash_cent INT NOT NULL DEFAULT 0, window_sec INT NOT NULL DEFAULT 120,
+        pay_cash_cent INT NOT NULL DEFAULT 0, window_sec INT NOT NULL DEFAULT 300,
         daily_stock INT NOT NULL DEFAULT 9999, sort_order INT NOT NULL DEFAULT 0,
         status VARCHAR(16) NOT NULL DEFAULT 'off', updated_at VARCHAR(40) NULL
       )`
     : `CREATE TABLE IF NOT EXISTS flash_slot (
         id TEXT PRIMARY KEY, title TEXT NOT NULL, tag TEXT DEFAULT '',
-        start_hm TEXT NOT NULL DEFAULT '00:00', end_hm TEXT NOT NULL DEFAULT '00:02',
+        start_hm TEXT NOT NULL DEFAULT '00:00', end_hm TEXT NOT NULL DEFAULT '00:05',
         hour_num INTEGER NOT NULL DEFAULT 0, product_id TEXT NOT NULL DEFAULT '',
         pay_energy INTEGER NOT NULL DEFAULT 0, pay_cash_cent INTEGER NOT NULL DEFAULT 0,
-        window_sec INTEGER NOT NULL DEFAULT 120, daily_stock INTEGER NOT NULL DEFAULT 9999,
+        window_sec INTEGER NOT NULL DEFAULT 300, daily_stock INTEGER NOT NULL DEFAULT 9999,
         sort_order INTEGER DEFAULT 0, status TEXT DEFAULT 'off', updated_at TEXT
       )`
   const logSql = mysql
@@ -250,7 +257,7 @@ function ensureHourSlots() {
         hour_num: h,
         status: 'on',
         start_hm: `${String(h).padStart(2, '0')}:00`,
-        end_hm: `${String(h).padStart(2, '0')}:02`,
+        end_hm: endHmForHour(h, WINDOW_SEC_DEFAULT),
       }
     }
   })
@@ -259,7 +266,10 @@ function ensureHourSlots() {
     const id = hourId(h)
     const prev = byHour[h]
     const startHm = `${String(h).padStart(2, '0')}:00`
-    const endHm = `${String(h).padStart(2, '0')}:02`
+    // 旧默认 120 秒 → 统一升到 5 分钟；已自定义窗口的场次保留
+    let windowSec = Number((prev && prev.window_sec) || 0) || WINDOW_SEC_DEFAULT
+    if (windowSec === 120) windowSec = WINDOW_SEC_DEFAULT
+    const endHm = endHmForHour(h, windowSec)
     const title = (prev && prev.title) || '准点兑换'
     const tag = (prev && prev.tag) || `${h}点`
     const productId = (prev && prev.product_id) || ''
@@ -273,14 +283,15 @@ function ensureHourSlots() {
         payCash = Number(offer.payCashCent) || 0
       } catch (_) {}
     }
-    const windowSec = (prev && prev.window_sec) || WINDOW_SEC_DEFAULT
     const dailyStock = prev && prev.daily_stock != null ? prev.daily_stock : 9999
     const status =
       productId && (!prev || prev.status === 'on' || prev.status == null || prev.status === undefined)
         ? 'on'
         : 'off'
     const sortOrder = h
-    const hit = d.prepare(`SELECT id, product_id, pay_energy, pay_cash_cent, status FROM flash_slot WHERE id=?`).get(id)
+    const hit = d
+      .prepare(`SELECT id, product_id, pay_energy, pay_cash_cent, status, window_sec FROM flash_slot WHERE id=?`)
+      .get(id)
     if (!hit) {
       d.prepare(
         `INSERT INTO flash_slot
@@ -303,7 +314,7 @@ function ensureHourSlots() {
         t
       )
     } else {
-      // 整点档已存在：只补齐 hour/时间窗；空商品时允许从旧场次灌入一次
+      // 整点档已存在：对齐 hour / 开兑窗；空商品时允许从旧场次灌入一次
       if (!hit.product_id && productId) {
         d.prepare(
           `UPDATE flash_slot SET title=?, tag=?, start_hm=?, end_hm=?, hour_num=?, product_id=?,
@@ -326,11 +337,13 @@ function ensureHourSlots() {
           id
         )
       } else {
+        const win = Number(hit.window_sec) === 120 ? WINDOW_SEC_DEFAULT : Number(hit.window_sec) || WINDOW_SEC_DEFAULT
+        const end = endHmForHour(h, win)
         d.prepare(
-          `UPDATE flash_slot SET hour_num=?, start_hm=?, end_hm=?, sort_order=?,
+          `UPDATE flash_slot SET hour_num=?, start_hm=?, end_hm=?, window_sec=?, sort_order=?,
              tag=CASE WHEN tag IS NULL OR tag='' THEN ? ELSE tag END, updated_at=?
            WHERE id=?`
-        ).run(h, startHm, endHm, sortOrder, tag, t, id)
+        ).run(h, startHm, end, win, sortOrder, tag, t, id)
       }
     }
   }
@@ -450,9 +463,7 @@ function upsertSlot(body = {}) {
   const title = body.title || '准点兑换'
   const tag = body.tag || hourPeriodTag(hour)
   const startHm = `${String(hour).padStart(2, '0')}:00`
-  const endMin = Math.floor(windowSec / 60)
-  const endSec = windowSec % 60
-  const endHm = `${String(hour).padStart(2, '0')}:${String(endMin).padStart(2, '0')}`
+  const endHm = endHmForHour(hour, windowSec)
   const status = enabled ? 'on' : 'off'
   const t = now()
   const d = db()
@@ -601,7 +612,7 @@ function slotPayload(slot, extra = {}) {
     hour: h,
     title: slot.title || '准点兑换',
     tag: hourPeriodTag(h),
-    rangeText: `${pad2(h)}:00 开兑 · ${win}秒`,
+    rangeText: `${pad2(h)}:00 开兑 · ${Math.max(1, Math.round(win / 60))}分钟`,
     openHm: `${pad2(h)}:00`,
     windowSec: win,
     ...card,
@@ -1010,6 +1021,60 @@ async function historyAsync({ page = 1, pageSize = 20 } = {}) {
   return mapFlashHistoryRows(rows || [], pg, ps, total)
 }
 
+/** 小程序「兑换记录」：按整点列出已启用场次礼品（兑好礼列表同款卡片数据） */
+function mapSlotGiftCard(r) {
+  const hour = Number(r.hour_num) || 0
+  const energy = Number(r.pay_energy) || 0
+  const cash = Number(r.pay_cash_cent) || 0
+  const win = Number(r.window_sec) || WINDOW_SEC_DEFAULT
+  const winMin = Math.max(1, Math.round(win / 60))
+  const openHm = r.start_hm || `${String(hour).padStart(2, '0')}:00`
+  const imageUrl = mediaUrl.clientMediaPath(r.product_image_url) || ''
+  return {
+    id: r.product_id || r.id,
+    slotId: r.id,
+    hour,
+    openHm,
+    windowSec: win,
+    name: r.product_name || '准点礼品',
+    imageUrl,
+    tag: r.tag || `${hour}点`,
+    desc: `每天 ${openHm} 开兑 · 限时${winMin}分钟`,
+    payPoints: energy,
+    payCashCent: cash,
+    payCashYuan: cash / 100,
+    payLabel: payLabel(energy, cash),
+    payMode: energy > 0 && cash > 0 ? 'mix' : cash > 0 ? 'cash' : 'points',
+    status: r.status === 'on' ? 'on' : 'off',
+  }
+}
+
+function listSlotGiftsPublic() {
+  ensureSchema()
+  const rows = db()
+    .prepare(
+      `SELECT s.*, p.name AS product_name, p.image_url AS product_image_url
+       FROM flash_slot s
+       LEFT JOIN product p ON p.id=s.product_id
+       WHERE s.status='on' AND s.product_id IS NOT NULL AND TRIM(s.product_id)!=''
+       ORDER BY s.hour_num ASC, s.id ASC`
+    )
+    .all()
+  return { list: (rows || []).map(mapSlotGiftCard), windowSecDefault: WINDOW_SEC_DEFAULT }
+}
+
+async function listSlotGiftsPublicAsync() {
+  ensureSchema()
+  const [rows] = await dbMod.queryAsync(
+    `SELECT s.*, p.name AS product_name, p.image_url AS product_image_url
+     FROM flash_slot s
+     LEFT JOIN product p ON p.id=s.product_id
+     WHERE s.status='on' AND s.product_id IS NOT NULL AND TRIM(s.product_id)!=''
+     ORDER BY s.hour_num ASC, s.id ASC`
+  )
+  return { list: (rows || []).map(mapSlotGiftCard), windowSecDefault: WINDOW_SEC_DEFAULT }
+}
+
 function mergeActivityFeed(flash, lottery, orders, n, allowDemo) {
   const formatChinaDateTime = require('./chinaDay').formatChinaDateTime
   let merged = [...(flash || []), ...(lottery || []), ...(orders || [])]
@@ -1179,6 +1244,8 @@ module.exports = {
   releaseLockByOrder,
   history,
   historyAsync,
+  listSlotGiftsPublic,
+  listSlotGiftsPublicAsync,
   activityFeed,
   activityFeedAsync,
   maskNick,

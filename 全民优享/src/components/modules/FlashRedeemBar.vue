@@ -5,7 +5,7 @@
         <text class="tag">{{ state.tag || '准点' }}</text>
         <view class="copy">
           <text class="title">{{ displayTitle }}</text>
-          <text class="range">{{ state.rangeText || '整点开兑 · 限时2分钟' }}</text>
+          <text class="range">{{ state.rangeText || '整点开兑 · 限时5分钟' }}</text>
         </view>
       </view>
       <view class="head-r">
@@ -46,6 +46,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, USE_REMOTE, actionId } from '../../api/request.js'
 import { assertLoginThenEnergy, polishEnergyError, promptEnergyShort } from '../../utils/energyGate.js'
+import { requireAuth } from '../../utils/loginGate.js'
 import { goConfirm } from '../../store/order.js'
 import { safeShowToast } from '../../utils/safeUi.js'
 import CmsImage from '../CmsImage.vue'
@@ -190,7 +191,7 @@ function applyPayload(data) {
     tag: data.tag || (data.hour != null ? `${data.hour}点` : '准点'),
     title: data.title || '准点兑换',
     moduleTitle: data.moduleTitle || '准点兑换',
-    rangeText: data.rangeText || (data.openHm ? `${data.openHm} 开兑 · ${data.windowSec || 120}秒` : ''),
+    rangeText: data.rangeText || (data.openHm ? `${data.openHm} 开兑 · ${Math.round((data.windowSec || 300) / 60)}分钟` : ''),
     countdown: openNow && winLeft != null ? formatSec(winLeft) : data.countdown || (cdSec != null ? formatSec(cdSec) : ''),
     canRedeem: !!data.canRedeem,
     status: data.status || 'idle',
@@ -241,7 +242,7 @@ async function refresh(opts = {}) {
         status: 'waiting',
         productName: (props.mod.payload && props.mod.payload.productName) || '示例礼品',
         payLabel: (props.mod.payload && props.mod.payload.payLabel) || '100能量值',
-        rangeText: '10:00 开兑 · 120秒',
+        rangeText: '10:00 开兑 · 5分钟',
         tag: '上午',
         countdown: '00:30:00',
         countdownSec: 1800,
@@ -289,6 +290,7 @@ async function refresh(opts = {}) {
 }
 
 function goHistory() {
+  if (!requireAuth('/pages/flash/history')) return
   uni.navigateTo({ url: '/pages/flash/history' })
 }
 
