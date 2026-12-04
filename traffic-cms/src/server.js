@@ -357,7 +357,7 @@ app.delete(
   })
 )
 
-/** 系统设置 · B端用户（非运营组织 + /qmyx 账号，仅本组织活动） */
+/** 系统设置 · B端公司维护（非运营组织 + /qmyx 账号，仅本组织活动） */
 app.get(
   '/api/traffic/v1/admin/bend-users',
   adminSync((req, res) => {

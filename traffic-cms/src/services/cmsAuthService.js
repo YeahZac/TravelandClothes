@@ -43,8 +43,8 @@ const MODULES = [
   { key: 'verifyStaff', group: '系统设置', label: '验票管理员' },
   { key: 'testlab', group: '系统设置', label: '测试账号' },
   { key: 'audit', group: '系统设置', label: '操作审计' },
-  { key: 'bendUsers', group: 'B端功能模块', label: 'B端用户' },
-  { key: 'bendStaff', group: 'B端功能模块', label: 'B端账号与权限' },
+  { key: 'bendStaff', group: 'B端功能', label: 'B端账号与权限' },
+  { key: 'bendUsers', group: '系统设置', label: 'B端公司维护' },
   { key: 'staff', group: '系统设置', label: '账号与权限' },
 ]
 

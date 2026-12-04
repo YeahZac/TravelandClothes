@@ -707,6 +707,29 @@
     body.cms-locked .login-gate { display: flex; }
     body.cms-locked > aside,
     body.cms-locked > .workspace { visibility: hidden; }
+    .cms-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 8000;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 48px 16px 24px;
+      overflow: auto;
+      background: rgba(15, 23, 20, 0.42);
+    }
+    .cms-modal.open { display: flex; }
+    .cms-modal-panel {
+      width: min(640px, 100%);
+      margin: auto;
+      background: var(--card, #fff);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px 18px 16px;
+      box-shadow: 0 24px 48px -28px rgba(15, 23, 20, 0.45);
+    }
+    .cms-modal-panel .edit-head { margin-bottom: 12px; }
+    .cms-modal-panel .form-grid { margin-top: 4px; }
     .login-card {
       width: min(420px, 100%);
       background: #fff;
@@ -877,13 +900,6 @@
         <button class="nav" data-view="activities">活动管理</button>
         <button class="nav" data-view="tradeOrders">交易订单</button>
         <button class="nav" data-view="votes">投票</button>
-      </div>
-    </div>
-
-    <div class="nav-group" data-group="bendMod">
-      <button type="button" class="nav-group-title">B端功能模块</button>
-      <div class="nav-items">
-        <button class="nav" data-view="bendUsers">B端用户</button>
         <button class="nav" data-view="bendStaff">B端账号与权限</button>
       </div>
     </div>
@@ -907,10 +923,11 @@
         <button class="nav" data-view="verifyStaff">验票管理员</button>
         <button class="nav" data-view="testlab">测试账号</button>
         <button class="nav" data-view="audit">操作审计</button>
+        <button class="nav" data-view="bendUsers">B端公司维护</button>
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-bend-data-scope-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-bend-nav-modal-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1564,7 +1581,7 @@
                 <label>主办方（B端组织）</label>
                 <select id="actOrganizationId"></select>
                 <input type="text" id="actOrganizationLocked" readonly style="display:none" />
-                <p class="hint" id="actOrgHint" style="margin-top:6px">主办方资料取自「系统设置 · B端用户」；B端账号登录后默认本公司，无需再下拉选择。可在 B端用户中编辑公司 Logo / 简介 / 联系方式。</p>
+                <p class="hint" id="actOrgHint" style="margin-top:6px">主办方资料取自「系统设置 · B端公司维护」；B端账号登录后默认本公司，无需再下拉选择。可在 B端公司维护中编辑公司 Logo / 简介 / 联系方式。</p>
                 <input type="hidden" id="actOrgName" value="" />
                 <input type="hidden" id="actOrgLogo" value="" />
                 <input type="hidden" id="actOrgFans" value="0" />
@@ -1915,7 +1932,7 @@
         <div class="subview active" data-sub="list">
           <div class="card">
             <h2>B端抽奖用户</h2>
-            <p class="hint">抽奖台（gala-admin）短信登录主办账号。公司名会关联「系统设置 · B端用户」组织；小程序后台账号请在该栏目开通。</p>
+            <p class="hint">抽奖台（gala-admin）短信登录主办账号。公司名会关联「系统设置 · B端公司维护」组织；小程序后台账号请在该栏目开通。</p>
             <div class="toolbar">
               <input id="ghQ" placeholder="手机 / 昵称 / 公司 / ID" style="min-width:240px" />
               <button type="button" id="btnGhSearch">查询</button>
@@ -2866,82 +2883,27 @@
         </div>
       </section>
 
-      <!-- 系统设置 · B端用户（组织 + /qmyx 账号） -->
+      <!-- 系统设置 · B端公司维护（组织 + /qmyx 账号） -->
       <section class="panel" id="view-bendUsers">
         <div class="card">
           <div class="edit-head" style="margin-bottom:12px">
-            <h2 style="margin:0">B端用户</h2>
-            <button type="button" class="primary" id="btnBendCreate">新建 B 端账号</button>
+            <h2 style="margin:0">B端公司维护</h2>
+            <button type="button" class="primary" id="btnBendCreate">开通公司账号</button>
           </div>
           <p class="hint" id="bendUsersHint">
-            为合作公司创建小程序后台（/qmyx）登录账号。公司名称与抽奖台短信注册的「公司 / 营销台名称」对齐；
-            短信注册手机会自动关联展示，「已验证」表示该号收过短信验证码。
-            B 端账号默认「活动运营」角色，仅可创建并查看本组织活动。活动主办方资料也在此维护。
+            维护合作公司组织与小程序后台（/qmyx）登录账号。公司名称与抽奖台短信注册的「公司 / 营销台名称」对齐；
+            短信注册手机会自动关联展示。「已验证」表示该号收过短信验证码。主办方 Logo / 简介 / 联系方式也在此编辑。
           </p>
           <div id="bendUsersTable" class="muted">加载中…</div>
         </div>
-        <div class="card" id="bendEditCard" style="margin-top:14px; display:none">
-          <div class="edit-head">
-            <h2>新建 B 端账号</h2>
-            <button type="button" class="ghost" id="btnBendEditClose">关闭</button>
-          </div>
-          <div class="form-grid">
-            <div class="full">
-              <label>公司 / 组织名称（必填）</label>
-              <input id="bendOrgName" maxlength="128" placeholder="如：星河科技年会抽奖台（与抽奖台注册公司同名）" />
-            </div>
-            <div>
-              <label>登录用户名</label>
-              <input id="bendUsername" maxlength="32" placeholder="字母数字下划线，3–32 位" autocomplete="off" />
-            </div>
-            <div>
-              <label>登录密码</label>
-              <input id="bendPassword" type="password" maxlength="64" placeholder="至少 6 位" autocomplete="new-password" />
-            </div>
-            <div>
-              <label>显示名 / 称呼</label>
-              <input id="bendDisplayName" maxlength="64" placeholder="如：张经理" />
-            </div>
-            <div class="full muted" style="font-size:12px">
-              创建后使用用户名+密码登录 https://yx.linyio.com/qmyx/ ；仅能管理本组织活动。
-            </div>
-            <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="primary" id="btnBendSave">创建并开通</button>
-            </div>
-          </div>
-        </div>
-        <div class="card" id="bendProfileCard" style="margin-top:14px; display:none">
-          <div class="edit-head">
-            <h2 id="bendProfileTitle">编辑公司资料</h2>
-            <button type="button" class="ghost" id="btnBendProfileClose">关闭</button>
-          </div>
-          <input type="hidden" id="bendProfileOrgId" value="" />
-          <div class="form-grid">
-            <div class="full"><label>公司名称</label><input id="bendProfileName" maxlength="128" /></div>
-            <div class="full">
-              <label>Logo</label>
-              <div data-img-input="bendProfileLogo" data-img-folder="org" data-img-preview="bendProfileLogoPreview" data-img-default-mode="file"></div>
-              <input type="hidden" id="bendProfileLogo" value="" />
-              <div class="preview-box" id="bendProfileLogoPreview"><span class="muted">216×216 建议</span></div>
-            </div>
-            <div class="full"><label>简介</label><textarea id="bendProfileIntro" rows="4" placeholder="展示在小程序主办方页"></textarea></div>
-            <div><label>联系人</label><input id="bendProfileContactName" maxlength="64" /></div>
-            <div><label>粉丝数</label><input id="bendProfileFans" type="number" min="0" value="0" /></div>
-            <div><label>电话</label><input id="bendProfilePhone" maxlength="32" /></div>
-            <div><label>微信</label><input id="bendProfileWechat" maxlength="64" /></div>
-            <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="primary" id="btnBendProfileSave">保存公司资料</button>
-            </div>
-          </div>
-        </div>
       </section>
 
-      <!-- B端功能模块 · B端账号与权限 -->
+      <!-- B端功能 · B端账号与权限 -->
       <section class="panel" id="view-bendStaff">
         <div class="card">
           <div class="edit-head" style="margin-bottom:12px">
             <h2 style="margin:0">B端账号与权限</h2>
-            <button type="button" class="primary" id="btnBendStaffCreate">新建 B 端账号</button>
+            <button type="button" class="primary" id="btnBendStaffCreate">新建账号</button>
           </div>
           <p class="hint" id="bendStaffHint">
             仅展示非运营组织账号。本公司只能看本公司数据；「公司数据展示权限」控制各 B 端栏目看自己创建的还是公司全量。
@@ -2958,7 +2920,7 @@
               <h2 style="margin:0">运营账号</h2>
               <button type="button" class="primary" id="btnStaffCreate">新建账号</button>
             </div>
-            <p class="hint" id="staffOrgHint">运营组织账号在此管理。B 端合作公司账号请到「B端功能模块 · B端账号与权限」。</p>
+            <p class="hint" id="staffOrgHint">运营组织账号在此管理。B 端合作公司账号请到「B端功能 · B端账号与权限」。</p>
             <div id="staffList" class="muted">加载中…</div>
           </div>
           <div class="card">
@@ -2977,43 +2939,6 @@
             <div><label>新密码</label><input id="ownNewPwd" type="password" autocomplete="new-password" /></div>
             <div class="full">
               <button type="button" class="primary" id="btnOwnPwd">保存新密码</button>
-            </div>
-          </div>
-        </div>
-        <div class="card" id="staffEditCard" style="margin-top:14px; display:none">
-          <div class="edit-head">
-            <h2 id="staffEditTitle">编辑账号</h2>
-            <button type="button" class="ghost" id="btnStaffEditClose">关闭</button>
-          </div>
-          <div class="form-grid">
-            <div><label>用户名</label><input id="staffUsername" /></div>
-            <div><label>显示名</label><input id="staffDisplayName" /></div>
-            <div><label>角色</label><select id="staffRoleId"></select></div>
-            <div><label>状态</label>
-              <select id="staffStatus"><option value="active">启用</option><option value="disabled">禁用</option></select>
-            </div>
-            <div id="staffOrgSelectWrap"><label>所属组织</label><select id="staffOrganizationId"></select></div>
-            <!-- 新建/编辑账号不再展示「或新建组织名称」「当前组织」；B 端组织请走「B端用户」开通 -->
-            <div id="staffOrgNameWrap" class="full" style="display:none" hidden>
-              <label>或新建组织名称（运营公司可用）</label>
-              <input id="staffOrganizationName" placeholder="如：某某文化公司" />
-            </div>
-            <div class="full" id="staffOrgReadonlyWrap" style="display:none" hidden>
-              <label>当前组织</label><input id="staffOrgReadonly" disabled />
-            </div>
-            <div class="full" id="staffBendScopeWrap" style="display:none">
-              <label class="req">公司数据展示权限（必选）</label>
-              <p class="hint" style="margin:4px 0 8px">与下方栏目多选互斥：选「仅自己」则栏目失效；勾选栏目则可访问本公司对应数据，「仅自己」失效。</p>
-              <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:500">
-                <input type="radio" name="staffBendScopeMode" id="staffBendScopeSelf" value="self" checked />
-                仅自己创建的数据
-              </label>
-              <div id="staffBendModuleBox" class="perm-matrix" style="opacity:.45;pointer-events:none"></div>
-            </div>
-            <div class="full"><label>密码（新建必填；编辑留空不改）</label><input id="staffPassword" type="password" autocomplete="new-password" /></div>
-            <div class="full" style="display:flex; gap:8px; flex-wrap:wrap">
-              <button type="button" class="primary" id="btnStaffSave">保存账号</button>
-              <button type="button" id="btnStaffDelete" style="display:none">删除账号</button>
             </div>
           </div>
         </div>
@@ -3037,6 +2962,108 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <div class="cms-modal" id="staffEditModal" aria-hidden="true">
+    <div class="cms-modal-panel" role="dialog" aria-modal="true" aria-labelledby="staffEditTitle">
+      <div class="edit-head">
+        <h2 id="staffEditTitle">编辑账号</h2>
+        <button type="button" class="ghost" id="btnStaffEditClose">关闭</button>
+      </div>
+      <div class="form-grid">
+        <div><label>用户名</label><input id="staffUsername" /></div>
+        <div><label>显示名</label><input id="staffDisplayName" /></div>
+        <div><label>角色</label><select id="staffRoleId"></select></div>
+        <div><label>状态</label>
+          <select id="staffStatus"><option value="active">启用</option><option value="disabled">禁用</option></select>
+        </div>
+        <div id="staffOrgSelectWrap"><label>所属组织</label><select id="staffOrganizationId"></select></div>
+        <div id="staffOrgNameWrap" class="full" style="display:none" hidden>
+          <label>或新建组织名称（运营公司可用）</label>
+          <input id="staffOrganizationName" placeholder="如：某某文化公司" />
+        </div>
+        <div class="full" id="staffOrgReadonlyWrap" style="display:none" hidden>
+          <label>当前组织</label><input id="staffOrgReadonly" disabled />
+        </div>
+        <div class="full" id="staffBendScopeWrap" style="display:none">
+          <label class="req">公司数据展示权限（必选）</label>
+          <p class="hint" style="margin:4px 0 8px">与下方栏目多选互斥：选「仅自己」则栏目失效；勾选栏目则可访问本公司对应数据，「仅自己」失效。</p>
+          <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:500">
+            <input type="radio" name="staffBendScopeMode" id="staffBendScopeSelf" value="self" checked />
+            仅自己创建的数据
+          </label>
+          <div id="staffBendModuleBox" class="perm-matrix" style="opacity:.45;pointer-events:none"></div>
+        </div>
+        <div class="full"><label>密码（新建必填；编辑留空不改）</label><input id="staffPassword" type="password" autocomplete="new-password" /></div>
+        <div class="full" style="display:flex; gap:8px; flex-wrap:wrap">
+          <button type="button" class="primary" id="btnStaffSave">保存账号</button>
+          <button type="button" class="ghost" id="btnStaffEditCancel">关闭</button>
+          <button type="button" id="btnStaffDelete" style="display:none">删除账号</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cms-modal" id="bendEditModal" aria-hidden="true">
+    <div class="cms-modal-panel" role="dialog" aria-modal="true" aria-labelledby="bendEditTitle">
+      <div class="edit-head">
+        <h2 id="bendEditTitle">开通公司账号</h2>
+        <button type="button" class="ghost" id="btnBendEditClose">关闭</button>
+      </div>
+      <div class="form-grid">
+        <div class="full">
+          <label>公司 / 组织名称（必填）</label>
+          <input id="bendOrgName" maxlength="128" placeholder="如：星河科技年会抽奖台（与抽奖台注册公司同名）" />
+        </div>
+        <div>
+          <label>登录用户名</label>
+          <input id="bendUsername" maxlength="32" placeholder="字母数字下划线，3–32 位" autocomplete="off" />
+        </div>
+        <div>
+          <label>登录密码</label>
+          <input id="bendPassword" type="password" maxlength="64" placeholder="至少 6 位" autocomplete="new-password" />
+        </div>
+        <div>
+          <label>显示名 / 称呼</label>
+          <input id="bendDisplayName" maxlength="64" placeholder="如：张经理" />
+        </div>
+        <div class="full muted" style="font-size:12px">
+          创建后使用用户名+密码登录 https://yx.linyio.com/qmyx/ ；仅能管理本组织活动。
+        </div>
+        <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="primary" id="btnBendSave">保存</button>
+          <button type="button" class="ghost" id="btnBendEditCancel">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cms-modal" id="bendProfileModal" aria-hidden="true">
+    <div class="cms-modal-panel" role="dialog" aria-modal="true" aria-labelledby="bendProfileTitle">
+      <div class="edit-head">
+        <h2 id="bendProfileTitle">编辑公司资料</h2>
+        <button type="button" class="ghost" id="btnBendProfileClose">关闭</button>
+      </div>
+      <input type="hidden" id="bendProfileOrgId" value="" />
+      <div class="form-grid">
+        <div class="full"><label>公司名称</label><input id="bendProfileName" maxlength="128" /></div>
+        <div class="full">
+          <label>Logo</label>
+          <div data-img-input="bendProfileLogo" data-img-folder="org" data-img-preview="bendProfileLogoPreview" data-img-default-mode="file"></div>
+          <input type="hidden" id="bendProfileLogo" value="" />
+          <div class="preview-box" id="bendProfileLogoPreview"><span class="muted">216×216 建议</span></div>
+        </div>
+        <div class="full"><label>简介</label><textarea id="bendProfileIntro" rows="4" placeholder="展示在小程序主办方页"></textarea></div>
+        <div><label>联系人</label><input id="bendProfileContactName" maxlength="64" /></div>
+        <div><label>粉丝数</label><input id="bendProfileFans" type="number" min="0" value="0" /></div>
+        <div><label>电话</label><input id="bendProfilePhone" maxlength="32" /></div>
+        <div><label>微信</label><input id="bendProfileWechat" maxlength="64" /></div>
+        <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="primary" id="btnBendProfileSave">保存</button>
+          <button type="button" class="ghost" id="btnBendProfileCancel">关闭</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -3070,7 +3097,7 @@
       testlab: '测试账号',
       audit: '操作审计',
       galaHosts: 'B端抽奖用户',
-      bendUsers: 'B端用户',
+      bendUsers: 'B端公司维护',
       bendStaff: 'B端账号与权限',
       activities: '活动管理',
       tradeOrders: '交易订单',
@@ -3086,9 +3113,8 @@
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
       banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
-      activities: 'B端功能', tradeOrders: 'B端功能', votes: 'B端功能',
-      bendUsers: 'B端功能模块', bendStaff: 'B端功能模块',
-      entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', staff: '系统设置',
+      activities: 'B端功能', tradeOrders: 'B端功能', votes: 'B端功能', bendStaff: 'B端功能',
+      entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', bendUsers: '系统设置', staff: '系统设置',
     }
 
     const CMS_TOKEN_KEY = 'qmyx_cms_token'
@@ -7549,7 +7575,7 @@
       const hint = document.getElementById('actOrgHint')
       if (hint && selectId === 'actOrganizationId') {
         hint.textContent = locked
-          ? `主办方已默认本公司「${selfName || nameFromWant(want, list) || '本组织'}」，创建活动时自动带出；资料请在「系统设置 · B端用户」编辑。`
+          ? `主办方已默认本公司「${selfName || nameFromWant(want, list) || '本组织'}」，创建活动时自动带出；资料请在「系统设置 · B端公司维护」编辑。`
           : '主办方资料取自 B 端组织；运营账号可下拉选择任意非运营组织。'
       }
       return list
@@ -8380,7 +8406,7 @@
         }
         if (!organizationId) {
           throw new Error(
-            isOpsActor ? '请选择主办方（B端组织）' : '当前账号未绑定组织，请联系运营在「B端用户」开通'
+            isOpsActor ? '请选择主办方（B端组织）' : '当前账号未绑定组织，请联系运营在「B端公司维护」开通'
           )
         }
         if (actDraftDetailImages.length > 5) throw new Error('详情长图最多 5 张')
@@ -12462,16 +12488,23 @@
       box.innerHTML = html || '<span class="muted">无模块目录</span>'
     }
 
+    function openCmsModal(id) {
+      const el = document.getElementById(id)
+      if (!el) return
+      el.classList.add('open')
+      el.setAttribute('aria-hidden', 'false')
+    }
+    function closeCmsModal(id) {
+      const el = document.getElementById(id)
+      if (!el) return
+      el.classList.remove('open')
+      el.setAttribute('aria-hidden', 'true')
+    }
+
     function openStaffEditor(row, kind) {
       cmsStaffEditKind = kind === 'bend' ? 'bend' : 'ops'
       cmsStaffEditId = row && row.id ? row.id : null
-      const card = document.getElementById('staffEditCard')
-      if (card) card.style.display = ''
-      // 编辑卡挂在「账号与权限」面板；从 B 端入口打开时也显示同一表单
-      const hostPanel = document.getElementById(cmsStaffEditKind === 'bend' ? 'view-bendStaff' : 'view-staff')
-      if (hostPanel && card.parentElement !== hostPanel) {
-        hostPanel.appendChild(card)
-      }
+      openCmsModal('staffEditModal')
       document.getElementById('staffEditTitle').textContent = cmsStaffEditId
         ? cmsStaffEditKind === 'bend'
           ? '编辑 B 端账号'
@@ -12559,7 +12592,7 @@
       const hint = document.getElementById('staffOrgHint')
       if (hint && cmsAdmin) {
         hint.textContent = cmsAdmin.isOpsOrg || cmsAdmin.isSuper
-          ? `当前：${cmsAdmin.organizationName || '海川众核'}（运营账号）。B 端合作公司账号请到「B端功能模块」。`
+          ? `当前：${cmsAdmin.organizationName || '海川众核'}（运营账号）。B 端合作公司账号请到「B端功能 · B端账号与权限」。`
           : `当前组织：${cmsAdmin.organizationName || '—'}（仅本组织；B 端数据范围见「B端账号与权限」）`
       }
       const list = document.getElementById('staffList')
@@ -12627,7 +12660,7 @@
       const list = document.getElementById('bendStaffList')
       if (!list) return
       if (!(staff || []).length) {
-        list.innerHTML = '<span class="muted">暂无 B 端账号。可点右上角新建，或先在「B端用户」开通公司。</span>'
+        list.innerHTML = '<span class="muted">暂无 B 端账号。可点右上角新建，或先在「系统设置 · B端公司维护」开通公司。</span>'
         return
       }
       list.innerHTML = `<table><thead><tr><th>用户名</th><th>显示名</th><th>组织</th><th>角色</th><th>公司数据权限</th><th>状态</th><th>最近登录</th><th></th></tr></thead><tbody>${(staff || [])
@@ -12667,7 +12700,7 @@
         const rows = await api('/api/traffic/v1/admin/bend-users')
         if (!(rows || []).length) {
           box.innerHTML = isOps
-            ? '<p class="muted">暂无 B 端组织。点击「新建 B 端账号」开通公司后台。</p>'
+            ? '<p class="muted">暂无合作公司。点击「开通公司账号」创建组织与登录账号。</p>'
             : '<p class="muted">未绑定公司组织，请联系运营开通。</p>'
           return
         }
@@ -12774,8 +12807,7 @@
 
     function openBendProfile(org) {
       if (!org || !org.id) return
-      const card = document.getElementById('bendProfileCard')
-      if (card) card.style.display = ''
+      openCmsModal('bendProfileModal')
       document.getElementById('bendProfileOrgId').value = String(org.id)
       document.getElementById('bendProfileTitle').textContent = `编辑公司资料 · ${org.name || ''}`
       document.getElementById('bendProfileName').value = org.name || ''
@@ -12785,26 +12817,24 @@
       document.getElementById('bendProfileFans').value = Number(org.fans) || 0
       document.getElementById('bendProfilePhone').value = org.contactPhone || ''
       document.getElementById('bendProfileWechat').value = org.contactWechat || ''
-      document.querySelectorAll('#bendProfileCard [data-img-input]').forEach((el) => el._sync && el._sync())
+      document.querySelectorAll('#bendProfileModal [data-img-input]').forEach((el) => el._sync && el._sync())
     }
 
     function bindBendUsersUi() {
       const btn = document.getElementById('btnBendCreate')
       if (btn)
         btn.onclick = () => {
-          const card = document.getElementById('bendEditCard')
-          if (card) card.style.display = ''
           ;['bendOrgName', 'bendUsername', 'bendPassword', 'bendDisplayName'].forEach((id) => {
             const el = document.getElementById(id)
             if (el) el.value = ''
           })
+          openCmsModal('bendEditModal')
         }
-      const close = document.getElementById('btnBendEditClose')
-      if (close)
-        close.onclick = () => {
-          const card = document.getElementById('bendEditCard')
-          if (card) card.style.display = 'none'
-        }
+      const closeBend = () => closeCmsModal('bendEditModal')
+      ;['btnBendEditClose', 'btnBendEditCancel'].forEach((id) => {
+        const el = document.getElementById(id)
+        if (el) el.onclick = closeBend
+      })
       const save = document.getElementById('btnBendSave')
       if (save)
         save.onclick = async () => {
@@ -12822,20 +12852,18 @@
               method: 'POST',
               body: JSON.stringify(body),
             })
-            toast('B 端账号已开通，可用该账号登录 /qmyx/')
-            const card = document.getElementById('bendEditCard')
-            if (card) card.style.display = 'none'
+            toast('公司账号已开通，可用该账号登录 /qmyx/')
+            closeCmsModal('bendEditModal')
             await loadBendUsers()
           } catch (e) {
             toast(e.message)
           }
         }
-      const pClose = document.getElementById('btnBendProfileClose')
-      if (pClose)
-        pClose.onclick = () => {
-          const card = document.getElementById('bendProfileCard')
-          if (card) card.style.display = 'none'
-        }
+      const closeProfile = () => closeCmsModal('bendProfileModal')
+      ;['btnBendProfileClose', 'btnBendProfileCancel'].forEach((id) => {
+        const el = document.getElementById(id)
+        if (el) el.onclick = closeProfile
+      })
       const pSave = document.getElementById('btnBendProfileSave')
       if (pSave)
         pSave.onclick = async () => {
@@ -12855,8 +12883,7 @@
               }),
             })
             toast('公司资料已保存')
-            const card = document.getElementById('bendProfileCard')
-            if (card) card.style.display = 'none'
+            closeCmsModal('bendProfileModal')
             await loadBendUsers()
           } catch (e) {
             toast(e.message)
@@ -12871,12 +12898,26 @@
       if (btnBendCreate) btnBendCreate.onclick = () => openStaffEditor(null, 'bend')
       const btnRoleCreate = document.getElementById('btnRoleCreate')
       if (btnRoleCreate) btnRoleCreate.onclick = () => openRoleEditor(null)
-      const btnClose = document.getElementById('btnStaffEditClose')
-      if (btnClose)
-        btnClose.onclick = () => {
-          document.getElementById('staffEditCard').style.display = 'none'
-          cmsStaffEditId = null
-        }
+      const closeStaffModal = () => {
+        closeCmsModal('staffEditModal')
+        cmsStaffEditId = null
+      }
+      ;['btnStaffEditClose', 'btnStaffEditCancel'].forEach((id) => {
+        const el = document.getElementById(id)
+        if (el) el.onclick = closeStaffModal
+      })
+      const staffModal = document.getElementById('staffEditModal')
+      if (staffModal)
+        staffModal.addEventListener('click', (ev) => {
+          if (ev.target === staffModal) closeStaffModal()
+        })
+      ;['bendEditModal', 'bendProfileModal'].forEach((id) => {
+        const el = document.getElementById(id)
+        if (el)
+          el.addEventListener('click', (ev) => {
+            if (ev.target === el) closeCmsModal(id)
+          })
+      })
       const btnRoleClose = document.getElementById('btnRoleEditClose')
       if (btnRoleClose)
         btnRoleClose.onclick = () => {
@@ -12917,8 +12958,9 @@
               await api('/api/traffic/v1/admin/staff', { method: 'POST', body: JSON.stringify(body) })
             }
             toast('账号已保存')
-            document.getElementById('staffEditCard').style.display = 'none'
-            if (cmsStaffEditKind === 'bend') await loadBendStaffPage()
+            const kind = cmsStaffEditKind
+            closeStaffModal()
+            if (kind === 'bend') await loadBendStaffPage()
             else await loadStaffPage()
           } catch (e) {
             toast(e.message)
@@ -12932,8 +12974,9 @@
           try {
             await api(`/api/traffic/v1/admin/staff/${cmsStaffEditId}`, { method: 'DELETE' })
             toast('已删除')
-            document.getElementById('staffEditCard').style.display = 'none'
-            if (cmsStaffEditKind === 'bend') await loadBendStaffPage()
+            const kind = cmsStaffEditKind
+            closeStaffModal()
+            if (kind === 'bend') await loadBendStaffPage()
             else await loadStaffPage()
           } catch (e) {
             toast(e.message)
