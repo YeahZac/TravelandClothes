@@ -843,6 +843,55 @@
       margin: 0;
       cursor: pointer;
     }
+    .org-ms {
+      position: relative;
+      display: inline-block;
+      min-width: 180px;
+      vertical-align: middle;
+    }
+    .org-ms-toggle {
+      width: 100%;
+      text-align: left;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .org-ms-panel {
+      display: none;
+      position: absolute;
+      z-index: 40;
+      top: calc(100% + 4px);
+      left: 0;
+      min-width: 240px;
+      max-width: 320px;
+      max-height: 280px;
+      overflow: auto;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      box-shadow: var(--shadow-sm);
+      padding: 8px;
+    }
+    .org-ms.open .org-ms-panel { display: block; }
+    .org-ms-panel label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      margin: 0;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .org-ms-panel label:hover { background: var(--accent-soft); }
+    .org-ms-panel .org-ms-all {
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 4px;
+      padding-bottom: 8px;
+      font-weight: 650;
+    }
     .perm-group-title {
       grid-column: 1 / -1;
       font-size: 12px;
@@ -974,7 +1023,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-bend-scope-align-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-bend-org-filter-v1</div>
   </aside>
 
   <div class="workspace">
@@ -1501,6 +1550,7 @@
             <p class="hint">活动报名产生的支付/免费订单。B 端账号仅可见本公司创建的活动相关订单；运营组织可见全部。</p>
             <div class="toolbar">
               <input id="tradeOrderQ" placeholder="单号 / 活动 / 用户" style="min-width:200px" />
+              <div class="org-ms" id="tradeOrderOrgMs" data-placeholder="组织名称"></div>
               <select id="tradeOrderPayStatus">
                 <option value="">全部支付</option>
                 <option value="unpaid">待支付</option>
@@ -1544,6 +1594,7 @@
             <p class="hint">配置小程序「活动」Tab 的列表/详情/票种/报名表单。列表可进「报名」二级页查看/审核/导出；已有人报名的活动不可删除。验票员在「系统设置 · 验票管理员」按活动绑定。</p>
             <div class="toolbar">
               <input id="actQ" placeholder="标题 / 城市 / 主办 / ID" style="min-width:220px" />
+              <div class="org-ms" id="actOrgMs" data-placeholder="组织名称"></div>
               <button type="button" id="btnActSearch">查询</button>
               <button type="button" class="ghost" id="btnActReload">刷新</button>
               <button type="button" class="primary" id="btnActNew">新建活动</button>
@@ -1673,6 +1724,7 @@
               <h2 style="margin:0;flex:1">投票</h2>
               <button type="button" class="primary" id="btnVoteNew">新建投票</button>
               <input id="voteQ" placeholder="搜标题/ID" style="min-width:180px" />
+              <div class="org-ms" id="voteOrgMs" data-placeholder="组织名称"></div>
               <button type="button" id="btnVoteSearch">查询</button>
               <button type="button" class="ghost" id="btnVoteReload">刷新</button>
             </div>
@@ -3175,6 +3227,126 @@
     let cmsStaffEditKind = 'ops' // ops | bend
     let cmsRoleEditId = null
     const BEND_DATA_MODULE_KEYS = ['activities', 'tradeOrders', 'votes']
+    const orgMsState = {}
+
+    async function ensureCmsOrgsCache() {
+      if (cmsOrgsCache && cmsOrgsCache.length) return cmsOrgsCache
+      try {
+        cmsOrgsCache = (await api('/api/traffic/v1/admin/organizations')) || []
+      } catch (_) {
+        cmsOrgsCache = cmsOrgsCache || []
+      }
+      return cmsOrgsCache
+    }
+
+    function getOrgMsIds(rootId) {
+      const st = orgMsState[rootId]
+      if (!st) return ''
+      const allIds = (st.orgs || []).map((o) => Number(o.id)).filter(Boolean)
+      const selected = [...(st.selected || [])].map(Number).filter(Boolean)
+      if (!selected.length) return '0'
+      if (selected.length === allIds.length) return ''
+      return selected.join(',')
+    }
+
+    function syncOrgMsToggleLabel(rootId) {
+      const root = document.getElementById(rootId)
+      const st = orgMsState[rootId]
+      if (!root || !st) return
+      const btn = root.querySelector('.org-ms-toggle')
+      if (!btn) return
+      const ph = root.dataset.placeholder || '组织名称'
+      const allIds = (st.orgs || []).map((o) => Number(o.id)).filter(Boolean)
+      const selected = [...(st.selected || [])]
+      if (!selected.length || selected.length === allIds.length) {
+        btn.textContent = `${ph}（全部）`
+        return
+      }
+      if (selected.length === 1) {
+        const hit = (st.orgs || []).find((o) => Number(o.id) === selected[0])
+        btn.textContent = hit ? hit.name : `${ph}（1）`
+        return
+      }
+      btn.textContent = `${ph}（${selected.length}）`
+    }
+
+    async function mountOrgMultiSelect(rootId) {
+      const root = document.getElementById(rootId)
+      if (!root) return
+      const orgs = await ensureCmsOrgsCache()
+      const list = (orgs || []).filter((o) => o && o.id)
+      if (!orgMsState[rootId]) {
+        orgMsState[rootId] = {
+          orgs: list,
+          selected: new Set(list.map((o) => Number(o.id))),
+        }
+      } else {
+        orgMsState[rootId].orgs = list
+        if (!orgMsState[rootId].selected || !orgMsState[rootId].selected.size) {
+          orgMsState[rootId].selected = new Set(list.map((o) => Number(o.id)))
+        }
+      }
+      const st = orgMsState[rootId]
+      root.innerHTML = `
+        <button type="button" class="ghost org-ms-toggle">${esc(root.dataset.placeholder || '组织名称')}</button>
+        <div class="org-ms-panel" role="listbox">
+          <label class="org-ms-all"><input type="checkbox" data-org-all /> 全选</label>
+          <div class="org-ms-list">${list
+            .map(
+              (o) =>
+                `<label><input type="checkbox" data-org-id="${o.id}" ${
+                  st.selected.has(Number(o.id)) ? 'checked' : ''
+                }/> ${esc(o.name || '#' + o.id)}${o.isOps ? '（运营）' : ''}</label>`
+            )
+            .join('')}</div>
+        </div>`
+      const allCb = root.querySelector('[data-org-all]')
+      const itemCbs = [...root.querySelectorAll('[data-org-id]')]
+      const syncAll = () => {
+        if (allCb) allCb.checked = itemCbs.length > 0 && itemCbs.every((el) => el.checked)
+        st.selected = new Set(itemCbs.filter((el) => el.checked).map((el) => Number(el.dataset.orgId)))
+        syncOrgMsToggleLabel(rootId)
+      }
+      if (allCb) {
+        allCb.onchange = () => {
+          itemCbs.forEach((el) => {
+            el.checked = !!allCb.checked
+          })
+          syncAll()
+        }
+      }
+      itemCbs.forEach((el) => {
+        el.onchange = () => syncAll()
+      })
+      const toggle = root.querySelector('.org-ms-toggle')
+      if (toggle) {
+        toggle.onclick = (ev) => {
+          ev.stopPropagation()
+          const open = root.classList.toggle('open')
+          if (open) {
+            const closer = (e) => {
+              if (!root.contains(e.target)) {
+                root.classList.remove('open')
+                document.removeEventListener('click', closer)
+              }
+            }
+            setTimeout(() => document.addEventListener('click', closer), 0)
+          }
+        }
+      }
+      syncAll()
+    }
+
+    async function ensureBendOrgFilters() {
+      for (const id of ['actOrgMs', 'tradeOrderOrgMs', 'voteOrgMs']) {
+        const root = document.getElementById(id)
+        if (!root) continue
+        if (root.querySelector('.org-ms-toggle') && orgMsState[id]) continue
+        try {
+          await mountOrgMultiSelect(id)
+        } catch (_) {}
+      }
+    }
 
     function getCmsToken() {
       try {
@@ -7333,6 +7505,7 @@
     let actRegMeta = { id: 0, title: '', formFields: [] }
 
     async function loadTradeOrders() {
+      await ensureBendOrgFilters()
       const st = listPager.tradeOrders
       const q = (document.getElementById('tradeOrderQ') || {}).value || ''
       const payStatus = (document.getElementById('tradeOrderPayStatus') || {}).value || ''
@@ -7344,6 +7517,8 @@
       if (String(q).trim()) params.set('q', String(q).trim())
       if (payStatus) params.set('payStatus', payStatus)
       if (orderStatus) params.set('orderStatus', orderStatus)
+      const orgIds = getOrgMsIds('tradeOrderOrgMs')
+      if (orgIds) params.set('organizationIds', orgIds)
       const data = await api(`/api/traffic/v1/admin/trade-orders?${params.toString()}`)
       st.page = Number(data.page || st.page)
       st.pageSize = Number(data.pageSize || st.pageSize)
@@ -7368,11 +7543,13 @@
       if (!box) return
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>单号</th><th>活动</th><th>用户</th><th>票种</th><th>金额</th><th>支付</th><th>订单状态</th><th>审核</th><th>下单时间</th></tr></thead>
+          <thead><tr><th>单号</th><th>活动</th><th>创建组织</th><th>创建账号名称</th><th>用户</th><th>票种</th><th>金额</th><th>支付</th><th>订单状态</th><th>审核</th><th>下单时间</th></tr></thead>
           <tbody>${(data.list || []).map((r) => `
             <tr>
               <td>${esc(r.orderNo || '—')}<div class="muted">报名#${esc(r.registrationId || '')}</div></td>
               <td><b>${esc(r.activityTitle || '')}</b><div class="muted">活动#${esc(r.activityId || '')}</div></td>
+              <td>${esc(r.organizationName || (r.organizationId ? '#' + r.organizationId : '—'))}</td>
+              <td>${esc(r.createdByAdminName || (r.createdByAdminId ? '#' + r.createdByAdminId : '—'))}</td>
               <td>${esc(r.nickName || r.userId || '—')}</td>
               <td>${esc(r.ticketNames || '—')} ×${esc(r.qty || 1)}</td>
               <td>${yuan(r.payCashCent || 0)}</td>
@@ -7380,7 +7557,7 @@
               <td>${esc(ORDER_LAB[r.orderStatus] || r.orderStatus || '—')}</td>
               <td class="muted">${esc(r.auditStatus || '—')}</td>
               <td class="muted">${esc((r.createdAt || '').replace('T', ' ').slice(0, 19))}</td>
-            </tr>`).join('') || '<tr><td colspan="9">暂无交易订单</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="11">暂无交易订单</td></tr>'}
           </tbody>
         </table></div>
         <p class="muted">本页 ${(data.list || []).length} 单</p>`
@@ -7425,15 +7602,23 @@
       })
 
     async function loadActivities() {
+      await ensureBendOrgFilters()
       const panel = document.getElementById('view-activities')
       if (panel) panel.querySelectorAll('.subview').forEach((s) => s.classList.toggle('active', s.dataset.sub === 'list'))
       const q = (document.getElementById('actQ') || {}).value || ''
-      const data = await api(`/api/traffic/v1/admin/activities?q=${encodeURIComponent(String(q).trim())}&page=1&pageSize=50`)
+      const params = new URLSearchParams({
+        q: String(q).trim(),
+        page: '1',
+        pageSize: '50',
+      })
+      const orgIds = getOrgMsIds('actOrgMs')
+      if (orgIds) params.set('organizationIds', orgIds)
+      const data = await api(`/api/traffic/v1/admin/activities?${params.toString()}`)
       const box = document.getElementById('actTable')
       if (!box) return
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>组织</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>创建组织</th><th>创建账号名称</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((a) => {
             const regN = Number(a.regTotal != null ? a.regTotal : a.registerCount || 0)
             const locked = !!(a.hasRegistrations || regN > 0)
@@ -7442,7 +7627,8 @@
               <td>${a.id}</td>
               <td>${a.coverUrl ? `<img src="${esc(a.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
               <td><b>${esc(a.title)}</b></td>
-              <td class="muted">${esc(a.organizationName || (a.organizationId ? '#' + a.organizationId : '—'))}</td>
+              <td>${esc(a.organizationName || (a.organizationId ? '#' + a.organizationId : '—'))}</td>
+              <td>${esc(a.createdByAdminName || (a.createdByAdminId ? '#' + a.createdByAdminId : '—'))}</td>
               <td>${a.pinned ? '<span class="badge on">置顶</span>' : '—'}</td>
               <td>${Number(a.sortOrder || 0)}</td>
               <td>${esc(a.dateText || '')}</td>
@@ -7458,7 +7644,7 @@
                 <button type="button" class="ghost" data-del-act="${a.id}" ${locked ? 'disabled title="已有人报名，不可删除"' : ''}>删除</button>
               </td>
             </tr>`
-          }).join('') || '<tr><td colspan="13">暂无活动</td></tr>'}
+          }).join('') || '<tr><td colspan="14">暂无活动</td></tr>'}
           </tbody>
         </table></div>
         <p class="muted">共 ${Number(data.total || 0)} 场 · 已有人报名不可删除 · 下架后小程序不可见</p>`
@@ -7965,15 +8151,23 @@
     let voteEntryMeta = { id: 0, title: '' }
 
     async function loadVotes() {
+      await ensureBendOrgFilters()
       const panel = document.getElementById('view-votes')
       if (panel) panel.querySelectorAll('.subview').forEach((s) => s.classList.toggle('active', s.dataset.sub === 'list'))
       const q = (document.getElementById('voteQ') || {}).value || ''
-      const data = await api(`/api/traffic/v1/admin/votes?q=${encodeURIComponent(String(q).trim())}&page=1&pageSize=50`)
+      const params = new URLSearchParams({
+        q: String(q).trim(),
+        page: '1',
+        pageSize: '50',
+      })
+      const orgIds = getOrgMsIds('voteOrgMs')
+      if (orgIds) params.set('organizationIds', orgIds)
+      const data = await api(`/api/traffic/v1/admin/votes?${params.toString()}`)
       const box = document.getElementById('voteTable')
       if (!box) return
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>状态</th><th>活动审核</th><th>报名/票/浏览</th><th>待审投稿</th><th>时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>创建组织</th><th>创建账号名称</th><th>状态</th><th>活动审核</th><th>报名/票/浏览</th><th>待审投稿</th><th>时间</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((c) => {
             const audit = c.auditStatus || 'approved'
             const auditLab = audit === 'pending' ? '待审' : audit === 'rejected' ? '已拒' : '已通过'
@@ -7983,6 +8177,8 @@
               <td>${c.id}</td>
               <td>${c.coverUrl ? `<img src="${esc(c.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
               <td><b>${esc(c.title)}</b><div class="muted">创建者#${c.ownerUserId || 0}</div></td>
+              <td>${esc(c.organizationName || (c.organizationId ? '#' + c.organizationId : '—'))}</td>
+              <td>${esc(c.createdByAdminName || (c.createdByAdminId ? '#' + c.createdByAdminId : '—'))}</td>
               <td><span class="badge ${c.status === 'on' ? 'on' : 'off'}">${esc(c.status)} · ${esc(c.phaseText || '')}</span></td>
               <td><span class="badge ${auditBadge}">${esc(auditLab)}</span></td>
               <td>${Number(c.entryCount || 0)} / ${Number(c.voteCount || 0)} / ${Number(c.viewCount || 0)}</td>
@@ -7998,7 +8194,7 @@
                 <button type="button" class="danger" data-vote-del="${c.id}" data-vote-title="${esc(c.title || '')}">删除</button>
               </td>
             </tr>`
-          }).join('') || '<tr><td colspan="9">暂无投票活动</td></tr>'}
+          }).join('') || '<tr><td colspan="11">暂无投票活动</td></tr>'}
           </tbody></table></div>
         <p class="muted">共 ${Number(data.total || 0)} 场 · 用户自建须「通过」后才进公开列表 · 删除会同时清掉选手和投票记录</p>`
       box.querySelectorAll('[data-vote-edit]').forEach((b) => {

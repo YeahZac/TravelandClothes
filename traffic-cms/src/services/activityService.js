@@ -870,11 +870,12 @@ function listRecommend(excludeId, limit = 6) {
   return rows.map((r) => mapActivityListItem(r))
 }
 
-function listAdmin({ q = '', page = 1, pageSize = 30, actor = null } = {}) {
+function listAdmin({ q = '', page = 1, pageSize = 30, actor = null, organizationIds = '' } = {}) {
   ensureSchema()
   const where = []
   const args = []
-  const scope = orgScopeWhere(actor)
+  const cmsAuth = require('./cmsAuthService')
+  const scope = cmsAuth.organizationFilterWhere(actor, organizationIds)
   if (scope.sql) {
     where.push(scope.sql)
     args.push(...scope.args)
@@ -905,18 +906,15 @@ function listAdmin({ q = '', page = 1, pageSize = 30, actor = null } = {}) {
     pageSize: ps,
     list: rows.map((r) => {
       const regTotal = regTotalAll(r.id)
-      let organizationName = ''
-      try {
-        const org = require('./cmsAuthService').getOrganizationById(r.organization_id)
-        organizationName = (org && org.name) || ''
-      } catch (_) {}
+      const createdByAdminId = Number(r.created_by_admin_id) || 0
       return {
         ...mapActivityListItem(r, { forAdmin: true }),
         status: r.status,
         organizerName: r.organizer_name || '',
         organizationId: Number(r.organization_id) || 0,
-        organizationName,
-        createdByAdminId: Number(r.created_by_admin_id) || 0,
+        organizationName: cmsAuth.getOrganizationNameById(r.organization_id) || '',
+        createdByAdminId,
+        createdByAdminName: cmsAuth.getAdminLabelById(createdByAdminId) || '',
         updatedAt: r.updated_at || '',
         regTotal,
         hasRegistrations: regTotal > 0,
@@ -2630,12 +2628,14 @@ function listTradeOrdersAdmin({
   payStatus = '',
   orderStatus = '',
   q = '',
+  organizationIds = '',
 } = {}) {
   ensureSchema()
   const d = db()
   const where = [`ar.order_no <> ''`]
   const args = []
-  const scope = orgScopeWhere(actor, { alias: 'a' })
+  const cmsAuth = require('./cmsAuthService')
+  const scope = cmsAuth.organizationFilterWhere(actor, organizationIds, { alias: 'a' })
   if (scope.sql) {
     where.push(scope.sql)
     args.push(...scope.args)
@@ -2690,7 +2690,7 @@ function listTradeOrdersAdmin({
       `SELECT ar.id AS registration_id, ar.activity_id, ar.user_id, ar.order_no, ar.ticket_names,
               ar.qty AS reg_qty, ar.pay_cash_cent AS reg_pay_cash_cent, ar.pay_status AS reg_pay_status,
               ar.audit_status, ar.verify_status, ar.created_at AS reg_created_at,
-              a.title AS activity_title, a.organization_id,
+              a.title AS activity_title, a.organization_id, a.created_by_admin_id,
               r.id AS order_id, r.status AS order_status, r.pay_status AS order_pay_status,
               r.pay_cash_cent AS order_pay_cash_cent, r.refund_status, r.refund_cent,
               r.wx_transaction_id, r.paid_at, r.created_at AS order_created_at, r.updated_at AS order_updated_at,
@@ -2720,12 +2720,17 @@ function listTradeOrdersAdmin({
                 ? 'pending'
                 : 'done')
     )
+    const createdByAdminId = Number(row.created_by_admin_id) || 0
+    const organizationId = Number(row.organization_id) || 0
     return {
       id: row.order_id || row.registration_id,
       registrationId: row.registration_id,
       activityId: row.activity_id,
       activityTitle: row.activity_title || '',
-      organizationId: Number(row.organization_id) || 0,
+      organizationId,
+      organizationName: cmsAuth.getOrganizationNameById(organizationId) || '',
+      createdByAdminId,
+      createdByAdminName: cmsAuth.getAdminLabelById(createdByAdminId) || '',
       userId: row.user_id,
       nickName: row.nick_name || '',
       orderNo: row.order_no || '',

@@ -664,6 +664,60 @@ function isOpsOrganizationId(organizationId) {
   return !!(org && org.isOps)
 }
 
+/** 解析 organizationIds=1,2,3 / [1,2] */
+function parseIdList(raw) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map((n) => Number(n) || 0).filter((n) => n > 0))]
+  }
+  const s = String(raw == null ? '' : raw).trim()
+  if (!s) return []
+  return [
+    ...new Set(
+      s
+        .split(/[,，\s]+/)
+        .map((x) => Number(x) || 0)
+        .filter((n) => n > 0)
+    ),
+  ]
+}
+
+/**
+ * B 端组织筛选：运营公司可多选（空=全部）；非运营强制本公司。
+ * 返回用于 SQL 的 { sql, args }；空 sql 表示不加组织过滤。
+ */
+function organizationFilterWhere(actor, organizationIds, { alias = '' } = {}) {
+  const col = alias ? `${alias}.organization_id` : 'organization_id'
+  let ids = parseIdList(organizationIds)
+  if (!actor || isOpsAdmin(actor)) {
+    if (!ids.length) return { sql: '', args: [] }
+  } else {
+    const self = Number(actor.organizationId) || 0
+    if (!self) return { sql: `${col}=0`, args: [] }
+    ids = ids.length ? ids.filter((id) => id === self) : [self]
+    if (!ids.length) ids = [self]
+  }
+  if (ids.length === 1) return { sql: `${col}=?`, args: ids }
+  return { sql: `${col} IN (${ids.map(() => '?').join(',')})`, args: ids }
+}
+
+function getAdminLabelById(adminId) {
+  const id = Number(adminId) || 0
+  if (!id) return ''
+  try {
+    ensureSchema()
+    const row = db().prepare(`SELECT display_name, username FROM cms_admin WHERE id=?`).get(id)
+    if (!row) return ''
+    return String(row.display_name || row.username || '').trim()
+  } catch (_) {
+    return ''
+  }
+}
+
+function getOrganizationNameById(organizationId) {
+  const org = getOrganizationById(organizationId)
+  return (org && org.name) || ''
+}
+
 function assertStaffActor(actor) {
   if (!actor) return
   if (actor.isSuper) return
@@ -1458,4 +1512,8 @@ module.exports = {
   creatorScopeWhere,
   assertCreatorAccess,
   parseBendCompanyModules,
+  parseIdList,
+  organizationFilterWhere,
+  getAdminLabelById,
+  getOrganizationNameById,
 }

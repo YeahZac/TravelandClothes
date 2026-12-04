@@ -3544,6 +3544,7 @@ app.get(
         q: req.query.q || '',
         page: Number(req.query.page || 1),
         pageSize: Number(req.query.pageSize || 30),
+        organizationIds: req.query.organizationIds || req.query.orgIds || '',
         actor: req.cmsAdmin,
       })
     )
@@ -3661,6 +3662,7 @@ app.get(
           q: req.query.q || '',
           payStatus: req.query.payStatus || '',
           orderStatus: req.query.orderStatus || req.query.status || '',
+          organizationIds: req.query.organizationIds || req.query.orgIds || '',
           page: Number(req.query.page || 1),
           pageSize: Number(req.query.pageSize || 30),
         })
@@ -4036,6 +4038,7 @@ app.get(
           q: req.query.q || '',
           page: Number(req.query.page || 1),
           pageSize: Number(req.query.pageSize || 30),
+          organizationIds: req.query.organizationIds || req.query.orgIds || '',
           actor: req.cmsAdmin,
         })
       )

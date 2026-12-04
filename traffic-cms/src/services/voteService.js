@@ -415,12 +415,24 @@ function mapCampaignPublic(row, { includeOwner = false } = {}) {
 
 function mapCampaignAdmin(row) {
   const pub = mapCampaignPublic(row, { includeOwner: true })
+  const createdByAdminId = Number(row.created_by_admin_id) || 0
+  const organizationId = Number(row.organization_id) || 0
+  let organizationName = ''
+  let createdByAdminName = ''
+  try {
+    const cmsAuth = require('./cmsAuthService')
+    organizationName = cmsAuth.getOrganizationNameById(organizationId) || ''
+    createdByAdminName = cmsAuth.getAdminLabelById(createdByAdminId) || ''
+  } catch (_) {}
   return {
     ...pub,
     coverUrl: mediaUrl.adminDisplayUrl(row.cover_url) || pub.coverUrl || '',
     coverUrlRaw: mediaUrl.clientMediaPath(row.cover_url) || row.cover_url || '',
     fields: parseJson(row.fields_json, defaultFieldsJson()),
-    createdByAdminId: Number(row.created_by_admin_id) || 0,
+    organizationId,
+    organizationName,
+    createdByAdminId,
+    createdByAdminName,
   }
 }
 
@@ -1083,11 +1095,11 @@ function castVote(userId, campaignId, entryId) {
 }
 
 /* —— Admin —— */
-function listAdmin({ q = '', page = 1, pageSize = 30, actor = null } = {}) {
+function listAdmin({ q = '', page = 1, pageSize = 30, actor = null, organizationIds = '' } = {}) {
   ensureSchema()
   const where = []
   const args = []
-  const scope = orgScopeWhere(actor)
+  const scope = require('./cmsAuthService').organizationFilterWhere(actor, organizationIds)
   if (scope.sql) {
     where.push(scope.sql)
     args.push(...scope.args)
