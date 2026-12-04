@@ -21,6 +21,9 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
       fail(res, 401, '请先登录主办方账号')
       return null
     }
+    try {
+      gala.touchHostToken(authToken(req))
+    } catch (_) {}
     return id
   }
 

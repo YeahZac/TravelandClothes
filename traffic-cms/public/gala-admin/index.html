@@ -1177,7 +1177,7 @@
     </div><!-- .main -->
   </div><!-- .shell -->
   <div class="toast" id="toast" role="status"></div>
-  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-03-draw-skip-confirm-v1</div>
+  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-04-keep-login-7d-v1</div>
   <div class="modal-mask" id="confirmMask" role="dialog" aria-modal="true">
     <div class="modal">
       <h3 id="confirmTitle">确认操作</h3>
@@ -1263,7 +1263,12 @@
       if (token) headers.Authorization = 'Bearer ' + token
       const res = await fetch(API + path, Object.assign({}, opts, { headers }))
       const json = await res.json().catch(() => ({}))
-      if (!res.ok || json.code) throw new Error(json.msg || ('HTTP ' + res.status))
+      if (!res.ok || json.code) {
+        const err = new Error(json.msg || ('HTTP ' + res.status))
+        err.status = res.status
+        err.code = json.code
+        throw err
+      }
       return json.data
     }
     function escapeHtml(s) {
@@ -1493,7 +1498,7 @@
       if (note) {
         note.textContent = isReg
           ? '公司名称会关联小程序后台「组织 / B端用户」，请与 /qmyx 组织同名。'
-          : '验证码 5 分钟有效；同一手机号 60 秒内请勿重复获取。'
+          : '验证码 5 分钟有效。登录成功后，同一浏览器约 7 天内可免验证码自动进入（清除站点数据或换浏览器需重新登录）。'
       }
       const btn = document.getElementById('btnLogin')
       if (btn) btn.textContent = isReg ? '注册并登录' : '登录'
@@ -1533,10 +1538,18 @@
         syncDeskChrome()
         applyDeskBrand('view-home')
         await applyRoute()
-      } catch (_) {
-        token = ''
-        localStorage.removeItem(TOKEN_KEY)
-        showView('view-login')
+      } catch (e) {
+        const st = Number(e && e.status) || 0
+        const msg = String((e && e.message) || '')
+        // 仅未授权才清登录态；网络抖动 / 临时故障保留本机 token，避免反复验证码
+        if (st === 401 || /请先登录|未登录|凭证|token/i.test(msg)) {
+          token = ''
+          localStorage.removeItem(TOKEN_KEY)
+          showView('view-login')
+          return
+        }
+        toast(msg || '网络异常，请稍后重试')
+        if (!account) showView('view-login')
       }
     }
 

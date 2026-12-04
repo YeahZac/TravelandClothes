@@ -10,7 +10,8 @@ let schemaReady = false
 const hostTokens = new Map() // token -> { accountId, expiresAt }
 const screenTokens = new Map() // token -> { eventId, accountId, expiresAt }
 
-const HOST_TTL_MS = Math.max(1, Number(process.env.GALA_HOST_TTL_DAYS || 30)) * 24 * 3600 * 1000
+/** 主办台登录态：同浏览器 localStorage 持有 token；默认 7 天（可用 GALA_HOST_TTL_DAYS 覆盖） */
+const HOST_TTL_MS = Math.max(1, Number(process.env.GALA_HOST_TTL_DAYS || 7)) * 24 * 3600 * 1000
 const SCREEN_TTL_MS = 7 * 24 * 3600 * 1000
 const SMS_TTL_MS = 5 * 60 * 1000
 const SMS_COOLDOWN_MS = 60 * 1000
@@ -576,6 +577,26 @@ function hostFromToken(token) {
   if (exp && Date.now() > exp) return null
   hostTokens.set(token, { accountId: row.account_id, expiresAt: exp || Date.now() + HOST_TTL_MS })
   return row.account_id
+}
+
+/** 访问业务接口时滑动续期，同浏览器可持续免验证码登录 */
+function touchHostToken(token) {
+  const t = String(token || '').trim()
+  if (!t) return false
+  const accountId = hostFromToken(t)
+  if (!accountId) return false
+  ensureSchema()
+  const expiresAt = new Date(Date.now() + HOST_TTL_MS).toISOString()
+  try {
+    db()
+      .prepare(`UPDATE gala_host_token SET expires_at=? WHERE token=?`)
+      .run(expiresAt, t)
+  } catch (e) {
+    console.warn('[gala] touchHostToken', e && e.message)
+    return false
+  }
+  hostTokens.set(t, { accountId, expiresAt: Date.now() + HOST_TTL_MS })
+  return true
 }
 
 function issueScreenToken(eventId, accountId) {
@@ -2044,9 +2065,11 @@ module.exports = {
   loginWithSms,
   loginWithPassword,
   loginWithWeChat,
+  touchHostToken,
+  hostFromToken,
+  issueHostToken,
   bindPhone,
   ensureDefaultPasswordHost,
-  hostFromToken,
   getAccount,
   updateAccount,
   listLoginLogs,
