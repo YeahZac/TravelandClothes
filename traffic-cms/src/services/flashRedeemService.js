@@ -8,10 +8,18 @@ const mediaUrl = require('../mediaUrl')
 const WINDOW_SEC_DEFAULT = 300
 let schemaReady = false
 let schemaReadyAsync = false
+let windowMigrated = false
+
+/** 旧默认 120 秒视为未迁移，统一升到 5 分钟；其它自定义窗口保留 */
+function normalizeWindowSec(raw) {
+  const n = Number(raw) || 0
+  if (n <= 0 || n === 120) return WINDOW_SEC_DEFAULT
+  return Math.max(30, n)
+}
 
 function endHmForHour(hour, windowSec) {
   const h = ((Number(hour) || 0) % 24 + 24) % 24
-  const win = Math.max(30, Number(windowSec) || WINDOW_SEC_DEFAULT)
+  const win = normalizeWindowSec(windowSec)
   const endMin = Math.min(59, Math.floor(win / 60))
   return `${String(h).padStart(2, '0')}:${String(endMin).padStart(2, '0')}`
 }
@@ -109,12 +117,64 @@ function ensureSchema() {
     console.warn('[flash] unique index', e && e.message)
   }
   ensureHourSlots()
+  migrateLegacyWindowSec()
   schemaReady = true
+}
+
+/** 把库里残留的 120 秒窗口批量升到 5 分钟（进程内一次） */
+function migrateLegacyWindowSec() {
+  if (windowMigrated) return
+  windowMigrated = true
+  try {
+    const d = db()
+    const rows = d.prepare(`SELECT id, hour_num, window_sec FROM flash_slot WHERE window_sec=120`).all()
+    if (!rows || !rows.length) return
+    const t = now()
+    const upd = d.prepare(`UPDATE flash_slot SET window_sec=?, end_hm=?, updated_at=? WHERE id=?`)
+    for (const r of rows) {
+      const h = Number(r.hour_num)
+      const hour = Number.isFinite(h) ? h : 0
+      upd.run(WINDOW_SEC_DEFAULT, endHmForHour(hour, WINDOW_SEC_DEFAULT), t, r.id)
+    }
+  } catch (e) {
+    windowMigrated = false
+    console.warn('[flash] migrate window_sec', e && e.message)
+  }
+}
+
+async function migrateLegacyWindowSecAsync() {
+  if (windowMigrated) return
+  try {
+    const [rows] = await dbMod.queryAsync(
+      `SELECT id, hour_num, window_sec FROM flash_slot WHERE window_sec=120`
+    )
+    if (!rows || !rows.length) {
+      windowMigrated = true
+      return
+    }
+    const t = now()
+    for (const r of rows) {
+      const h = Number(r.hour_num)
+      const hour = Number.isFinite(h) ? h : 0
+      await dbMod.queryAsync(`UPDATE flash_slot SET window_sec=?, end_hm=?, updated_at=? WHERE id=?`, [
+        WINDOW_SEC_DEFAULT,
+        endHmForHour(hour, WINDOW_SEC_DEFAULT),
+        t,
+        r.id,
+      ])
+    }
+    windowMigrated = true
+  } catch (e) {
+    console.warn('[flash] migrate window_sec async', e && e.message)
+  }
 }
 
 /** 用户侧读取专用：纯 async 建表，禁止 Node20/异步路由进入 deasync。 */
 async function ensureSchemaAsync() {
-  if (schemaReadyAsync) return
+  if (schemaReadyAsync) {
+    await migrateLegacyWindowSecAsync()
+    return
+  }
   const mysql = dbMod.DIALECT === 'mysql'
   const slotSql = mysql
     ? `CREATE TABLE IF NOT EXISTS flash_slot (
@@ -148,6 +208,7 @@ async function ensureSchemaAsync() {
       )`
   await dbMod.queryAsync(slotSql)
   await dbMod.queryAsync(logSql)
+  await migrateLegacyWindowSecAsync()
   schemaReadyAsync = true
   schemaReady = true
 }
@@ -267,8 +328,7 @@ function ensureHourSlots() {
     const prev = byHour[h]
     const startHm = `${String(h).padStart(2, '0')}:00`
     // 旧默认 120 秒 → 统一升到 5 分钟；已自定义窗口的场次保留
-    let windowSec = Number((prev && prev.window_sec) || 0) || WINDOW_SEC_DEFAULT
-    if (windowSec === 120) windowSec = WINDOW_SEC_DEFAULT
+    const windowSec = normalizeWindowSec(prev && prev.window_sec)
     const endHm = endHmForHour(h, windowSec)
     const title = (prev && prev.title) || '准点兑换'
     const tag = (prev && prev.tag) || `${h}点`
@@ -337,7 +397,7 @@ function ensureHourSlots() {
           id
         )
       } else {
-        const win = Number(hit.window_sec) === 120 ? WINDOW_SEC_DEFAULT : Number(hit.window_sec) || WINDOW_SEC_DEFAULT
+        const win = normalizeWindowSec(hit.window_sec)
         const end = endHmForHour(h, win)
         d.prepare(
           `UPDATE flash_slot SET hour_num=?, start_hm=?, end_hm=?, window_sec=?, sort_order=?,
@@ -371,7 +431,7 @@ function mapSlotAdminRow(r) {
     payCashCent: cash,
     payCashYuan: cash / 100,
     payLabel: payLabel(energy, cash),
-    windowSec: Number(r.window_sec) || WINDOW_SEC_DEFAULT,
+    windowSec: normalizeWindowSec(r.window_sec),
     dailyStock,
     usedToday,
     productStock,
@@ -458,7 +518,9 @@ function upsertSlot(body = {}) {
       return { ok: false, msg: '能量值与现金至少填写一项' }
     }
   }
-  const windowSec = Math.max(30, Number(body.windowSec) || WINDOW_SEC_DEFAULT)
+  const windowSec = normalizeWindowSec(
+    body.windowSec != null && body.windowSec !== '' ? body.windowSec : WINDOW_SEC_DEFAULT
+  )
   const dailyStock = body.dailyStock != null ? Number(body.dailyStock) : 9999
   const title = body.title || '准点兑换'
   const tag = body.tag || hourPeriodTag(hour)
@@ -605,7 +667,7 @@ function nextOpenAfter(slots, fromDate, { skipSoldOut = true } = {}) {
 function slotPayload(slot, extra = {}) {
   const card = slot.__card || productCard(slot.product_id, slot.pay_energy, slot.pay_cash_cent)
   const h = Number(slot.hour_num) || 0
-  const win = Number(slot.window_sec) || WINDOW_SEC_DEFAULT
+  const win = normalizeWindowSec(slot.window_sec)
   return {
     moduleTitle: '准点兑换',
     slotId: slot.id,
@@ -658,7 +720,7 @@ function buildCurrentFromSlots(slots, nowDate = new Date()) {
 
   // 1) 当前整点有效且仍在开兑窗口内
   if (thisSlot) {
-    const win = Number(thisSlot.window_sec) || WINDOW_SEC_DEFAULT
+    const win = normalizeWindowSec(thisSlot.window_sec)
     if (elapsedInHour < win) {
       const openAt = chinaDateAt(parts.year, parts.month, parts.day, hour, 0, 0)
       const windowEnd = new Date(openAt.getTime() + win * 1000)
@@ -812,6 +874,7 @@ async function currentAsyncUncached(nowDate = new Date()) {
       }
       return {
         ...row,
+        window_sec: normalizeWindowSec(row.window_sec),
         __noSyncStock: true,
         __availabilityByDay: availability,
         __card: {
@@ -1026,7 +1089,7 @@ function mapSlotGiftCard(r) {
   const hour = Number(r.hour_num) || 0
   const energy = Number(r.pay_energy) || 0
   const cash = Number(r.pay_cash_cent) || 0
-  const win = Number(r.window_sec) || WINDOW_SEC_DEFAULT
+  const win = normalizeWindowSec(r.window_sec)
   const winMin = Math.max(1, Math.round(win / 60))
   const openHm = r.start_hm || `${String(hour).padStart(2, '0')}:00`
   const imageUrl = mediaUrl.clientMediaPath(r.product_image_url) || ''

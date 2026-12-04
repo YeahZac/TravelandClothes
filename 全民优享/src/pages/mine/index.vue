@@ -73,11 +73,17 @@
 
       <ModuleRenderer v-for="mod in noteMods" :key="'n-' + mod.id" :mod="mod" />
 
-      <ShareEntry />
       <view class="auth-box">
         <button v-if="!loggedIn" class="login-cta" @click="goLogin">微信授权</button>
         <button v-else class="logout-cta" @click="onLogout">退出登录</button>
       </view>
+
+      <!-- 能量规则说明 + 分享入口：仅个人中心最底部 -->
+      <view class="rules-foot" @click="goEnergyRules">
+        <text class="rules-t">能量值是营销积分，不可提现 / 转赠 / 兑红包</text>
+        <text class="rules-link">规则说明 ›</text>
+      </view>
+      <ShareEntry />
     </view>
     <RewardPopup />
     <LoginSheet />
@@ -86,7 +92,7 @@
       <view class="sheet" @click.stop>
         <text class="sheet-t">修改资料</text>
         <text class="sheet-sub">可重新点选微信头像/昵称，或自行修改展示信息</text>
-        <button class="avatar-btn" open-type="chooseAvatar" @chooseavatar="onEditAvatar">
+        <button class="avatar-btn" open-type="chooseAvatar" hover-class="avatar-btn-hover" @chooseavatar="onEditAvatar">
           <image
             v-if="editAvatar && (editAvatar.startsWith('wxfile://') || editAvatar.startsWith('http://tmp') || editAvatar.startsWith('http://usr'))"
             class="sheet-av"
@@ -99,7 +105,7 @@
             :src="editAvatar || session.user.avatarUrl || '/static/ui/ico-invite.png'"
             mode="aspectFill"
           />
-          <text class="sheet-hint">更换头像</text>
+          <text class="sheet-hint">点击头像可更换</text>
         </button>
         <view class="sheet-row">
           <text class="sheet-lab">昵称</text>
@@ -222,6 +228,13 @@ const serviceLinks = computed(() => {
       sub: '电子票 / 核销码',
       icon: 'ticket',
       onTap: () => goMyActs(),
+    },
+    {
+      key: 'myVotes',
+      title: '我创建的投票',
+      sub: '管理投票 / 审核选手',
+      icon: 'lottery',
+      onTap: () => goMyVotes(),
     },
     {
       key: 'festTickets',
@@ -475,6 +488,14 @@ function goMyActs() {
   uni.navigateTo({ url: '/pages/activity/my-regs' })
 }
 
+function goMyVotes() {
+  if (!loggedIn.value) {
+    goLogin()
+    return
+  }
+  uni.navigateTo({ url: '/pages/vote/manage' })
+}
+
 function goFestTickets() {
   uni.navigateTo({ url: '/pages/festival/my-tickets' })
 }
@@ -535,7 +556,7 @@ async function onLogout() {
 }
 
 async function reloadMine() {
-  await refreshAppConfigIfNeeded()
+  await loadAppConfig(true)
   syncTabBar(4)
   if (!isLoggedIn() && !session.user.loggedIn) {
     canVerifyTicket.value = false
@@ -786,6 +807,28 @@ bindPullRefresh(reloadMine)
 .auth-box {
   margin-top: 12rpx;
 }
+.rules-foot {
+  margin-top: 20rpx;
+  padding: 20rpx 22rpx;
+  border-radius: 16rpx;
+  background: rgba(255, 255, 255, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.rules-t {
+  flex: 1;
+  font-size: 22rpx;
+  color: #6b7280;
+  line-height: 1.4;
+}
+.rules-link {
+  flex-shrink: 0;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #0f766e;
+}
 .login-cta {
   width: 100%;
   height: 88rpx;
@@ -851,23 +894,30 @@ bindPullRefresh(reloadMine)
   align-items: center;
   background: transparent;
   border: none;
-  padding: 0;
-  margin: 0 0 24rpx;
+  padding: 12rpx 24rpx 8rpx;
+  margin: 0 auto 24rpx;
   line-height: 1.2;
+  min-width: 200rpx;
 }
 .avatar-btn::after {
   border: none;
+}
+.avatar-btn-hover {
+  opacity: 0.86;
 }
 .sheet-av {
   width: 128rpx;
   height: 128rpx;
   border-radius: 50%;
   background: #f3f0ea;
+  pointer-events: none;
 }
 .sheet-hint {
   margin-top: 12rpx;
   font-size: 22rpx;
-  color: var(--ink-3);
+  color: #2f6bff;
+  font-weight: 600;
+  pointer-events: none;
 }
 .sheet-row {
   display: flex;

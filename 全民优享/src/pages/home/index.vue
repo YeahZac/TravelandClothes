@@ -31,7 +31,6 @@
       <ModuleRenderer v-for="mod in checkinMods" :key="'c-' + mod.id" :mod="mod" />
       <ModuleRenderer v-for="mod in feedMods" :key="'a-' + mod.id" :mod="mod" />
       <ModuleRenderer v-for="mod in restMods" :key="'r-' + mod.id" :mod="mod" />
-      <ShareEntry />
     </view>
     <view class="safe" />
     <RewardPopup />
@@ -50,18 +49,20 @@ import RewardPopup from '../../components/RewardPopup.vue'
 import HomeEntryPopup from '../../components/HomeEntryPopup.vue'
 import EnergyDeltaFx from '../../components/EnergyDeltaFx.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
-import ShareEntry from '../../components/ShareEntry.vue'
 import { appConfig, pageModules, refreshAppConfigIfNeeded, loadAppConfig } from '../../store/appConfig.js'
 import { session } from '../../store/session.js'
 import { openLink } from '../../utils/navigate.js'
 import { syncTabBar } from '../../utils/tabbar.js'
 import { usePageShare } from '../../utils/share.js'
 import { getStatusBarHeight } from '../../utils/systemInfo.js'
-import { isLoggedIn } from '../../api/auth.js'
+import { authEpoch, isLoggedIn } from '../../api/auth.js'
 
-const displayEnergy = computed(() =>
-  isLoggedIn() ? Number(session.user.energy || session.user.points || 0) || 0 : 0
-)
+const displayEnergy = computed(() => {
+  void session.authEpoch
+  void authEpoch.value
+  const ok = !!session.user.loggedIn || isLoggedIn()
+  return ok ? Number(session.user.energy || session.user.points || 0) || 0 : 0
+})
 
 usePageShare({ channel: 'share_home' })
 

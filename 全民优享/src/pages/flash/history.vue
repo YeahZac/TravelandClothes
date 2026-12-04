@@ -40,7 +40,6 @@
 
     <view v-if="!loading && !list.length" class="empty">暂无启用的整点礼品，请先在后台配置</view>
     <view v-if="loading" class="empty">加载中…</view>
-    <ShareEntry />
   </view>
 </template>
 
@@ -51,7 +50,6 @@ import { request, USE_REMOTE } from '../../api/request.js'
 import { resolvePayMix } from '../../utils/payMix.js'
 import CmsImage from '../../components/CmsImage.vue'
 import PriceMix from '../../components/PriceMix.vue'
-import ShareEntry from '../../components/ShareEntry.vue'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
 import { usePageShare } from '../../utils/share.js'
 import { safeShowToast } from '../../utils/safeUi.js'

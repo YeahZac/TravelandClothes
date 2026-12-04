@@ -37,7 +37,6 @@
         </view>
       </view>
     </view>
-    <ShareEntry />
   </view>
 </template>
 
@@ -56,7 +55,6 @@ import { applyWalletEnergy, flashEnergyDelta } from '../../utils/energyFx.js'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
 import { resolveLinkEntryTitle, LINK_TITLE_FALLBACK } from '../../utils/entrySlots.js'
 import { usePageShare } from '../../utils/share.js'
-import ShareEntry from '../../components/ShareEntry.vue'
 
 usePageShare({ channel: 'share_steps' })
 

@@ -3,11 +3,17 @@
     <view class="sky" :style="{ paddingTop: statusBar + 'px' }">
       <view class="body">
         <ModuleRenderer v-for="mod in modules" :key="mod.id" :mod="mod" />
-        <view class="rules-foot" @click="goEnergyRules">
-          <text class="rules-t">能量值是营销积分，不可提现 / 转赠 / 兑红包</text>
-          <text class="rules-link">规则说明 ›</text>
+        <!-- #ifdef MP-WEIXIN -->
+        <view class="ad-foot">
+          <!-- unit-id 须字面量，勿 props 绑定 -->
+          <ad-custom
+            unit-id="adunit-186f7c784882352b"
+            @load="onTaskAdLoad"
+            @error="onTaskAdError"
+            @close="onTaskAdClose"
+          />
         </view>
-        <ShareEntry />
+        <!-- #endif -->
       </view>
     </view>
     <RewardPopup />
@@ -21,13 +27,11 @@ import { onShow } from '@dcloudio/uni-app'
 import ModuleRenderer from '../../components/modules/ModuleRenderer.vue'
 import RewardPopup from '../../components/RewardPopup.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
-import ShareEntry from '../../components/ShareEntry.vue'
 import { pageModules, refreshAppConfigIfNeeded, loadAppConfig } from '../../store/appConfig.js'
 import { syncTabBar } from '../../utils/tabbar.js'
 import { usePageShare } from '../../utils/share.js'
 import { getStatusBarHeight } from '../../utils/systemInfo.js'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
-import { goEnergyRules } from '../../utils/energyRulesCopy.js'
 
 usePageShare({ channel: 'share_energy' })
 
@@ -35,13 +39,24 @@ const statusBar = ref(getStatusBarHeight(20))
 
 const modules = computed(() => pageModules('energy'))
 
+function onTaskAdLoad() {
+  console.log('[ad] energy tab custom load')
+}
+function onTaskAdError(err) {
+  console.error('[ad] energy tab custom error', err)
+}
+function onTaskAdClose() {
+  console.log('[ad] energy tab custom close')
+}
+
 onShow(async () => {
   await refreshAppConfigIfNeeded()
   syncTabBar(3)
 })
 
 bindPullRefresh(async () => {
-  await refreshAppConfigIfNeeded()
+  // 下拉强制 bootstrap，并驱动页内模块重拉
+  await loadAppConfig(true)
   syncTabBar(3)
 })
 </script>
@@ -62,26 +77,8 @@ bindPullRefresh(async () => {
   flex-direction: column;
   gap: var(--mod-gap);
 }
-.rules-foot {
+.ad-foot {
   margin-top: 8rpx;
-  padding: 20rpx 22rpx;
-  border-radius: 16rpx;
-  background: rgba(255, 255, 255, 0.72);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
-}
-.rules-t {
-  flex: 1;
-  font-size: 22rpx;
-  color: #6b7280;
-  line-height: 1.4;
-}
-.rules-link {
-  flex-shrink: 0;
-  font-size: 22rpx;
-  font-weight: 700;
-  color: #0f766e;
+  margin-bottom: 24rpx;
 }
 </style>

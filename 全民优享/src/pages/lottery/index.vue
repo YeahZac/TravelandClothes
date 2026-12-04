@@ -46,14 +46,16 @@
         >
           <view class="wheel-inner-ring" />
           <view v-for="(p, i) in pool" :key="p.id" class="slice-lab" :style="prizeStyle(i)">
-            <CmsImage
-              class="prize-ico"
-              :src="p.imageUrl || ''"
-              mode="aspectFill"
-              placeholder="/static/ui/ico-gift.jpg"
-              :show-placeholder="true"
-            />
-            <text class="prize-lab">{{ shortName(p.name) }}</text>
+            <view class="prize-pin">
+              <CmsImage
+                class="prize-ico"
+                :src="p.imageUrl || ''"
+                mode="aspectFill"
+                placeholder="/static/ui/ico-gift.jpg"
+                :show-placeholder="true"
+              />
+              <text class="prize-lab">{{ shortName(p.name) }}</text>
+            </view>
           </view>
         </view>
 
@@ -78,7 +80,6 @@
         <text class="hint-link" @click="goLegalDoc('tos')">用户服务协议 ›</text>
         <text class="hint-link" @click="goMineRecords">中奖与兑换 ›</text>
       </view>
-      <ShareEntry compact />
     </view>
 
     <LotteryWinModal
@@ -104,7 +105,10 @@
 
 <script setup>
 import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onReady, onShow } from '@dcloudio/uni-app'
+import { bindPullRefresh } from '../../utils/pullRefresh.js'
+import { AD_UNITS } from '../../config/adUnits.js'
+import { ensureInterstitialAd, showInterstitialAd } from '../../utils/interstitialAd.js'
 import { usePageShare } from '../../utils/share.js'
 import { lotteryPool as mockPool } from '../../mock/data.js'
 import { session, spinLottery } from '../../store/session.js'
@@ -126,7 +130,6 @@ import EnergyDeltaFx from '../../components/EnergyDeltaFx.vue'
 import LotteryWinModal from '../../components/LotteryWinModal.vue'
 import GameFeedbackModal from '../../components/GameFeedbackModal.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
-import ShareEntry from '../../components/ShareEntry.vue'
 import { ENERGY_RULE_LINES, goEnergyRules, goLegalDoc } from '../../utils/energyRulesCopy.js'
 import { safeShowToast } from '../../utils/safeUi.js'
 
@@ -203,6 +206,8 @@ const todayLeft = ref(null)
 let pendingResult = null
 let beadTimer = null
 let spinRaf = null
+let cruiseRaf = null
+let cruiseActive = false
 let beadIntervalMs = 90
 
 const energyBal = computed(
@@ -281,9 +286,8 @@ function beadOn(i) {
 function prizeStyle(i) {
   const n = pool.value.length || 1
   const mid = -90 + (i + 0.5) * (360 / n)
-  const radius = n <= 6 ? LABEL_R : n <= 10 ? LABEL_R + 10 : LABEL_R + 20
   return {
-    transform: `rotate(${mid}deg) translateY(-${radius}rpx) rotate(${-mid}deg)`,
+    transform: `rotate(${mid}deg) translateY(-${LABEL_R}rpx) rotate(${-mid}deg)`,
   }
 }
 
@@ -305,14 +309,44 @@ function stopBeadChase() {
 }
 
 function stopSpinRaf() {
+  cruiseActive = false
+  if (cruiseRaf != null) {
+    clearTimeout(cruiseRaf)
+    cruiseRaf = null
+  }
   if (spinRaf != null) {
     clearTimeout(spinRaf)
     spinRaf = null
   }
 }
 
-/** 多段悬念：加速 → 高速匀速 → 长减速贴目标 */
-function animateWheelTo(targetDeg, { duration = 4800 } = {}) {
+/** 等待开奖时高速匀速转，避免「先停一下再转」 */
+function startWheelCruise(speedDegPerFrame = 16) {
+  stopSpinRaf()
+  cruiseActive = true
+  beadIntervalMs = 70
+  const tick = () => {
+    if (!cruiseActive) return
+    rotate.value += speedDegPerFrame
+    cruiseRaf = setTimeout(tick, 16)
+  }
+  tick()
+}
+
+function stopWheelCruise() {
+  cruiseActive = false
+  if (cruiseRaf != null) {
+    clearTimeout(cruiseRaf)
+    cruiseRaf = null
+  }
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)))
+}
+
+/** 一次连续：由快到慢落到目标角度（纯 ease-out，无中段停顿） */
+function animateWheelTo(targetDeg, { duration = 4200 } = {}) {
   return new Promise((resolve) => {
     stopSpinRaf()
     const start = rotate.value
@@ -320,23 +354,12 @@ function animateWheelTo(targetDeg, { duration = 4800 } = {}) {
     const t0 = Date.now()
     const step = () => {
       const t = Math.min(1, (Date.now() - t0) / duration)
-      let e
-      if (t < 0.15) {
-        const u = t / 0.15
-        e = 0.18 * u * u
-      } else if (t < 0.55) {
-        const u = (t - 0.15) / 0.4
-        e = 0.18 + 0.42 * u
-      } else {
-        const u = (t - 0.55) / 0.45
-        const ease = 1 - Math.pow(1 - u, 3)
-        e = 0.6 + 0.4 * ease
-      }
+      // easeOutQuint：前段很快，后段明显放慢贴结果
+      const e = 1 - Math.pow(1 - t, 5)
       rotate.value = start + delta * e
-      // 灯珠节奏随进度：高速密、减速稀
-      if (t < 0.55) beadIntervalMs = 45
-      else if (t < 0.85) beadIntervalMs = 80
-      else beadIntervalMs = 140
+      if (t < 0.45) beadIntervalMs = 70
+      else if (t < 0.75) beadIntervalMs = 110
+      else beadIntervalMs = 180
       if (t >= 1) {
         rotate.value = targetDeg
         spinRaf = null
@@ -377,7 +400,7 @@ function isPublicSafeLines(lines) {
   return !lines.some((l) => leak.test(String(l || '')))
 }
 
-async function loadRules() {
+async function loadRules(opts = {}) {
   const fromBoot = appConfig.lotteryRules || (appConfig.config && appConfig.config.lotteryRules)
   if (fromBoot) {
     applyQuota(fromBoot)
@@ -385,7 +408,9 @@ async function loadRules() {
   }
   if (USE_REMOTE) {
     try {
-      const data = await request('/api/traffic/v1/lottery/rules')
+      const data = await request('/api/traffic/v1/lottery/rules', {
+        ...(opts.force ? { noCache: true } : {}),
+      })
       if (data) {
         applyQuota(data)
         const lines = isPublicSafeLines(data.lines) ? withEnergyRuleLines(data.lines) : []
@@ -417,6 +442,22 @@ function applyNavTitle() {
 }
 
 let rulesLoadedAt = 0
+let interstitialShown = false
+
+onLoad(() => {
+  // 预创建插屏实例（官方：onLoad 中 create）
+  ensureInterstitialAd(AD_UNITS.lotteryInterstitial)
+})
+
+onReady(() => {
+  // 进入抽奖页后展示一次插屏；失败不打断玩法
+  if (interstitialShown) return
+  interstitialShown = true
+  setTimeout(() => {
+    showInterstitialAd(AD_UNITS.lotteryInterstitial).catch(() => {})
+  }, 400)
+})
+
 onMounted(() => {
   applyNavTitle()
   loadRules().finally(() => {
@@ -430,6 +471,11 @@ onShow(() => {
   loadRules().finally(() => {
     rulesLoadedAt = Date.now()
   })
+})
+bindPullRefresh(async () => {
+  applyNavTitle()
+  await loadRules({ force: true })
+  rulesLoadedAt = Date.now()
 })
 onUnmounted(() => {
   stopBeadChase()
@@ -462,7 +508,8 @@ function targetRotate(index) {
   const mid = -90 + (index + 0.5) * per
   const base = ((rotate.value % 360) + 360) % 360
   const need = (((-mid - base) % 360) + 360) % 360
-  const loops = 6 + Math.floor(Math.random() * 2)
+  // 减速段需足够圈数，才有「由快到慢」的观感
+  const loops = 5 + Math.floor(Math.random() * 2)
   return rotate.value + loops * 360 + need
 }
 
@@ -548,9 +595,9 @@ async function onSpin() {
   startBeadChase()
   await nextTick()
 
-  // 先空转制造悬念，同时请求开奖
-  const teaseTarget = rotate.value + 360 * 3 + Math.random() * 120
-  const teasePromise = animateWheelTo(teaseTarget, { duration: 1600 })
+  // 点抽即高速匀速转，并行请求开奖；结果回来后一次减速落到奖格（无中途停顿）
+  const cruiseStartedAt = Date.now()
+  startWheelCruise(18)
 
   let r
   let apiErr = ''
@@ -598,7 +645,10 @@ async function onSpin() {
     r = null
   }
 
-  await teasePromise
+  // 接口太快时至少空转一会儿，再进入减速段
+  const minCruiseMs = 900
+  await sleepMs(minCruiseMs - (Date.now() - cruiseStartedAt))
+  stopWheelCruise()
 
   if (r && r.ok) {
     const idx = indexForPrize(r.prize)
@@ -610,8 +660,8 @@ async function onSpin() {
     return
   }
 
-  // 失败：短减速停住，不弹未中奖
-  await animateWheelTo(rotate.value + 180, { duration: 900 })
+  // 失败：从当前高速平滑短减速停住，不弹未中奖
+  await animateWheelTo(rotate.value + 240, { duration: 1100 })
   spinning.value = false
   stopBeadChase()
   const failMsg = apiErr || (r && r.msg) || '抽奖失败'
@@ -766,30 +816,38 @@ async function onSpin() {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 150rpx;
-  margin-left: -75rpx;
-  margin-top: -78rpx;
+  width: 0;
+  height: 0;
+  z-index: 3;
+}
+.prize-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 132rpx;
+  margin-left: -66rpx;
+  margin-top: -34rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6rpx;
-  z-index: 3;
 }
 .prize-ico {
   width: 68rpx;
   height: 68rpx;
+  flex-shrink: 0;
   border-radius: 16rpx;
   background: rgba(255, 255, 255, 0.95);
   overflow: hidden;
   box-shadow: 0 6rpx 14rpx rgba(0, 0, 0, 0.28);
 }
 .prize-lab {
+  width: 132rpx;
+  margin-top: 6rpx;
   font-size: 20rpx;
   font-weight: 800;
   color: #fde68a;
   text-align: center;
   line-height: 1.2;
-  max-width: 140rpx;
   text-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.45);
 }
 .hub {
