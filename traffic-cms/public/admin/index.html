@@ -1678,9 +1678,12 @@
               </div>
               <div class="full act-ticket-block">
                 <h3>票种与价格</h3>
-                <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。多票种时列表价按最低价展示。</p>
+                <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。多票种时列表价按最低价展示。团购票按「最小~最大张数」购买，一单一码可分次核验。</p>
                 <div id="actTicketEditor"></div>
-                <button type="button" class="ghost" id="btnActAddTicket" style="margin-top:8px">+ 添加票种</button>
+                <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">
+                  <button type="button" class="ghost" id="btnActAddTicket">+ 添加票种</button>
+                  <button type="button" class="ghost" id="btnActAddGroupTicket">+ 添加团购票</button>
+                </div>
               </div>
               <div class="full"><label>服务能力（逗号分隔）</label><input id="actServices" placeholder="代售,有条件退,主办方开票" /></div>
               <div class="full">
@@ -7225,7 +7228,30 @@
     function renderActTickets() {
       const box = document.getElementById('actTicketEditor')
       if (!box) return
-      box.innerHTML = actDraftTickets.map((t, i) => `
+      box.innerHTML = actDraftTickets.map((t, i) => {
+        const isGroup = String(t.ticketKind || '') === 'group' || !!t.isGroup
+        if (isGroup) {
+          const minQ = Math.max(1, Number(t.groupMinQty) || 1)
+          const maxQ = Math.max(minQ, Number(t.groupMaxQty) || minQ)
+          return `
+        <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px;background:#fffaf5">
+          <div class="full muted" style="font-size:12px;margin:0">团购票 #${i + 1}</div>
+          <div><label>团购票名称</label><input data-at="${i}" data-k="name" value="${esc(t.name || '')}" /></div>
+          <div><label>团购票价格(元，0=免费)</label><input data-at="${i}" data-k="priceYuan" type="number" min="0" step="0.01" value="${Number(t.priceYuan) || 0}" /></div>
+          <div><label>最小团购数量</label><input data-at="${i}" data-k="groupMinQty" type="number" min="1" value="${minQ}" /></div>
+          <div><label>最大团购数量</label><input data-at="${i}" data-k="groupMaxQty" type="number" min="1" value="${maxQ}" /></div>
+          <div><label>是否需要主办方审核</label>
+            <select data-at="${i}" data-k="needAudit">
+              <option value="0" ${t.needAudit ? '' : 'selected'}>否</option>
+              <option value="1" ${t.needAudit ? 'selected' : ''}>是</option>
+            </select>
+          </div>
+          <div><label>库存数量</label><input data-at="${i}" data-k="stock" type="number" value="${Number(t.stock) || 9999}" /></div>
+          ${t.needAudit ? `<div class="full"><label>审核提示（小程序票种下展示）</label><input data-at="${i}" data-k="auditHint" value="${esc(t.auditHint || '订购此票种需要主办方审核')}" placeholder="订购此票种需要主办方审核" /></div>` : ''}
+          <div><button type="button" class="ghost" data-del-at="${i}">删除</button></div>
+        </div>`
+        }
+        return `
         <div class="form-grid" style="border:1px solid var(--line,#e8e4dc);padding:10px;border-radius:10px;margin-bottom:8px">
           <div><label>名称</label><input data-at="${i}" data-k="name" value="${esc(t.name || '')}" /></div>
           <div><label>价格(元，0=免费)</label><input data-at="${i}" data-k="priceYuan" type="number" min="0" step="0.01" value="${Number(t.priceYuan) || 0}" /></div>
@@ -7238,7 +7264,8 @@
           <div><label>库存</label><input data-at="${i}" data-k="stock" type="number" value="${Number(t.stock) || 9999}" /></div>
           ${t.needAudit ? `<div class="full"><label>审核提示（小程序票种下展示）</label><input data-at="${i}" data-k="auditHint" value="${esc(t.auditHint || '订购此票种需要主办方审核')}" placeholder="订购此票种需要主办方审核" /></div>` : ''}
           <div><button type="button" class="ghost" data-del-at="${i}">删除</button></div>
-        </div>`).join('') || '<p class="muted">暂无票种，请添加</p>'
+        </div>`
+      }).join('') || '<p class="muted">暂无票种，请添加</p>'
       box.querySelectorAll('[data-at]').forEach((el) => {
         el.onchange = el.oninput = () => {
           const i = Number(el.dataset.at)
@@ -7251,8 +7278,16 @@
             renderActTickets()
             return
           }
-          if (k === 'priceYuan' || k === 'stock') actDraftTickets[i][k] = Number(el.value) || 0
-          else actDraftTickets[i][k] = el.value
+          if (k === 'priceYuan' || k === 'stock' || k === 'groupMinQty' || k === 'groupMaxQty') {
+            actDraftTickets[i][k] = Number(el.value) || 0
+            if (k === 'groupMinQty' || k === 'groupMaxQty') {
+              const minQ = Math.max(1, Number(actDraftTickets[i].groupMinQty) || 1)
+              let maxQ = Math.max(1, Number(actDraftTickets[i].groupMaxQty) || minQ)
+              if (maxQ < minQ) maxQ = minQ
+              actDraftTickets[i].groupMinQty = minQ
+              actDraftTickets[i].groupMaxQty = maxQ
+            }
+          } else actDraftTickets[i][k] = el.value
           if (k === 'name') renderActFields()
         }
       })
@@ -7859,7 +7894,7 @@
         document.getElementById('actStatus').value = 'on'
         document.getElementById('actOrgFans').value = '0'
         document.getElementById('actServices').value = '代售,有条件退,主办方开票'
-        actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999 }]
+        actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999, ticketKind: 'normal', groupMinQty: 1, groupMaxQty: 1 }]
         actDraftFields = [
           {
             key: 'name',
@@ -7912,7 +7947,12 @@
       document.getElementById('actContactQr').value = a.contactQrUrl || ''
       document.getElementById('actContactName').value = a.contactName || ''
       document.getElementById('actContactHint').value = a.contactHint || ''
-      actDraftTickets = (a.tickets || []).map((t) => ({ ...t }))
+      actDraftTickets = (a.tickets || []).map((t) => ({
+        ...t,
+        ticketKind: t.ticketKind === 'group' || t.isGroup ? 'group' : 'normal',
+        groupMinQty: Math.max(1, Number(t.groupMinQty) || 1),
+        groupMaxQty: Math.max(1, Number(t.groupMaxQty) || Number(t.groupMinQty) || 1),
+      }))
       actDraftFields = (a.formFields || []).map((f, i) => ({
         ...f,
         options: Array.isArray(f.options) ? f.options.slice() : [],
@@ -8613,7 +8653,31 @@
         }
       })
     document.getElementById('btnActAddTicket') && (document.getElementById('btnActAddTicket').onclick = () => {
-      actDraftTickets.push({ name: '', priceYuan: 0, needAudit: false, auditHint: '订购此票种需要主办方审核', stock: 9999 })
+      actDraftTickets.push({
+        name: '',
+        priceYuan: 0,
+        needAudit: false,
+        auditHint: '订购此票种需要主办方审核',
+        stock: 9999,
+        ticketKind: 'normal',
+        groupMinQty: 1,
+        groupMaxQty: 1,
+      })
+      renderActTickets()
+      renderActFields()
+    })
+    document.getElementById('btnActAddGroupTicket') && (document.getElementById('btnActAddGroupTicket').onclick = () => {
+      actDraftTickets.push({
+        name: '',
+        priceYuan: 0,
+        needAudit: false,
+        auditHint: '订购此票种需要主办方审核',
+        stock: 9999,
+        ticketKind: 'group',
+        isGroup: true,
+        groupMinQty: 2,
+        groupMaxQty: 10,
+      })
       renderActTickets()
       renderActFields()
     })

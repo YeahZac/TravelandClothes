@@ -8,7 +8,8 @@
       <text class="title">{{ reg.activityTitle }}</text>
       <text class="line">⏱ {{ reg.timeText }}</text>
       <text class="line">📍 {{ reg.address }}</text>
-      <text class="line">票种 {{ reg.ticketNames }} ×{{ reg.qty }}</text>
+      <text class="line">票种 {{ reg.ticketTypeLabel || (reg.isGroup ? '团购票' : '普通票') }} · {{ reg.ticketNames }} ×{{ reg.qty }}</text>
+      <text v-if="reg.isGroup && reg.remainingQty > 0 && reg.verifiedQty > 0" class="line remain">剩余未核验 {{ reg.remainingQty }} 张</text>
       <text class="price">{{ reg.priceText }}</text>
       <view class="audit-box">
         <text class="audit-lab">审核状态</text>
@@ -26,16 +27,36 @@
       class="qr-box pass-box"
       :class="{ muted: stampKind === 'used' || stampKind === 'expired' }"
     >
-      <text class="pass-t">入场电子票</text>
-      <view class="qr-frame">
-        <image class="qr" :src="reg.qrImageUrl" mode="aspectFit" show-menu-by-longpress />
-        <TicketQrStamp :kind="stampKind" />
+      <text class="pass-t">{{ reg.isGroup ? '入场电子票 · 团购票' : '入场电子票' }}</text>
+      <swiper
+        v-if="passList.length > 1"
+        class="pass-swiper"
+        :current="passIndex"
+        @change="onPassSwipe"
+      >
+        <swiper-item v-for="(p, i) in passList" :key="p.ticketNo || i">
+          <view class="pass-slide">
+            <text class="pass-idx">{{ i + 1 }} / {{ passList.length }}</text>
+            <view class="qr-frame">
+              <image class="qr" :src="p.qrImageUrl" mode="aspectFit" show-menu-by-longpress />
+              <TicketQrStamp :kind="unitStamp(p)" />
+            </view>
+            <text class="qn">票号 {{ p.ticketNo }}</text>
+            <text class="qh">{{ unitHint(p) }}</text>
+          </view>
+        </swiper-item>
+      </swiper>
+      <view v-else>
+        <view class="qr-frame">
+          <image class="qr" :src="(passList[0] && passList[0].qrImageUrl) || reg.qrImageUrl" mode="aspectFit" show-menu-by-longpress />
+          <TicketQrStamp :kind="stampKind" />
+        </view>
+        <text class="qn">票号 {{ (passList[0] && passList[0].ticketNo) || reg.ticketNo }}</text>
+        <text v-if="stampKind === 'used' && reg.verifiedAt" class="verified-tip date">{{
+          formatVerifiedAt(reg.verifiedAt)
+        }}</text>
+        <text class="qh">{{ passHint }}</text>
       </view>
-      <text class="qn">票号 {{ reg.ticketNo }}</text>
-      <text v-if="stampKind === 'used' && reg.verifiedAt" class="verified-tip date">{{
-        formatVerifiedAt(reg.verifiedAt)
-      }}</text>
-      <text class="qh">{{ passHint }}</text>
     </view>
 
     <view
@@ -95,7 +116,45 @@ const reg = ref(null)
 const recommend = ref([])
 const err = ref('')
 const paying = ref(false)
+const passIndex = ref(0)
 let regId = 0
+
+const passList = computed(() => {
+  const r = reg.value
+  if (!r) return []
+  if (Array.isArray(r.passes) && r.passes.length) return r.passes
+  if (r.qrImageUrl) {
+    return [
+      {
+        ticketNo: r.ticketNo,
+        qrImageUrl: r.qrImageUrl,
+        status: r.verifyStatus,
+        stamp: r.stamp,
+        statusLabel: r.statusLabel,
+      },
+    ]
+  }
+  return []
+})
+
+function onPassSwipe(e) {
+  passIndex.value = Number(e && e.detail && e.detail.current) || 0
+}
+
+function unitStamp(p) {
+  if (!p) return ''
+  if (p.stamp) return p.stamp
+  if (p.status === 'used') return 'used'
+  if (p.status === 'expired') return 'expired'
+  return stampKind.value
+}
+
+function unitHint(p) {
+  if (!p) return ''
+  if (p.status === 'used') return '该张已核验'
+  if (p.statusLabel) return p.statusLabel
+  return passHint.value
+}
 
 const needPay = computed(
   () =>
@@ -314,6 +373,12 @@ onShow(() => {
 .pass-box { padding: 28rpx 20rpx; background: #f8faf8; border-radius: 20rpx; }
 .pass-box.muted .qr { opacity: 0.55; filter: grayscale(0.7); }
 .pass-t { display: block; font-size: 28rpx; font-weight: 800; color: #1a1a1a; margin-bottom: 12rpx; }
+.remain { color: #c45c3e !important; font-weight: 650; }
+.pass-swiper { height: 480rpx; }
+.pass-slide { text-align: center; padding: 0 12rpx; }
+.pass-idx {
+  display: block; margin-bottom: 10rpx; font-size: 26rpx; font-weight: 700; color: #666;
+}
 .qr-frame {
   position: relative;
   width: 280rpx;

@@ -3,7 +3,7 @@
     <view class="card">
       <text class="h">活动验票</text>
       <text class="sub">扫用户报名电子票二维码，核对真伪与有效性</text>
-      <text class="note">今日（东八区）：{{ today || '—' }} · 通过后可放行；作废后为已使用不可再进。</text>
+      <text class="note">今日（东八区）：{{ today || '—' }} · 团购票可全部核验或输入本次张数；普通多张票按码逐张核验。</text>
 
       <view v-if="activities.length > 1" class="pick">
         <text class="pick-lab">选择活动</text>
@@ -19,6 +19,18 @@
       <button class="yx-btn yx-btn-orange scan" :disabled="!currentActivity" @click="scan">扫一扫验票</button>
       <input class="inp" v-model="code" placeholder="扫码或粘贴 ACT|票号|核销码（不可仅票号）" />
       <button class="yx-btn manual" :loading="busy" :disabled="!currentActivity" @click="submit(false)">确认查验</button>
+
+      <view v-if="showGroupActions" class="group-actions">
+        <text class="group-lab">团购票核验数量</text>
+        <view class="group-row">
+          <button class="yx-btn group-all" :loading="busy" @click="verifyGroupAll">全部核验（{{ remainingShown }}张）</button>
+        </view>
+        <view class="group-row">
+          <input class="inp qty" type="number" v-model="verifyCount" :placeholder="`本次核验几张（剩 ${remainingShown}）`" />
+          <button class="yx-btn group-part" :loading="busy" @click="verifyGroupPart">核验</button>
+        </view>
+      </view>
+
       <button class="yx-btn void" :loading="busy" :disabled="!currentActivity" @click="confirmVoid">标记已使用</button>
     </view>
 
@@ -26,7 +38,12 @@
       <text class="rt">{{ last.msg }}</text>
       <view v-if="last.ticket" class="ticket">
         <text class="rd strong">{{ last.ticket.activityTitle || last.ticket.ticketNames || '活动票' }}</text>
+        <text class="rd type" v-if="last.ticket.isGroup || last.ticket.ticketKind === 'group'">票种类型 · 团购票</text>
         <text class="rd">票种 · {{ last.ticket.ticketNames || '—' }} ×{{ last.ticket.qty || 1 }}</text>
+        <text v-if="last.ticket.isGroup || last.ticket.ticketKind === 'group'" class="rd">
+          核验进度 · {{ last.ticket.verifiedQty || 0 }}/{{ last.ticket.qty || 1 }}
+          <text v-if="(last.ticket.remainingQty || 0) > 0"> · 剩余 {{ last.ticket.remainingQty }} 张未核验</text>
+        </text>
         <text class="rd">状态 · {{ last.ticket.statusLabel }}</text>
         <text class="rd">出行人 · {{ last.ticket.visitor || '—' }} · {{ last.ticket.phone || '—' }}</text>
         <text class="rd mono">票号 {{ last.ticket.ticketNo }}</text>
@@ -52,9 +69,22 @@ const last = ref(null)
 const today = ref('')
 const activities = ref([])
 const actIndex = ref(0)
+const verifyCount = ref('')
 
 const activityNames = computed(() => activities.value.map((a) => a.title || `活动#${a.id}`))
 const currentActivity = computed(() => activities.value[actIndex.value] || null)
+
+const showGroupActions = computed(() => {
+  const t = last.value && last.value.ticket
+  if (!t) return false
+  if (!(t.isGroup || t.ticketKind === 'group')) return false
+  return Number(t.remainingQty || 0) > 0
+})
+
+const remainingShown = computed(() => {
+  const t = last.value && last.value.ticket
+  return Math.max(0, Number((t && t.remainingQty) || 0))
+})
 
 const resultClass = computed(() => {
   if (!last.value) return ''
@@ -66,6 +96,7 @@ const resultClass = computed(() => {
 function onPickAct(e) {
   actIndex.value = Number(e.detail.value) || 0
   last.value = null
+  verifyCount.value = ''
 }
 
 async function ensureAccess() {
@@ -100,7 +131,7 @@ onShow(() => {
   ensureAccess()
 })
 
-async function doVerify(raw, invalidate = false) {
+async function doVerify(raw, opts = {}) {
   const c = String(raw || '').trim()
   if (!c) {
     uni.showToast({ title: '请输入或扫码', icon: 'none' })
@@ -115,23 +146,37 @@ async function doVerify(raw, invalidate = false) {
   busy.value = true
   last.value = null
   try {
+    const payload = {
+      code: c,
+      activityId: act.id,
+      invalidate: !!opts.invalidate,
+    }
+    if (opts.verifyAll) payload.verifyAll = true
+    if (opts.verifyQty != null) payload.verifyQty = Number(opts.verifyQty)
     const data = await request('/api/traffic/v1/activity/verify', {
       method: 'POST',
-      data: { code: c, activityId: act.id, invalidate: !!invalidate },
+      data: payload,
     })
     last.value = {
       ok: !!(data && data.ok),
-      msg: (data && data.msg) || (invalidate ? '已处理' : '已查验'),
+      msg: (data && data.msg) || (opts.invalidate ? '已处理' : '已查验'),
       ticket: data && data.ticket,
       invalidated: !!(data && data.invalidated),
       code: data && data.code,
+      needVerifyQty: !!(data && data.needVerifyQty),
+      remainingQty: data && data.remainingQty,
+    }
+    if (last.value.ticket && (last.value.remainingQty != null) && last.value.ticket.remainingQty == null) {
+      last.value.ticket.remainingQty = last.value.remainingQty
     }
     uni.showToast({
       title: last.value.msg,
       icon: last.value.ok ? 'success' : 'none',
       duration: 2500,
     })
-    if (invalidate && last.value.ok) code.value = ''
+    if ((opts.invalidate || opts.verifyAll || opts.verifyQty != null) && last.value.ok) {
+      if (last.value.invalidated) code.value = ''
+    }
   } catch (e) {
     last.value = { ok: false, msg: (e && e.message) || '操作失败', ticket: null }
     uni.showToast({ title: (e && e.message) || '操作失败', icon: 'none' })
@@ -147,7 +192,7 @@ function scan() {
     success(res) {
       const raw = (res && (res.result || res.path)) || ''
       code.value = raw
-      doVerify(raw, false)
+      doVerify(raw, {})
     },
     fail() {
       uni.showToast({ title: '扫码取消', icon: 'none' })
@@ -160,10 +205,38 @@ function scan() {
 }
 
 function submit(invalidate) {
-  doVerify(code.value, !!invalidate)
+  doVerify(code.value, { invalidate: !!invalidate })
+}
+
+function verifyGroupAll() {
+  uni.showModal({
+    title: '全部核验？',
+    content: `将核验剩余全部 ${remainingShown.value} 张团购票。`,
+    success: (res) => {
+      if (res.confirm) doVerify(code.value, { verifyAll: true, invalidate: true })
+    },
+  })
+}
+
+function verifyGroupPart() {
+  const n = Math.floor(Number(verifyCount.value) || 0)
+  if (n <= 0) {
+    uni.showToast({ title: '请输入本次核验张数', icon: 'none' })
+    return
+  }
+  if (n > remainingShown.value) {
+    uni.showToast({ title: `不能超过剩余 ${remainingShown.value} 张`, icon: 'none' })
+    return
+  }
+  doVerify(code.value, { verifyQty: n, invalidate: true })
 }
 
 function confirmVoid() {
+  const t = last.value && last.value.ticket
+  if (t && (t.isGroup || t.ticketKind === 'group') && Number(t.remainingQty || 0) > 0) {
+    verifyGroupAll()
+    return
+  }
   uni.showModal({
     title: '标记为已使用？',
     content: '标记后该票状态变为已使用，不能再入场。',
@@ -235,6 +308,10 @@ function confirmVoid() {
   font-size: 26rpx;
   margin-bottom: 20rpx;
 }
+.inp.qty {
+  flex: 1;
+  margin-bottom: 0;
+}
 .manual {
   background: #2b2520;
   color: #fff;
@@ -245,6 +322,48 @@ function confirmVoid() {
   font-weight: 700;
   border: none;
   margin-bottom: 16rpx;
+}
+.group-actions {
+  margin-bottom: 16rpx;
+  padding: 16rpx;
+  border-radius: 16rpx;
+  background: #fff4e8;
+}
+.group-lab {
+  display: block;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #8a4b2e;
+  margin-bottom: 12rpx;
+}
+.group-row {
+  display: flex;
+  gap: 12rpx;
+  align-items: center;
+  margin-bottom: 12rpx;
+}
+.group-all {
+  flex: 1;
+  background: #c45c3e;
+  color: #fff;
+  border-radius: 40rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  border: none;
+}
+.group-part {
+  width: 160rpx;
+  background: #2b2520;
+  color: #fff;
+  border-radius: 40rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  border: none;
+  flex-shrink: 0;
 }
 .void {
   background: transparent;
@@ -296,6 +415,10 @@ function confirmVoid() {
   font-size: 28rpx;
   font-weight: 700;
   color: #1f1814;
+}
+.rd.type {
+  color: #c45c3e;
+  font-weight: 700;
 }
 .rd.mono {
   font-family: ui-monospace, Menlo, monospace;

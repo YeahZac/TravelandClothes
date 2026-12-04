@@ -12,7 +12,10 @@
       @click="toggle(t)"
     >
       <view class="t-main">
-        <text class="t-name">{{ t.name }}</text>
+        <view class="t-left">
+          <text class="t-name">{{ t.name }}</text>
+          <text v-if="isGroupTicket(t)" class="t-tag">团购票 · {{ groupRangeText(t) }}</text>
+        </view>
         <text class="t-price">{{ t.priceYuan > 0 ? ('¥' + t.priceYuan) : '免费' }}</text>
       </view>
       <view v-if="ticketNeedsAudit(t)" class="t-hint">审 {{ ticketAuditHint(t) }}</view>
@@ -21,7 +24,7 @@
 
     <view class="qty-row">
       <text>数量</text>
-      <text class="lim">每笔订单限购{{ activity.qtyLimit || 1 }}张</text>
+      <text class="lim">{{ qtyHint }}</text>
       <view class="stepper">
         <text class="sp" @click="dec">－</text>
         <text class="num">{{ qty }}</text>
@@ -35,13 +38,15 @@
     </view>
   </view>
   <view v-else class="tip">加载中…</view>
+  <LoginSheet />
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { request } from '../../api/request.js'
 import { requireAuth } from '../../utils/loginGate.js'
+import LoginSheet from '../../components/LoginSheet.vue'
 
 const activity = ref(null)
 const selected = ref([])
@@ -49,6 +54,51 @@ const qty = ref(1)
 let actId = 0
 
 const mode = computed(() => (activity.value && activity.value.ticketSelectMode) || 'single')
+
+function isGroupTicket(t) {
+  return !!(t && (t.isGroup || t.ticketKind === 'group'))
+}
+
+function groupMin(t) {
+  return Math.max(1, Number(t && t.groupMinQty) || 1)
+}
+
+function groupMax(t) {
+  const min = groupMin(t)
+  return Math.max(min, Number(t && t.groupMaxQty) || min)
+}
+
+function groupRangeText(t) {
+  const min = groupMin(t)
+  const max = groupMax(t)
+  return min === max ? `${min}张起` : `${min}~${max}张`
+}
+
+const selectedTicket = computed(() => {
+  if (!activity.value || !selected.value.length) return null
+  const tickets = activity.value.tickets || []
+  return tickets.find((x) => x.id === selected.value[0]) || null
+})
+
+const qtyBounds = computed(() => {
+  const actLim = Math.max(1, Number(activity.value && activity.value.qtyLimit) || 1)
+  const t = selectedTicket.value
+  if (t && isGroupTicket(t)) {
+    const min = groupMin(t)
+    const max = Math.min(groupMax(t), Math.max(min, actLim))
+    return { min, max }
+  }
+  return { min: 1, max: actLim }
+})
+
+const qtyHint = computed(() => {
+  const t = selectedTicket.value
+  if (t && isGroupTicket(t)) {
+    return `团购限购 ${qtyBounds.value.min}~${qtyBounds.value.max} 张`
+  }
+  return `每笔订单限购${qtyBounds.value.max}张`
+})
+
 const payText = computed(() => {
   if (!activity.value || !selected.value.length) return '免费'
   const tickets = activity.value.tickets || []
@@ -59,6 +109,16 @@ const payText = computed(() => {
   const total = unit * qty.value
   return total > 0 ? `¥${total}` : '免费'
 })
+
+watch(
+  () => [selected.value.slice(), qtyBounds.value.min, qtyBounds.value.max],
+  () => {
+    const { min, max } = qtyBounds.value
+    if (qty.value < min) qty.value = min
+    if (qty.value > max) qty.value = max
+  },
+  { deep: true }
+)
 
 function ticketNeedsAudit(t) {
   return !!(t && t.needAudit) || !!(activity.value && activity.value.needAudit)
@@ -71,6 +131,21 @@ function ticketAuditHint(t) {
 function toggle(t) {
   if (mode.value === 'single') {
     selected.value = [t.id]
+    if (isGroupTicket(t)) qty.value = groupMin(t)
+    else qty.value = Math.min(qty.value, qtyBounds.value.max) || 1
+    return
+  }
+  if (isGroupTicket(t)) {
+    // 团购票强制单选
+    selected.value = [t.id]
+    qty.value = groupMin(t)
+    return
+  }
+  // 若已选团购，换成普通票时清掉团购
+  const cur = selectedTicket.value
+  if (cur && isGroupTicket(cur)) {
+    selected.value = [t.id]
+    qty.value = 1
     return
   }
   const i = selected.value.indexOf(t.id)
@@ -79,15 +154,21 @@ function toggle(t) {
 }
 
 function dec() {
-  qty.value = Math.max(1, qty.value - 1)
+  qty.value = Math.max(qtyBounds.value.min, qty.value - 1)
 }
 function inc() {
-  const lim = Math.max(1, Number(activity.value && activity.value.qtyLimit) || 1)
-  qty.value = Math.min(lim, qty.value + 1)
+  qty.value = Math.min(qtyBounds.value.max, qty.value + 1)
 }
 
 function next() {
   if (!selected.value.length) return
+  const { min, max } = qtyBounds.value
+  if (qty.value < min) {
+    uni.showToast({ title: `至少购买 ${min} 张`, icon: 'none' })
+    qty.value = min
+    return
+  }
+  if (qty.value > max) qty.value = max
   if (!requireAuth(`/pages/activity/tickets?id=${actId}`, '请先登录后再报名')) return
   const q = encodeURIComponent(JSON.stringify({
     activityId: actId,
@@ -103,8 +184,23 @@ onLoad(async (q) => {
   try {
     const data = await request(`/api/traffic/v1/activities/${actId}`, { method: 'GET', noCache: true })
     activity.value = data.activity
-    const first = (data.activity.tickets || [])[0]
-    if (first) selected.value = [first.id]
+    const tickets = (data.activity && data.activity.tickets) || []
+    const first = tickets[0]
+    if (first) {
+      selected.value = [first.id]
+      qty.value = isGroupTicket(first) ? groupMin(first) : 1
+    }
+    // 仅一种普通票：直接进填表；团购票需确认数量，留在本页
+    if (tickets.length === 1 && first && first.id && !isGroupTicket(first)) {
+      const payload = encodeURIComponent(
+        JSON.stringify({
+          activityId: actId,
+          ticketIds: [first.id],
+          qty: 1,
+        })
+      )
+      uni.redirectTo({ url: `/pages/activity/form?payload=${payload}` })
+    }
   } catch (e) {
     uni.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
   }
@@ -123,9 +219,14 @@ onLoad(async (q) => {
   border: 2rpx solid transparent; box-shadow: 0 6rpx 20rpx rgba(0,0,0,.04);
 }
 .ticket.on { border-color: #00b37a; }
-.t-main { display: flex; justify-content: space-between; align-items: center; gap: 16rpx; }
-.t-name { font-size: 30rpx; font-weight: 650; color: #222; }
-.t-price { font-size: 36rpx; font-weight: 750; color: #00b37a; }
+.t-main { display: flex; justify-content: space-between; align-items: flex-start; gap: 16rpx; }
+.t-left { flex: 1; min-width: 0; }
+.t-name { display: block; font-size: 30rpx; font-weight: 650; color: #222; }
+.t-tag {
+  display: inline-block; margin-top: 8rpx; padding: 2rpx 12rpx; border-radius: 8rpx;
+  background: #fff4e8; color: #c45c3e; font-size: 20rpx; font-weight: 600;
+}
+.t-price { font-size: 36rpx; font-weight: 750; color: #00b37a; flex-shrink: 0; }
 .t-hint { margin-top: 12rpx; font-size: 22rpx; color: #00b37a; }
 .act-audit {
   margin: 0 0 16rpx; padding: 14rpx 16rpx; border-radius: 12rpx;

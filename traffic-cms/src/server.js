@@ -2516,6 +2516,8 @@ app.post(
           code,
           by: `user:${uid}`,
           invalidate: !!(body.invalidate || body.void),
+          verifyAll: !!(body.verifyAll || body.verify_all),
+          verifyQty: body.verifyQty != null ? body.verifyQty : body.verify_qty,
         })
       )
       ok(res, r)
@@ -2545,6 +2547,8 @@ app.post(
       code,
       by: `admin:${String(body.by || 'ops').slice(0, 40)}`,
       invalidate: !!(body.invalidate || body.void),
+      verifyAll: !!(body.verifyAll || body.verify_all),
+      verifyQty: body.verifyQty != null ? body.verifyQty : body.verify_qty,
     })
     ok(res, r)
   })

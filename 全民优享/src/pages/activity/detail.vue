@@ -117,6 +117,7 @@ import { requireAuth } from '../../utils/loginGate.js'
 import { usePageShare, buildInviteQuery } from '../../utils/share.js'
 import CmsImage from '../../components/CmsImage.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
+import { entryIdFromQuery } from '../../utils/entryScene.js'
 
 const tab = ref('act')
 const scrollId = ref('')
@@ -197,6 +198,21 @@ function goOrganizer() {
 
 function goRegister() {
   if (!requireAuth(`/pages/activity/detail?id=${actId}`, '请先登录后再报名')) return
+  const tickets = (activity.value && activity.value.tickets) || []
+  const only = tickets.length === 1 ? tickets[0] : null
+  const onlyIsGroup = !!(only && (only.isGroup || only.ticketKind === 'group'))
+  // 仅一种普通票：跳过选票页；团购票需选数量，进入选票页
+  if (only && only.id && !onlyIsGroup) {
+    const q = encodeURIComponent(
+      JSON.stringify({
+        activityId: actId,
+        ticketIds: [only.id],
+        qty: 1,
+      })
+    )
+    uni.navigateTo({ url: `/pages/activity/form?payload=${q}` })
+    return
+  }
   uni.navigateTo({ url: `/pages/activity/tickets?id=${actId}` })
 }
 
@@ -218,7 +234,7 @@ async function toggleFav() {
 }
 
 onLoad((q) => {
-  actId = Number((q && q.id) || 0)
+  actId = entryIdFromQuery(q, 'a')
   if (!actId) err.value = '缺少活动 id'
   else load()
 })

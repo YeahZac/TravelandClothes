@@ -225,9 +225,21 @@ function ensureSchema() {
     ['verify_status', `VARCHAR(16) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
     ['verified_at', `VARCHAR(40) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
     ['verified_by', `VARCHAR(64) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
+    ['ticket_kind', `VARCHAR(16) NOT NULL DEFAULT 'normal'`, `TEXT NOT NULL DEFAULT 'normal'`],
+    ['verified_qty', `INT NOT NULL DEFAULT 0`, `INTEGER NOT NULL DEFAULT 0`],
+    ['passes_json', `TEXT`, `TEXT NOT NULL DEFAULT '[]'`],
   ].forEach(([col, my, lite]) => {
     try {
       dbMod.addColumnIfMissing(d, 'activity_registration', col, my, lite)
+    } catch (_) {}
+  })
+  ;[
+    ['ticket_kind', `VARCHAR(16) NOT NULL DEFAULT 'normal'`, `TEXT NOT NULL DEFAULT 'normal'`],
+    ['group_min_qty', `INT NOT NULL DEFAULT 1`, `INTEGER NOT NULL DEFAULT 1`],
+    ['group_max_qty', `INT NOT NULL DEFAULT 1`, `INTEGER NOT NULL DEFAULT 1`],
+  ].forEach(([col, my, lite]) => {
+    try {
+      dbMod.addColumnIfMissing(d, 'activity_ticket', col, my, lite)
     } catch (_) {}
   })
   try {
@@ -376,9 +388,21 @@ async function ensureSchemaAsync() {
     `verify_status VARCHAR(16) NOT NULL DEFAULT ''`,
     `verified_at VARCHAR(40) NOT NULL DEFAULT ''`,
     `verified_by VARCHAR(64) NOT NULL DEFAULT ''`,
+    `ticket_kind VARCHAR(16) NOT NULL DEFAULT 'normal'`,
+    `verified_qty INT NOT NULL DEFAULT 0`,
+    `passes_json TEXT`,
   ]) {
     try {
       await run(`ALTER TABLE activity_registration ADD COLUMN ${col}`)
+    } catch (_) {}
+  }
+  for (const col of [
+    `ticket_kind VARCHAR(16) NOT NULL DEFAULT 'normal'`,
+    `group_min_qty INT NOT NULL DEFAULT 1`,
+    `group_max_qty INT NOT NULL DEFAULT 1`,
+  ]) {
+    try {
+      await run(`ALTER TABLE activity_ticket ADD COLUMN ${col}`)
     } catch (_) {}
   }
   try {
@@ -571,8 +595,22 @@ function listPriceLabel(row, tickets) {
   return formatPriceRangeText(min, max)
 }
 
+function normalizeTicketKind(raw) {
+  const s = String(raw || '')
+    .trim()
+    .toLowerCase()
+  return s === 'group' || s === '团购' || s === '1' || s === 'true' ? 'group' : 'normal'
+}
+
+function isGroupTicketRow(row) {
+  return normalizeTicketKind(row && (row.ticket_kind || row.ticketKind)) === 'group'
+}
+
 function mapTicket(row) {
   if (!row) return null
+  const kind = normalizeTicketKind(row.ticket_kind)
+  const minQ = Math.max(1, Number(row.group_min_qty) || 1)
+  const maxQ = Math.max(minQ, Number(row.group_max_qty) || minQ)
   return {
     id: row.id,
     activityId: row.activity_id,
@@ -585,6 +623,10 @@ function mapTicket(row) {
     stock: Number(row.stock) || 0,
     status: row.status || 'on',
     sortOrder: Number(row.sort_order) || 0,
+    ticketKind: kind,
+    isGroup: kind === 'group',
+    groupMinQty: kind === 'group' ? minQ : 1,
+    groupMaxQty: kind === 'group' ? maxQ : 1,
   }
 }
 
@@ -1144,29 +1186,55 @@ function replaceTickets(activityId, tickets) {
     const stock = Number(t.stock ?? 9999)
     const status = String(t.status || 'on') === 'off' ? 'off' : 'on'
     const sort = Number(t.sortOrder ?? t.sort_order ?? i) || i
+    const kind = normalizeTicketKind(t.ticketKind || t.ticket_kind || (t.isGroup ? 'group' : 'normal'))
+    let groupMin = Math.max(1, Number(t.groupMinQty ?? t.group_min_qty) || 1)
+    let groupMax = Math.max(groupMin, Number(t.groupMaxQty ?? t.group_max_qty) || groupMin)
+    if (kind !== 'group') {
+      groupMin = 1
+      groupMax = 1
+    }
     let savedId = 0
     if (tid) {
       const exist = db().prepare(`SELECT id FROM activity_ticket WHERE id=? AND activity_id=?`).get(tid, activityId)
       if (exist) {
-        db()
-          .prepare(
-            `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, updated_at=? WHERE id=?`
-          )
-          .run(name, price, needAudit, auditHint, stock, status, sort, now, tid)
+        try {
+          db()
+            .prepare(
+              `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, ticket_kind=?, group_min_qty=?, group_max_qty=?, updated_at=? WHERE id=?`
+            )
+            .run(name, price, needAudit, auditHint, stock, status, sort, kind, groupMin, groupMax, now, tid)
+        } catch (_) {
+          db()
+            .prepare(
+              `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, updated_at=? WHERE id=?`
+            )
+            .run(name, price, needAudit, auditHint, stock, status, sort, now, tid)
+        }
         savedId = tid
         keep.push(tid)
         idByDraftIndex[i] = tid
         continue
       }
     }
-    const info = db()
-      .prepare(
-        `INSERT INTO activity_ticket
-         (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`
-      )
-      .run(activityId, name, price, needAudit, auditHint, stock, status, sort, now, now)
-    savedId = Number(info.lastInsertRowid)
+    try {
+      const info = db()
+        .prepare(
+          `INSERT INTO activity_ticket
+           (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, ticket_kind, group_min_qty, group_max_qty, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(activityId, name, price, needAudit, auditHint, stock, status, sort, kind, groupMin, groupMax, now, now)
+      savedId = Number(info.lastInsertRowid)
+    } catch (_) {
+      const info = db()
+        .prepare(
+          `INSERT INTO activity_ticket
+           (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(activityId, name, price, needAudit, auditHint, stock, status, sort, now, now)
+      savedId = Number(info.lastInsertRowid)
+    }
     keep.push(savedId)
     idByDraftIndex[i] = savedId
   }
@@ -1338,6 +1406,9 @@ function mapRegistrationAdmin(r, refundMeta = null, user = null) {
     orderNo: r.order_no || '',
     ticketIds: parseJson(r.ticket_ids_json, []),
     ticketNames: r.ticket_names || '',
+    ticketKind: normalizeTicketKind(r.ticket_kind),
+    isGroup: normalizeTicketKind(r.ticket_kind) === 'group',
+    verifiedQty: Number(r.verified_qty) || 0,
     qty: Number(r.qty) || 1,
     payCashCent: Number(r.pay_cash_cent) || 0,
     payStatus: r.pay_status || 'unpaid',
@@ -1862,8 +1933,24 @@ function createRegistration(userId, body = {}) {
     if (!t || t.status !== 'on') throw new Error('票种不可用')
     return t
   })
+  const groupTickets = tickets.filter(isGroupTicketRow)
+  if (groupTickets.length && tickets.length > 1) {
+    return { ok: false, msg: '团购票不可与其他票种同时购买' }
+  }
+  const isGroup = groupTickets.length > 0
   const qtyLimit = Math.max(1, Number(act.qty_limit) || 1)
-  const qty = Math.max(1, Math.min(qtyLimit, Number(body.qty) || 1))
+  let qty = Math.max(1, Math.min(qtyLimit, Number(body.qty) || 1))
+  if (isGroup) {
+    const gt = groupTickets[0]
+    const minQ = Math.max(1, Number(gt.group_min_qty) || 1)
+    const maxQ = Math.max(minQ, Number(gt.group_max_qty) || minQ)
+    const hardMax = Math.min(maxQ, Math.max(minQ, qtyLimit))
+    const want = Number(body.qty)
+    if (Number.isFinite(want) && want > 0 && want < minQ) {
+      return { ok: false, msg: `团购票至少购买 ${minQ} 张` }
+    }
+    qty = Math.max(minQ, Math.min(hardMax, Number.isFinite(want) && want > 0 ? want : minQ))
+  }
   for (const t of tickets) {
     const stock = Number(t.stock)
     if (Number.isFinite(stock) && stock >= 0 && stock < qty) {
@@ -1882,6 +1969,7 @@ function createRegistration(userId, body = {}) {
   const needAudit =
     !!Number(act.need_audit) || tickets.some((t) => Number(t.need_audit))
   const ticketNames = tickets.map((t) => t.name).join('、')
+  const ticketKind = isGroup ? 'group' : 'normal'
   const now = nowIso()
   const ono = orderNo()
 
@@ -1898,11 +1986,33 @@ function createRegistration(userId, body = {}) {
     }
   }
 
-  if (payCashCent <= 0) {
-    let info
-    const tx = db().transaction(() => {
-      decStock()
-      info = db()
+  const insertRegistration = (payStatus, auditStatus) => {
+    try {
+      return db()
+        .prepare(
+          `INSERT INTO activity_registration
+           (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, ticket_kind, verified_qty, passes_json, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(
+          activityId,
+          userId,
+          ono,
+          JSON.stringify(ticketIds),
+          ticketNames,
+          qty,
+          payCashCent <= 0 ? 0 : payCashCent,
+          payStatus,
+          auditStatus,
+          JSON.stringify(form),
+          ticketKind,
+          0,
+          '[]',
+          now,
+          now
+        )
+    } catch (_) {
+      return db()
         .prepare(
           `INSERT INTO activity_registration
            (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, created_at, updated_at)
@@ -1915,13 +2025,21 @@ function createRegistration(userId, body = {}) {
           JSON.stringify(ticketIds),
           ticketNames,
           qty,
-          0,
-          'free',
-          needAudit ? 'pending' : 'approved',
+          payCashCent <= 0 ? 0 : payCashCent,
+          payStatus,
+          auditStatus,
           JSON.stringify(form),
           now,
           now
         )
+    }
+  }
+
+  if (payCashCent <= 0) {
+    let info
+    const tx = db().transaction(() => {
+      decStock()
+      info = insertRegistration('free', needAudit ? 'pending' : 'approved')
     })
     try {
       tx()
@@ -1995,26 +2113,7 @@ function createRegistration(userId, body = {}) {
             now
           )
       }
-      info = db()
-        .prepare(
-          `INSERT INTO activity_registration
-           (activity_id, user_id, order_no, ticket_ids_json, ticket_names, qty, pay_cash_cent, pay_status, audit_status, form_json, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-        )
-        .run(
-          activityId,
-          userId,
-          ono,
-          JSON.stringify(ticketIds),
-          ticketNames,
-          qty,
-          payCashCent,
-          'unpaid',
-          needAudit ? 'pending' : 'none',
-          JSON.stringify(form),
-          now,
-          now
-        )
+      info = insertRegistration('unpaid', needAudit ? 'pending' : 'none')
     })
     tx()
   } catch (e) {
@@ -2132,25 +2231,154 @@ function activityNeedsQrVerify(actOrId) {
   return act.need_qr_verify == null ? true : !!Number(act.need_qr_verify)
 }
 
+function registrationTicketKind(row) {
+  return normalizeTicketKind(row && row.ticket_kind)
+}
+
+function parseRegistrationPasses(row) {
+  const arr = parseJson(row && row.passes_json, [])
+  if (Array.isArray(arr) && arr.length) {
+    return arr
+      .map((p, i) => ({
+        ticketNo: String((p && p.ticketNo) || '').trim(),
+        verifyCode: String((p && p.verifyCode) || '').trim(),
+        verifyStatus: String((p && p.verifyStatus) || 'valid'),
+        verifiedAt: String((p && p.verifiedAt) || ''),
+        verifiedBy: String((p && p.verifiedBy) || ''),
+        index: i,
+      }))
+      .filter((p) => p.ticketNo && p.verifyCode)
+  }
+  if (row && row.ticket_no) {
+    return [
+      {
+        ticketNo: String(row.ticket_no || '').trim(),
+        verifyCode: String(row.verify_code || '').trim(),
+        verifyStatus: String(row.verify_status || 'valid'),
+        verifiedAt: String(row.verified_at || ''),
+        verifiedBy: String(row.verified_by || ''),
+        index: 0,
+      },
+    ].filter((p) => p.ticketNo && p.verifyCode)
+  }
+  return []
+}
+
+function saveRegistrationPasses(regId, passes, extra = {}) {
+  const id = Number(regId)
+  if (!id) return
+  const list = Array.isArray(passes) ? passes : []
+  const first = list[0] || {}
+  const verifiedQty =
+    extra.verifiedQty != null ? Number(extra.verifiedQty) || 0 : undefined
+  const verifyStatus =
+    extra.verifyStatus != null
+      ? String(extra.verifyStatus)
+      : first.verifyStatus || 'valid'
+  const verifiedAt = extra.verifiedAt != null ? String(extra.verifiedAt || '') : first.verifiedAt || ''
+  const verifiedBy = extra.verifiedBy != null ? String(extra.verifiedBy || '') : first.verifiedBy || ''
+  const now = nowIso()
+  try {
+    if (verifiedQty != null) {
+      db()
+        .prepare(
+          `UPDATE activity_registration
+           SET ticket_no=?, verify_code=?, verify_status=?, verified_at=?, verified_by=?, verified_qty=?, passes_json=?, updated_at=?
+           WHERE id=?`
+        )
+        .run(
+          first.ticketNo || '',
+          first.verifyCode || '',
+          verifyStatus,
+          verifiedAt,
+          verifiedBy,
+          verifiedQty,
+          JSON.stringify(list),
+          now,
+          id
+        )
+    } else {
+      db()
+        .prepare(
+          `UPDATE activity_registration
+           SET ticket_no=?, verify_code=?, verify_status=?, verified_at=?, verified_by=?, passes_json=?, updated_at=?
+           WHERE id=?`
+        )
+        .run(
+          first.ticketNo || '',
+          first.verifyCode || '',
+          verifyStatus,
+          verifiedAt,
+          verifiedBy,
+          JSON.stringify(list),
+          now,
+          id
+        )
+    }
+  } catch (_) {
+    db()
+      .prepare(
+        `UPDATE activity_registration
+         SET ticket_no=?, verify_code=?, verify_status=?, verified_at=?, verified_by=?, updated_at=?
+         WHERE id=?`
+      )
+      .run(
+        first.ticketNo || '',
+        first.verifyCode || '',
+        verifyStatus,
+        verifiedAt,
+        verifiedBy,
+        now,
+        id
+      )
+  }
+}
+
 function ensureRegistrationPass(regId) {
   ensureSchema()
   const id = Number(regId)
   if (!id) return null
   const row = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(id)
   if (!row) return null
-  if (row.ticket_no) return row
+  if (row.ticket_no) {
+    // 旧数据补齐 passes_json
+    const existing = parseRegistrationPasses(row)
+    if (!existing.length) return row
+    if (!String(row.passes_json || '').trim() || String(row.passes_json).trim() === '[]') {
+      saveRegistrationPasses(id, existing, {
+        verifiedQty: Number(row.verified_qty) || 0,
+        verifyStatus: row.verify_status || 'valid',
+        verifiedAt: row.verified_at || '',
+        verifiedBy: row.verified_by || '',
+      })
+      return db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(id)
+    }
+    return row
+  }
   if (!registrationEligibleForPass(row)) return row
   // 活动关闭二维码验票时不生成入场码
   if (!activityNeedsQrVerify(row.activity_id)) return row
-  const ticketNo = makeActTicketNo()
-  const verifyCode = makeActVerifyCode()
-  db()
-    .prepare(
-      `UPDATE activity_registration
-       SET ticket_no=?, verify_code=?, verify_status='valid', updated_at=?
-       WHERE id=? AND (ticket_no IS NULL OR ticket_no='')`
-    )
-    .run(ticketNo, verifyCode, nowIso(), id)
+  const kind = registrationTicketKind(row)
+  const qty = Math.max(1, Number(row.qty) || 1)
+  // 团购票：一单一码；普通票：一单多张则多码
+  const passCount = kind === 'group' ? 1 : qty
+  const passes = []
+  for (let i = 0; i < passCount; i++) {
+    passes.push({
+      ticketNo: makeActTicketNo(),
+      verifyCode: makeActVerifyCode(),
+      verifyStatus: 'valid',
+      verifiedAt: '',
+      verifiedBy: '',
+      index: i,
+    })
+  }
+  saveRegistrationPasses(id, passes, {
+    verifiedQty: 0,
+    verifyStatus: 'valid',
+    verifiedAt: '',
+    verifiedBy: '',
+  })
   return db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(id)
 }
 
@@ -2180,43 +2408,119 @@ function resolvePassStamp({ status, pay, window }) {
   return 'expired'
 }
 
-function mapPassFromReg(row, act) {
-  if (!row || !row.ticket_no) return null
+function buildQrImageUrl(payload) {
+  return `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=10&data=${encodeURIComponent(payload)}`
+}
+
+function mapPassUnit(unit, row, act, { unitIndex = 0, totalUnits = 1 } = {}) {
+  if (!unit || !unit.ticketNo) return null
   const form = parseJson(row.form_json, {}) || {}
-  let status = String(row.verify_status || 'valid')
+  const kind = registrationTicketKind(row)
+  const qty = Math.max(1, Number(row.qty) || 1)
+  const verifiedQty = Math.max(0, Math.min(qty, Number(row.verified_qty) || 0))
+  const remainingQty = kind === 'group' ? Math.max(0, qty - verifiedQty) : 0
+  let status = String(unit.verifyStatus || row.verify_status || 'valid')
   const pay = String(row.pay_status || '')
   const window = activityPassWindow(act)
+  if (kind === 'group') {
+    if (verifiedQty >= qty) status = 'used'
+    else if (status !== 'refunded') status = 'valid'
+  }
   if (status === 'valid' && window === 'after') status = 'expired'
   let statusLabel = '待使用'
   if (pay === 'refunded' || status === 'refunded') statusLabel = '已退款'
   else if (status === 'used') statusLabel = '已使用'
   else if (status === 'expired' || window === 'after') statusLabel = '已过期'
+  else if (kind === 'group' && verifiedQty > 0 && remainingQty > 0) statusLabel = `已核验 ${verifiedQty}/${qty}`
   else if (status === 'valid' && window === 'before') statusLabel = '待使用'
   else if (status === 'valid') statusLabel = '待使用'
-  const stamp = resolvePassStamp({ status: row.verify_status || 'valid', pay, window })
-  const qrPayload = `ACT|${row.ticket_no}|${row.verify_code}`
+  const stamp = resolvePassStamp({
+    status: kind === 'group' ? (verifiedQty >= qty ? 'used' : 'valid') : unit.verifyStatus || 'valid',
+    pay,
+    window,
+  })
+  const qrPayload = `ACT|${unit.ticketNo}|${unit.verifyCode}`
   return {
-    ticketNo: row.ticket_no,
-    verifyCode: row.verify_code,
+    ticketNo: unit.ticketNo,
+    verifyCode: unit.verifyCode,
     qrPayload,
-    qrImageUrl: `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=10&data=${encodeURIComponent(qrPayload)}`,
+    qrImageUrl: buildQrImageUrl(qrPayload),
     orderNo: row.order_no || '',
     activityId: row.activity_id,
     activityTitle: (act && act.title) || '',
     ticketNames: row.ticket_names || '',
-    qty: Number(row.qty) || 1,
+    ticketKind: kind,
+    isGroup: kind === 'group',
+    ticketTypeLabel: kind === 'group' ? '团购票' : '普通票',
+    qty,
+    verifiedQty: kind === 'group' ? verifiedQty : status === 'used' ? 1 : 0,
+    remainingQty: kind === 'group' ? remainingQty : status === 'used' ? 0 : 1,
+    unitIndex,
+    unitTotal: totalUnits,
     visitor: form.name || form.姓名 || form.realName || '',
     phone: form.phone || form.mobile || form.手机 || '',
-    status: status === 'expired' ? 'expired' : String(row.verify_status || 'valid'),
+    status: status === 'expired' ? 'expired' : status,
     statusLabel,
     stamp,
     passWindow: window,
     startAt: (act && act.start_at) || '',
     endAt: (act && act.end_at) || '',
     valid: status === 'valid' && pay !== 'refunded' && pay !== 'cancelled' && window !== 'after',
-    verifiedAt: row.verified_at || '',
-    verifiedBy: row.verified_by || '',
+    verifiedAt: unit.verifiedAt || row.verified_at || '',
+    verifiedBy: unit.verifiedBy || row.verified_by || '',
   }
+}
+
+function mapPassFromReg(row, act) {
+  if (!row || !row.ticket_no) return null
+  const passes = parseRegistrationPasses(row)
+  const units = (passes.length ? passes : [{ ticketNo: row.ticket_no, verifyCode: row.verify_code, verifyStatus: row.verify_status, verifiedAt: row.verified_at, verifiedBy: row.verified_by }])
+  const primary = mapPassUnit(units[0], row, act, { unitIndex: 0, totalUnits: units.length })
+  if (!primary) return null
+  primary.passes = units.map((u, i) => mapPassUnit(u, row, act, { unitIndex: i, totalUnits: units.length })).filter(Boolean)
+  return primary
+}
+
+function findRegistrationByPassCode(ticketNo, verifyCode) {
+  let row = null
+  let unitIndex = 0
+  if (ticketNo && verifyCode) {
+    row = db()
+      .prepare(`SELECT * FROM activity_registration WHERE ticket_no=? AND verify_code=?`)
+      .get(ticketNo, verifyCode)
+    if (row) return { row, unitIndex: 0 }
+  }
+  if (verifyCode) {
+    row = db().prepare(`SELECT * FROM activity_registration WHERE verify_code=?`).get(verifyCode)
+    if (row && (!ticketNo || row.ticket_no === ticketNo)) return { row, unitIndex: 0 }
+  }
+  if (verifyCode && String(verifyCode).length >= 8) {
+    const like = `%${String(verifyCode).replace(/[%_]/g, '')}%`
+    const cands = db()
+      .prepare(`SELECT * FROM activity_registration WHERE passes_json LIKE ? LIMIT 20`)
+      .all(like)
+    for (const cand of cands) {
+      const passes = parseRegistrationPasses(cand)
+      const idx = passes.findIndex(
+        (p) => p.verifyCode === verifyCode && (!ticketNo || p.ticketNo === ticketNo)
+      )
+      if (idx >= 0) return { row: cand, unitIndex: idx }
+    }
+  }
+  if (ticketNo) {
+    const like = `%${String(ticketNo).replace(/[%_]/g, '')}%`
+    const cands = db()
+      .prepare(`SELECT * FROM activity_registration WHERE passes_json LIKE ? OR ticket_no=? LIMIT 20`)
+      .all(like, ticketNo)
+    for (const cand of cands) {
+      const passes = parseRegistrationPasses(cand)
+      const idx = passes.findIndex(
+        (p) => p.ticketNo === ticketNo && (!verifyCode || p.verifyCode === verifyCode)
+      )
+      if (idx >= 0) return { row: cand, unitIndex: idx }
+    }
+  }
+  return { row: null, unitIndex: 0 }
 }
 
 function parseActVerifyCode(raw) {
@@ -2274,7 +2578,7 @@ function verifyAccess(userId) {
   }
 }
 
-function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
+function verifyActivityPass({ activityId, code, by, invalidate, verifyQty, verifyAll } = {}) {
   ensureSchema()
   const aid = Number(activityId)
   if (!aid) return { ok: false, code: 'NO_ACTIVITY', msg: '请先选择活动' }
@@ -2299,14 +2603,9 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
     }
   }
 
-  let row = null
-  if (parsed.ticketNo && parsed.verifyCode) {
-    row = db()
-      .prepare(`SELECT * FROM activity_registration WHERE ticket_no=? AND verify_code=?`)
-      .get(parsed.ticketNo, parsed.verifyCode)
-  } else if (parsed.verifyCode) {
-    row = db().prepare(`SELECT * FROM activity_registration WHERE verify_code=?`).get(parsed.verifyCode)
-  }
+  let found = findRegistrationByPassCode(parsed.ticketNo, parsed.verifyCode)
+  let row = found.row
+  let unitIndex = found.unitIndex || 0
   if (!row) return { ok: false, code: 'NOT_FOUND', msg: '票不存在或核销码错误' }
   if (Number(row.activity_id) !== aid) {
     const act = db().prepare(`SELECT title FROM activity WHERE id=?`).get(row.activity_id)
@@ -2320,8 +2619,15 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
   const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(row.activity_id)
   if (!row.ticket_no) {
     row = ensureRegistrationPass(row.id) || row
+    found = findRegistrationByPassCode(parsed.ticketNo, parsed.verifyCode)
+    if (found.row) {
+      row = found.row
+      unitIndex = found.unitIndex || 0
+    }
   }
-  if (row.verify_code && parsed.verifyCode && parsed.verifyCode !== row.verify_code) {
+  const passes = parseRegistrationPasses(row)
+  const hitPass = passes[unitIndex]
+  if (hitPass && parsed.verifyCode && hitPass.verifyCode !== parsed.verifyCode) {
     return { ok: false, code: 'BAD_CODE', msg: '核销码不匹配', ticket: mapPassFromReg(row, act) }
   }
   if (row.pay_status === 'refunded' || row.verify_status === 'refunded') {
@@ -2330,7 +2636,16 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
   if (row.pay_status === 'cancelled' || row.audit_status === 'rejected') {
     return { ok: false, code: 'INVALID', msg: '报名无效，不可入场', ticket: mapPassFromReg(row, act) }
   }
-  if (!registrationEligibleForPass(row) && row.verify_status !== 'used') {
+  const kind = registrationTicketKind(row)
+  const qty = Math.max(1, Number(row.qty) || 1)
+  const verifiedQty0 = Math.max(0, Math.min(qty, Number(row.verified_qty) || 0))
+  const fullyUsed =
+    kind === 'group'
+      ? verifiedQty0 >= qty || row.verify_status === 'used'
+      : passes.length
+        ? passes.every((p) => p.verifyStatus === 'used') || row.verify_status === 'used'
+        : row.verify_status === 'used'
+  if (!registrationEligibleForPass(row) && !fullyUsed) {
     return { ok: false, code: 'NOT_READY', msg: '报名尚未生效（待支付/待审核）', ticket: mapPassFromReg(row, act) }
   }
 
@@ -2357,8 +2672,84 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
 
   const who = String(by || 'staff').slice(0, 64)
   const t = nowIso()
+
+  // —— 团购票：一码，按数量核验 ——
+  if (kind === 'group') {
+    if (invalidate || verifyAll || verifyQty != null) {
+      const remaining = Math.max(0, qty - verifiedQty0)
+      if (remaining <= 0 || row.verify_status === 'used') {
+        return {
+          ok: true,
+          code: 'ALREADY_USED',
+          msg: '团购票已全部核验',
+          ticket: mapPassFromReg(row, act),
+          invalidated: true,
+        }
+      }
+      let take = remaining
+      if (!invalidate && !verifyAll && verifyQty != null) {
+        take = Math.floor(Number(verifyQty) || 0)
+        if (take <= 0) return { ok: false, code: 'BAD_QTY', msg: '请输入本次核验张数', ticket: mapPassFromReg(row, act) }
+        if (take > remaining) {
+          return {
+            ok: false,
+            code: 'QTY_OVERFLOW',
+            msg: `剩余未核验 ${remaining} 张，不能超过剩余数量`,
+            ticket: mapPassFromReg(row, act),
+          }
+        }
+      }
+      const nextVerified = verifiedQty0 + take
+      const done = nextVerified >= qty
+      const nextPasses = (passes.length ? passes : [{ ticketNo: row.ticket_no, verifyCode: row.verify_code }]).map(
+        (p, i) => ({
+          ...p,
+          verifyStatus: done ? 'used' : p.verifyStatus || 'valid',
+          verifiedAt: i === 0 ? t : p.verifiedAt || '',
+          verifiedBy: i === 0 ? who : p.verifiedBy || '',
+        })
+      )
+      saveRegistrationPasses(row.id, nextPasses, {
+        verifiedQty: nextVerified,
+        verifyStatus: done ? 'used' : 'valid',
+        verifiedAt: t,
+        verifiedBy: who,
+      })
+      const updated = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
+      const left = Math.max(0, qty - nextVerified)
+      return {
+        ok: true,
+        code: done ? 'VOID_OK' : 'PARTIAL_OK',
+        msg: done
+          ? `团购票已全部核验（${qty}/${qty}）`
+          : `已核验 ${take} 张，剩余 ${left} 张未核验`,
+        ticket: mapPassFromReg(updated, act),
+        invalidated: done,
+        verifiedCount: take,
+        remainingQty: left,
+        today: shanghaiDayKey(),
+      }
+    }
+    // 团购默认查验：不扣减数量，仅展示信息
+    if (fullyUsed) {
+      return { ok: false, code: 'USED', msg: '团购票已全部核验', ticket: mapPassFromReg(row, act) }
+    }
+    const updated = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
+    return {
+      ok: true,
+      code: 'PASS',
+      msg: `团购票查验通过（已核 ${verifiedQty0}/${qty}，剩 ${qty - verifiedQty0}）。请选择「全部核验」或输入本次核验张数`,
+      ticket: mapPassFromReg(updated, act),
+      reentryAllowed: true,
+      needVerifyQty: true,
+      remainingQty: qty - verifiedQty0,
+      today: shanghaiDayKey(),
+    }
+  }
+
+  // —— 普通票（可能多码）——
   if (invalidate) {
-    if (row.verify_status === 'used') {
+    if (fullyUsed) {
       return {
         ok: true,
         code: 'ALREADY_USED',
@@ -2367,32 +2758,71 @@ function verifyActivityPass({ activityId, code, by, invalidate } = {}) {
         invalidated: true,
       }
     }
-    const info = db()
-      .prepare(
-        `UPDATE activity_registration SET verify_status='used', verified_at=?, verified_by=?, updated_at=?
-         WHERE id=? AND verify_status='valid'`
-      )
-      .run(t, who, t, row.id)
-    if (!Number(info.changes || 0)) {
-      const cur = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
-      return {
-        ok: false,
-        code: 'RACE',
-        msg: '状态已变更，请重新扫码',
-        ticket: mapPassFromReg(cur, act),
+    const nextPasses = (passes.length ? passes : [{ ticketNo: row.ticket_no, verifyCode: row.verify_code, verifyStatus: 'valid' }]).map(
+      (p, i) => {
+        if (passes.length > 1) {
+          if (i !== unitIndex) return p
+        }
+        return { ...p, verifyStatus: 'used', verifiedAt: t, verifiedBy: who }
       }
+    )
+    // 若只有一码或作废当前码；多码时仅作废扫到的那张。若要一次作废全部：verifyAll
+    let finalPasses = nextPasses
+    if (verifyAll || passes.length <= 1) {
+      finalPasses = nextPasses.map((p) => ({ ...p, verifyStatus: 'used', verifiedAt: t, verifiedBy: who }))
     }
+    const allUsed = finalPasses.every((p) => p.verifyStatus === 'used')
+    saveRegistrationPasses(row.id, finalPasses, {
+      verifiedQty: finalPasses.filter((p) => p.verifyStatus === 'used').length,
+      verifyStatus: allUsed ? 'used' : 'valid',
+      verifiedAt: t,
+      verifiedBy: who,
+    })
     const updated = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
     return {
       ok: true,
       code: 'VOID_OK',
-      msg: '已标记为已使用，不可再进',
+      msg: allUsed ? '已标记为已使用，不可再进' : `第 ${unitIndex + 1} 张已核验，仍有未核验票`,
       ticket: mapPassFromReg(updated, act),
-      invalidated: true,
+      invalidated: allUsed,
+      today: shanghaiDayKey(),
     }
   }
-  if (row.verify_status === 'used') {
+
+  const curUnit = passes[unitIndex] || passes[0]
+  if (curUnit && curUnit.verifyStatus === 'used') {
+    return {
+      ok: false,
+      code: 'USED',
+      msg: passes.length > 1 ? `第 ${unitIndex + 1} 张票已使用` : '该票已使用，不能再次入场',
+      ticket: mapPassFromReg(row, act),
+    }
+  }
+  if (fullyUsed) {
     return { ok: false, code: 'USED', msg: '该票已使用，不能再次入场', ticket: mapPassFromReg(row, act) }
+  }
+  // 查验通过：多码时顺带核销当前张；单码保持原「可反复查验」语义（仅更新 verified_at）
+  if (passes.length > 1) {
+    const nextPasses = passes.map((p, i) =>
+      i === unitIndex ? { ...p, verifyStatus: 'used', verifiedAt: t, verifiedBy: who } : p
+    )
+    const allUsed = nextPasses.every((p) => p.verifyStatus === 'used')
+    saveRegistrationPasses(row.id, nextPasses, {
+      verifiedQty: nextPasses.filter((p) => p.verifyStatus === 'used').length,
+      verifyStatus: allUsed ? 'used' : 'valid',
+      verifiedAt: t,
+      verifiedBy: who,
+    })
+    const updated = db().prepare(`SELECT * FROM activity_registration WHERE id=?`).get(row.id)
+    const left = nextPasses.filter((p) => p.verifyStatus !== 'used').length
+    return {
+      ok: true,
+      code: allUsed ? 'VOID_OK' : 'PARTIAL_OK',
+      msg: allUsed ? '全部票已核验，可放行' : `第 ${unitIndex + 1} 张核验通过，剩余 ${left} 张未核验`,
+      ticket: mapPassFromReg(updated, act),
+      remainingQty: left,
+      today: shanghaiDayKey(),
+    }
   }
   db()
     .prepare(
@@ -2538,12 +2968,33 @@ function getRegistration(userId, id) {
   else if (audit === 'rejected') statusLabel = refundStatus === 'success' ? '未通过·已退款' : '审核未通过'
   else if (audit === 'approved' || audit === 'none') statusLabel = '报名成功'
   const pass = mapPassFromReg(row, act)
-  const verified = !!(pass && pass.status === 'used')
+  const kind = registrationTicketKind(row)
+  const qty = Math.max(1, Number(row.qty) || 1)
+  const verifiedQty = Math.max(0, Math.min(qty, Number(row.verified_qty) || 0))
+  const verified = !!(pass && pass.status === 'used') || (kind === 'group' && verifiedQty >= qty)
+  const remainingQty =
+    kind === 'group'
+      ? Math.max(0, qty - verifiedQty)
+      : pass && Array.isArray(pass.passes)
+        ? pass.passes.filter((p) => p && p.status !== 'used').length
+        : verified
+          ? 0
+          : qty
   const stamp = (pass && pass.stamp) || ''
   let passHint = '请向验票员出示此码'
-  if (stamp === 'used') passHint = '该票已使用，不能再次入场'
+  if (kind === 'group') {
+    if (verifiedQty >= qty) passHint = '团购票已全部核验'
+    else if (verifiedQty > 0) passHint = `团购票 · 剩余 ${qty - verifiedQty} 张未核验`
+    else passHint = '团购票 · 请向验票员出示此码'
+  } else if (stamp === 'used') passHint = '该票已使用，不能再次入场'
   else if (stamp === 'expired') passHint = '该票已过期（不可用）'
   else if (stamp === 'pending') passHint = '活动尚未开始 · 待使用（开始后方可验票入场）'
+  const passes =
+    needQr && pass && Array.isArray(pass.passes) && pass.passes.length
+      ? pass.passes
+      : needQr && pass
+        ? [pass]
+        : []
   return {
     id: row.id,
     activityId: row.activity_id,
@@ -2558,7 +3009,12 @@ function getRegistration(userId, id) {
       : '',
     orderNo: row.order_no,
     ticketNames: row.ticket_names,
-    qty: Number(row.qty) || 1,
+    ticketKind: kind,
+    isGroup: kind === 'group',
+    ticketTypeLabel: kind === 'group' ? '团购票' : '普通票',
+    qty,
+    verifiedQty: kind === 'group' ? verifiedQty : passes.filter((p) => p && p.status === 'used').length,
+    remainingQty,
     payCashCent: Number(row.pay_cash_cent) || 0,
     payStatus,
     auditStatus: audit,
@@ -2568,13 +3024,15 @@ function getRegistration(userId, id) {
     statusLabel:
       !needQr
         ? statusLabel
-        : stamp === 'used'
-          ? '已使用'
-          : stamp === 'expired'
-            ? '已过期'
-            : stamp === 'pending'
-              ? '待使用'
-              : statusLabel,
+        : kind === 'group' && verifiedQty > 0 && verifiedQty < qty
+          ? `部分核验 ${verifiedQty}/${qty}`
+          : stamp === 'used' || (kind === 'group' && verifiedQty >= qty)
+            ? '已使用'
+            : stamp === 'expired'
+              ? '已过期'
+              : stamp === 'pending'
+                ? '待使用'
+                : statusLabel,
     form: parseJson(row.form_json, {}),
     contactQrUrl: act ? clientMedia(act.contact_qr_url) : '',
     contactName: act ? act.contact_name || '' : '',
@@ -2593,6 +3051,7 @@ function getRegistration(userId, id) {
     qrPayload: needQr && pass ? pass.qrPayload : '',
     qrImageUrl: needQr && pass ? pass.qrImageUrl : '',
     pass: needQr ? pass : null,
+    passes,
   }
 }
 
