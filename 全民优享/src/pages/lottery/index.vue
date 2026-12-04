@@ -54,7 +54,7 @@
                 placeholder="/static/ui/ico-gift.jpg"
                 :show-placeholder="true"
               />
-              <text class="prize-lab">{{ shortName(p.name) }}</text>
+              <text class="prize-lab">{{ prizeLabel(p) }}</text>
             </view>
           </view>
         </view>
@@ -113,7 +113,7 @@ import { usePageShare } from '../../utils/share.js'
 import { lotteryPool as mockPool } from '../../mock/data.js'
 import { session, spinLottery } from '../../store/session.js'
 import { formatChinaTime } from '../../utils/chinaTime.js'
-import { appConfig } from '../../store/appConfig.js'
+import { appConfig, refreshMallCatalog } from '../../store/appConfig.js'
 import { request, USE_REMOTE, actionId, getToken } from '../../api/request.js'
 import { isLoggedIn } from '../../api/auth.js'
 import { goLogin } from '../../utils/loginGate.js'
@@ -143,6 +143,12 @@ const pageName = computed(
 
 usePageShare({ channel: 'share_lottery' })
 
+function energyPrizeName(prizeValue, fallback = '') {
+  const v = Math.max(0, Number(prizeValue) || 0)
+  if (v > 0) return `能量值×${v}`
+  return String(fallback || '能量值').trim() || '能量值'
+}
+
 const pool = computed(() => {
   const remote =
     (appConfig.catalog && appConfig.catalog.lottery) ||
@@ -153,12 +159,16 @@ const pool = computed(() => {
         .filter((p) => p.status !== 'off')
         .map((p) => {
           const product = p.product || null
-          const name = (product && product.name) || p.name
           const prizeType = p.prizeType || p.prize_type
+          const prizeValue = Number(p.prizeValue != null ? p.prizeValue : p.prize_value) || 0
+          const rawName = (product && product.name) || p.name
+          const isEnergy = prizeType === 'energy' || prizeType === 'coin' || prizeType === 'points'
+          const name = isEnergy ? energyPrizeName(prizeValue, rawName) : rawName
           const raw = (product && product.imageUrl) || p.imageUrl || p.image_url || ''
           return {
             id: p.id,
             name,
+            prizeValue,
             imageUrl: localPrizeIcon(raw, prizeType, name),
             productId: p.productId || p.product_id || (product && product.productId) || '',
             prizeType,
@@ -167,6 +177,7 @@ const pool = computed(() => {
     : mockPool.map((p) => ({
         id: p.id,
         name: p.name,
+        prizeValue: Number(p.prizeValue) || 0,
         imageUrl: localPrizeIcon(p.imageUrl || '', p.prizeType, p.name),
         productId: p.productId || '',
         prizeType: p.prizeType,
@@ -271,7 +282,18 @@ const discGradient = computed(() => {
 function shortName(name) {
   const s = String(name || '').trim()
   if (!s) return '奖'
+  // 能量值×250 等面值不能截断数字
+  if (/^能量值/.test(s)) return s.length > 8 ? s.slice(0, 8) : s
   return s.slice(0, 6)
+}
+
+function prizeLabel(p) {
+  if (!p) return '奖'
+  const t = String(p.prizeType || '')
+  if (t === 'energy' || t === 'coin' || t === 'points') {
+    return shortName(energyPrizeName(p.prizeValue, p.name))
+  }
+  return shortName(p.name)
 }
 
 function beadStyle(i) {
@@ -460,6 +482,8 @@ onReady(() => {
 
 onMounted(() => {
   applyNavTitle()
+  // 拉最新奖池，避免转盘能量面值与后台脱节
+  refreshMallCatalog({ force: true }).catch(() => {})
   loadRules().finally(() => {
     rulesLoadedAt = Date.now()
   })
@@ -468,12 +492,14 @@ onShow(() => {
   applyNavTitle()
   // 从兑奖页返回时别每次都打 /lottery/rules；30s 内用缓存，减轻 DB 压力
   if (Date.now() - rulesLoadedAt < 30000 && ruleLines.value.length) return
+  refreshMallCatalog({ force: true }).catch(() => {})
   loadRules().finally(() => {
     rulesLoadedAt = Date.now()
   })
 })
 bindPullRefresh(async () => {
   applyNavTitle()
+  await refreshMallCatalog({ force: true }).catch(() => {})
   await loadRules({ force: true })
   rulesLoadedAt = Date.now()
 })

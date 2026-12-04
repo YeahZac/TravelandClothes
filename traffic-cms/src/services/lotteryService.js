@@ -25,6 +25,17 @@ function db() {
 function now() {
   return dbMod.nowIso()
 }
+
+/** 名称与 prize_value 脱节时以名称数字为准（如名「能量值250」值却是 15） */
+function energyFaceValue(prize) {
+  const pv = Math.max(0, Number(prize && prize.prize_value) || 0)
+  const typ = String((prize && prize.prize_type) || '')
+  if (typ !== 'energy' && typ !== 'coin' && typ !== 'points') return pv
+  const m = String((prize && prize.name) || '').match(/(\d+)/)
+  const named = m ? Number(m[1]) : 0
+  if (named > 0 && named !== pv) return named
+  return pv
+}
 const { chinaDayKey: dayKey, chinaDayRangeUtc } = require('./chinaDay')
 
 function ensureSchema() {
@@ -721,7 +732,7 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
     }
     // coin / points / energy 一律发放能量值
     if (hit.prize_type === 'coin' || hit.prize_type === 'energy' || hit.prize_type === 'points') {
-      currency.grantEnergy(userId, hit.prize_value, { note: `lottery:${hit.prize_type}` })
+      currency.grantEnergy(userId, energyFaceValue(hit), { note: `lottery:${hit.prize_type}` })
     }
     const info = d
       .prepare(
@@ -731,7 +742,9 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
       .run(
         userId,
         hit.id,
-        hit.name,
+        hit.prize_type === 'energy' || hit.prize_type === 'coin' || hit.prize_type === 'points'
+          ? `能量值×${energyFaceValue(hit)}`
+          : hit.name,
         0,
         now(),
         actionId || '',
@@ -803,6 +816,12 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
     } catch (_) {}
   }
 
+  const hitType = String(hit.prize_type || '')
+  const hitVal = energyFaceValue(hit)
+  const hitName =
+    (hitType === 'energy' || hitType === 'coin' || hitType === 'points') && hitVal > 0
+      ? `能量值×${hitVal}`
+      : hit.name
   return {
     ok: true,
     drawId,
@@ -811,9 +830,9 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
     orderNo,
     prize: {
       id: hit.id,
-      name: hit.name,
+      name: hitName,
       prizeType: hit.prize_type,
-      prizeValue: hit.prize_value,
+      prizeValue: hitVal,
       productId: hit.product_id || '',
       seedId: hit.prize_type === 'seed' ? hit.product_id || '' : '',
       rarity: prizeRarity(hit),
@@ -1400,7 +1419,7 @@ async function drawAsync(userId, opts = {}) {
           }
         }
         if (hit.prize_type === 'coin' || hit.prize_type === 'energy' || hit.prize_type === 'points') {
-          const grant = Number(hit.prize_value) || 0
+          const grant = energyFaceValue(hit)
           if (grant > 0) {
             const t = now()
             await query(`UPDATE user_wallet SET energy=energy+?, updated_at=? WHERE user_id=?`, [
@@ -1429,13 +1448,17 @@ async function drawAsync(userId, opts = {}) {
             } catch (_) {}
           }
         }
+        const drawPrizeName =
+          hit.prize_type === 'energy' || hit.prize_type === 'coin' || hit.prize_type === 'points'
+            ? `能量值×${energyFaceValue(hit)}`
+            : hit.name
         const [info] = await query(
           `INSERT INTO lottery_draw (user_id,prize_id,prize_name,cost_cent,created_at,action_id,prize_type,product_id)
            VALUES (?,?,?,?,?,?,?,?)`,
           [
             userId,
             hit.id,
-            hit.name,
+            drawPrizeName,
             0,
             now(),
             actionId || '',
@@ -1544,6 +1567,12 @@ async function drawAsync(userId, opts = {}) {
       energyCost: baseEnergyCost,
       sandbox,
     })
+    const hitType = String(hit.prize_type || '')
+    const hitVal = energyFaceValue(hit)
+    const hitName =
+      (hitType === 'energy' || hitType === 'coin' || hitType === 'points') && hitVal > 0
+        ? `能量值×${hitVal}`
+        : hit.name
     return {
       ok: true,
       drawId,
@@ -1552,9 +1581,9 @@ async function drawAsync(userId, opts = {}) {
       orderNo,
       prize: {
         id: hit.id,
-        name: hit.name,
+        name: hitName,
         prizeType: hit.prize_type,
-        prizeValue: hit.prize_value,
+        prizeValue: hitVal,
         productId: hit.product_id || '',
         seedId: hit.prize_type === 'seed' ? hit.product_id || '' : '',
         rarity: prizeRarity(hit),

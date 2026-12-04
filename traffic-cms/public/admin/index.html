@@ -9975,12 +9975,14 @@
         <div style="overflow:auto">
         <table>
           <thead><tr>
-            <th>图</th><th>ID</th><th>名称</th><th>类型</th><th>稀有</th><th>SKU</th>
+            <th>图</th><th>ID</th><th>名称</th><th>类型</th><th>面值</th><th>稀有</th><th>SKU</th>
             <th>池内占比%（核心）</th><th>绝对中奖率（只读）</th><th>库存</th><th>状态</th><th></th>
           </tr></thead>
           <tbody>${data.list.map((p) => {
             const typ = normalizeLotteryType(p.prize_type)
             const isEmpty = typ === 'empty'
+            const isEnergy = typ === 'energy'
+            const face = isEnergy ? (Number(p.prize_value) || 0) : ''
             const img = p.image_url || lotteryDefaultIcon(typ)
             const share = isEmpty
               ? '—'
@@ -9994,6 +9996,7 @@
               <td>${esc(p.id)}</td>
               <td>${esc(p.name)}</td>
               <td>${esc(LOTTERY_TYPE_LABEL[typ] || typ)}</td>
+              <td>${isEnergy ? esc(String(face)) : '—'}</td>
               <td>${esc(p.rarity || 'N')}</td>
               <td>${esc(p.product_id || '-')}</td>
               <td>${share}</td>
@@ -10005,7 +10008,7 @@
                 <button class="danger" data-del-l="${esc(p.id)}">删</button>
               </td>
             </tr>`
-          }).join('') || '<tr><td colspan="11">暂无奖项，点击右上角新增</td></tr>'}
+          }).join('') || '<tr><td colspan="12">暂无奖项，点击右上角新增</td></tr>'}
           </tbody>
         </table>
         </div>`

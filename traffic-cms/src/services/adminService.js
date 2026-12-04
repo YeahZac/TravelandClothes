@@ -323,6 +323,9 @@ function catalogForClient(baseUrl) {
       seedIfEmpty()
     } catch (_) {}
   }
+  try {
+    repairEnergyPrizeFaces()
+  } catch (_) {}
   const d = db()
   const listingService = require('./listingService')
   try {
@@ -356,9 +359,13 @@ function catalogForClient(baseUrl) {
       } else if (product.payLabel && product.payLabel !== '免费领') {
         payHint = `价值 ${product.payLabel}`
       }
-    } else if (p.prize_type === 'points' || p.prize_type === 'coins' || p.prize_type === 'energy') {
-      payHint = `+${p.prize_value} 能量值`
+    } else if (p.prize_type === 'points' || p.prize_type === 'coin' || p.prize_type === 'energy') {
+      const pv = resolveEnergyFaceValue(p)
+      // 转盘文案必须以面值为准，避免名称与 prize_value 脱节（如名写 250、值仍是 15）
+      displayName = pv > 0 ? `能量值×${pv}` : displayName || '能量值'
+      payHint = `+${pv} 能量值`
       payLabel = payHint
+      p = { ...p, prize_value: pv }
     }
     if (!imageUrl && p.image_url && !isBrokenLotteryIcon(p.image_url)) {
       imageUrl = mediaUrl.clientMediaPath(p.image_url)
@@ -445,6 +452,10 @@ async function catalogForClientAsync(_baseUrl) {
     }
   } catch (_) {}
 
+  try {
+    repairEnergyPrizeFaces()
+  } catch (_) {}
+
   const listingService = require('./listingService')
   const offerService = require('./offerService')
 
@@ -529,9 +540,12 @@ async function catalogForClientAsync(_baseUrl) {
       } else if (product.payLabel && product.payLabel !== '免费领') {
         payHint = `价值 ${product.payLabel}`
       }
-    } else if (p.prize_type === 'points' || p.prize_type === 'coins' || p.prize_type === 'energy') {
-      payHint = `+${p.prize_value} 能量值`
+    } else if (p.prize_type === 'points' || p.prize_type === 'coin' || p.prize_type === 'energy') {
+      const pv = resolveEnergyFaceValue(p)
+      displayName = pv > 0 ? `能量值×${pv}` : displayName || '能量值'
+      payHint = `+${pv} 能量值`
       payLabel = payHint
+      p = { ...p, prize_value: pv }
     }
     if (!imageUrl && p.image_url && !isBrokenLotteryIcon(p.image_url)) {
       imageUrl = mediaUrl.clientMediaPath(p.image_url)
@@ -1652,6 +1666,11 @@ function mapLotteryRows(rows, globalWinRate) {
       p.id === 'p_empty' ||
       /谢谢参与|谢谢惠顾/.test(String(p.name || ''))
     const isEnergy = p.prize_type === 'energy' || p.prize_type === 'coin' || p.prize_type === 'points'
+    const energyVal = isEnergy ? resolveEnergyFaceValue(p) : Math.max(0, Number(p.prize_value) || 0)
+    const displayName = isEnergy && energyVal > 0 ? `能量值×${energyVal}` : skuName || p.name
+    if (isEnergy && energyVal !== Math.max(0, Number(p.prize_value) || 0)) {
+      p = { ...p, prize_value: energyVal }
+    }
     const poolShare =
       !isEmpty && p.status === 'on'
         ? Math.round((Math.max(0, Number(p.weight) || 0) / totalW) * 10000) / 10000
@@ -1663,7 +1682,7 @@ function mapLotteryRows(rows, globalWinRate) {
     const image_url = isBrokenLotteryIcon(rawImg) ? '' : rawImg
     return {
       ...p,
-      name: skuName || p.name,
+      name: displayName,
       image_url,
       skuName,
       skuCostCent: skuCost,
@@ -1680,11 +1699,53 @@ function mapLotteryRows(rows, globalWinRate) {
   })
 }
 
+/** 名称里的数字与 prize_value 脱节时，以名称数字为准（运营台名称即配置意图） */
+function resolveEnergyFaceValue(p) {
+  const pv = Math.max(0, Number(p && p.prize_value) || 0)
+  const m = String((p && p.name) || '').match(/(\d+)/)
+  const named = m ? Number(m[1]) : 0
+  if (named > 0 && named !== pv) return named
+  return pv
+}
+
+/** 写回脱节的能量面值，避免发放/转盘仍按旧 prize_value */
+function repairEnergyPrizeFaces() {
+  try {
+    const rows = db()
+      .prepare(
+        `SELECT id, name, prize_type, prize_value FROM lottery_prize
+         WHERE prize_type IN ('energy','coin','points')`
+      )
+      .all()
+    const t = Date.now()
+    const upd = db().prepare(
+      `UPDATE lottery_prize SET prize_value=?, name=?, updated_at=? WHERE id=?`
+    )
+    let changed = 0
+    for (const r of rows) {
+      const face = resolveEnergyFaceValue(r)
+      if (!(face > 0)) continue
+      const name = `能量值×${face}`
+      const pv = Math.max(0, Number(r.prize_value) || 0)
+      if (face === pv && String(r.name || '') === name) continue
+      upd.run(face, name, t, r.id)
+      changed += 1
+    }
+    return changed
+  } catch (e) {
+    console.warn('[lottery] repair faces', e && e.message)
+    return 0
+  }
+}
+
 function listLottery() {
   seedIfEmpty()
   try {
     require('./skuService').migrateKinds()
     require('./lotteryService').ensureSchema()
+  } catch (_) {}
+  try {
+    if (repairEnergyPrizeFaces() > 0) invalidateCatalogCache()
   } catch (_) {}
   let globalWinRate = 30
   try {
@@ -1787,7 +1848,8 @@ function upsertLottery(body) {
     name = body.name || '谢谢参与'
     if (!imageUrl) imageUrl = LOTTERY_DEFAULT_ICONS.empty
   } else if (prizeType === 'energy') {
-    name = body.name || (prizeValue > 0 ? `能量值×${prizeValue}` : '能量值')
+    // 名称始终跟面值走，防止只改名称/占比导致转盘与发放面值不一致
+    name = prizeValue > 0 ? `能量值×${prizeValue}` : String(body.name || '').trim() || '能量值'
     if (!imageUrl) imageUrl = LOTTERY_DEFAULT_ICONS.energy
   }
 
@@ -1851,24 +1913,35 @@ function deleteLottery(id) {
 }
 
 function syncLotteryIntoDraft() {
+  try {
+    repairEnergyPrizeFaces()
+  } catch (_) {}
   const draft = configService.getDraft()
   if (!draft) return
   if (!draft.game) draft.game = {}
   draft.game.lottery = listLottery()
     .filter((p) => p.status === 'on')
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      prizeType: p.prize_type,
-      prizeValue: p.prize_value,
-      stock: p.stock,
-      imageUrl: p.image_url,
-      productId: p.product_id || '',
-      claimFree: p.prize_type === 'physical',
-    }))
+    .map((p) => {
+      const typ = p.prize_type
+      const isEnergy = typ === 'energy' || typ === 'coin' || typ === 'points'
+      const pv = isEnergy ? resolveEnergyFaceValue(p) : Math.max(0, Number(p.prize_value) || 0)
+      return {
+        id: p.id,
+        name: isEnergy && pv > 0 ? `能量值×${pv}` : p.name,
+        prizeType: typ,
+        prizeValue: pv,
+        stock: p.stock,
+        imageUrl: p.image_url,
+        productId: p.product_id || '',
+        claimFree: typ === 'physical',
+      }
+    })
   if (!draft.catalog) draft.catalog = {}
   draft.catalog.lottery = draft.game.lottery
   configService.saveDraft(draft)
+  try {
+    invalidateCatalogCache()
+  } catch (_) {}
 }
 
 function drawLottery(userId, opts = {}) {
