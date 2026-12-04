@@ -520,6 +520,11 @@
       box-shadow: 0 12px 24px -14px rgba(15, 23, 42, 0.45);
     }
     .control-actions .go:hover { filter: brightness(1.03); }
+    .control-actions .screen {
+      background: #f97316; border: 0; color: #fff;
+      box-shadow: 0 12px 24px -14px rgba(249, 115, 22, 0.75);
+    }
+    .control-actions .screen:hover { filter: brightness(1.05); background: #fb923c; color: #fff; }
     .control-actions .danger {
       background: transparent; border: 1px solid rgba(255,180,180,.55); color: #fecaca;
     }
@@ -961,7 +966,6 @@
       <div class="event-top">
         <button type="button" class="btn-back" id="btnEvBack"><span class="chev" aria-hidden="true">←</span> 返回总览</button>
         <div class="event-top-actions">
-          <button type="button" class="btn-screen btn-lg" id="btnEvScreen">打开大屏</button>
           <button type="button" class="btn-danger" id="btnEvDelete">删除活动</button>
         </div>
       </div>
@@ -998,6 +1002,7 @@
             <div class="badge-row" id="ctrlRoundMeta"></div>
           </div>
           <div class="control-actions">
+            <button type="button" class="screen" id="btnEvScreen">打开抽奖大屏幕</button>
             <button type="button" class="go" id="btnCtrlDraw">开始抽奖</button>
             <button type="button" class="danger" id="btnCtrlRedraw">重新抽奖</button>
             <button type="button" class="ghost" id="btnCtrlCheckin">切到签到墙</button>
