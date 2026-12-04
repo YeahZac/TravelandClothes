@@ -7130,7 +7130,7 @@
         return
       }
       for (const file of files) {
-        if (actDraftDetailImages.length >= 5) break
+        if (actDraftDetailImages.length >= 10) break
         try {
           const json = await uploadAdminFile(file, { folder: 'activity' })
           const storagePath = (json.data && (json.data.path || json.data.relativePath)) || ''
