@@ -1360,6 +1360,7 @@ function emptyTicketFinanceBucket(ticket) {
     ticketName: ticket ? ticket.name || '' : '（未匹配票种）',
     priceYuan: ticket ? Number(ticket.price_yuan) || 0 : 0,
     stock: ticket && ticket.stock != null ? Number(ticket.stock) : null,
+    validRegisterCount: 0,
     registerCount: 0,
     paidCount: 0,
     cancelledCount: 0,
@@ -1370,6 +1371,15 @@ function emptyTicketFinanceBucket(ticket) {
     refundAmountCent: 0,
     netAmountCent: 0,
   }
+}
+
+/** 有效报名：已实付且未退款，且审核通过/无需审核 */
+function isValidRegistrationRow(r, { refundOk = false } = {}) {
+  const pay = String((r && r.pay_status) || 'unpaid')
+  if (pay !== 'paid' || refundOk) return false
+  const audit = String((r && r.audit_status) || 'none')
+  if (audit === 'pending' || audit === 'rejected') return false
+  return true
 }
 
 /**
@@ -1395,6 +1405,7 @@ function getActivityFinanceStats(activityId, actor = null) {
   const orphan = emptyTicketFinanceBucket(null)
 
   const summary = {
+    validRegisterCount: 0,
     registerCount: 0,
     paidCount: 0,
     cancelledCount: 0,
@@ -1428,8 +1439,10 @@ function getActivityFinanceStats(activityId, actor = null) {
     const isCancelled = pay === 'cancelled'
     const isFree = pay === 'free' || (payCent <= 0 && !isCancelled && pay !== 'unpaid' && pay !== 'prepay')
     const isUnpaid = pay === 'unpaid' || pay === 'prepay'
+    const isValid = isValidRegistrationRow(r, { refundOk })
 
     summary.registerCount += 1
+    if (isValid) summary.validRegisterCount += 1
     if (wasPaid) {
       summary.paidCount += 1
       summary.paidAmountCent += payCent
@@ -1473,6 +1486,7 @@ function getActivityFinanceStats(activityId, actor = null) {
       const sharePay = Math.round(payCent * weight)
       const shareRefund = Math.round(refundCent * weight)
       const fields = { registerCount: 1 }
+      if (isValid) fields.validRegisterCount = 1
       if (wasPaid) {
         fields.paidCount = 1
         fields.paidAmountCent = sharePay

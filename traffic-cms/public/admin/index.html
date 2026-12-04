@@ -903,7 +903,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-redeem-event-time-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-act-valid-reg-v1</div>
   </aside>
 
   <div class="workspace">
@@ -7400,6 +7400,7 @@
         const mismatch = Number(s.wxOrderMismatch || 0)
         box.innerHTML = `
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px">
+            <div style="background:#eef8f0;border-radius:8px;padding:10px" title="已实付且审核通过/无需审核，不含退款与待审"><div class="muted" style="font-size:12px">有效报名人数</div><div style="font-size:20px;font-weight:600;color:#0a7">${Number(s.validRegisterCount||0)}</div></div>
             <div style="background:#f7f8fa;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">报名人数</div><div style="font-size:20px;font-weight:600">${Number(s.registerCount||0)}</div></div>
             <div style="background:#f7f8fa;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">支付人数</div><div style="font-size:20px;font-weight:600">${Number(s.paidCount||0)}</div></div>
             <div style="background:#f7f8fa;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">取消人数</div><div style="font-size:20px;font-weight:600">${Number(s.cancelledCount||0)}</div></div>
@@ -7408,13 +7409,14 @@
             <div style="background:#fff5f5;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">退款金额</div><div style="font-size:20px;font-weight:600;color:#c33">${yuanFromCent(s.refundAmountCent)}</div></div>
             <div style="background:#f0f4ff;border-radius:8px;padding:10px"><div class="muted" style="font-size:12px">净收款</div><div style="font-size:20px;font-weight:600">${yuanFromCent(s.netAmountCent)}</div></div>
           </div>
-          <p class="muted" style="margin:0 0 8px;font-size:12px">微信订单已核对 ${Number(s.wxOrderMatched||0)} 笔${mismatch ? ` · <span style="color:#c33">待核对 ${mismatch} 笔</span>（可在列表点「核对」）` : ' · 与微信流水一致'}</p>
+          <p class="muted" style="margin:0 0 8px;font-size:12px">有效报名＝已实付且报名成功（审核通过/无需审核），不含退款与待审。微信订单已核对 ${Number(s.wxOrderMatched||0)} 笔${mismatch ? ` · <span style="color:#c33">待核对 ${mismatch} 笔</span>（可在列表点「核对」）` : ' · 与微信流水一致'}</p>
           <div style="overflow:auto"><table>
-            <thead><tr><th>票种</th><th>单价</th><th>报名</th><th>支付</th><th>取消</th><th>退款</th><th>收款</th><th>退款额</th><th>净收</th></tr></thead>
+            <thead><tr><th>票种</th><th>单价</th><th>有效</th><th>报名</th><th>支付</th><th>取消</th><th>退款</th><th>收款</th><th>退款额</th><th>净收</th></tr></thead>
             <tbody>${(data.tickets || []).map((t) => `
               <tr>
                 <td>${esc(t.ticketName || '')}</td>
                 <td>¥${Number(t.priceYuan || 0).toFixed(2)}</td>
+                <td>${Number(t.validRegisterCount || 0)}</td>
                 <td>${Number(t.registerCount || 0)}</td>
                 <td>${Number(t.paidCount || 0)}</td>
                 <td>${Number(t.cancelledCount || 0)}</td>
@@ -7422,7 +7424,7 @@
                 <td>${yuanFromCent(t.paidAmountCent)}</td>
                 <td>${yuanFromCent(t.refundAmountCent)}</td>
                 <td>${yuanFromCent(t.netAmountCent)}</td>
-              </tr>`).join('') || '<tr><td colspan="9">暂无票种数据</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="10">暂无票种数据</td></tr>'}
             </tbody>
           </table></div>`
       } catch (e) {
