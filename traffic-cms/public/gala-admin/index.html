@@ -383,6 +383,11 @@
     .btn-ghost:hover { background: var(--accent-soft); border-color: #93c5fd; color: var(--side-2); }
     .btn-danger { background: transparent; border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); color: var(--danger); }
     .btn-danger:hover { background: #fff1f1; }
+    .btn-screen {
+      background: #f97316; border-color: #ea580c; color: #fff;
+      box-shadow: 0 10px 22px -14px rgba(249, 115, 22, 0.95);
+    }
+    .btn-screen:hover { filter: brightness(1.05); background: #fb923c; color: #fff; }
     .btn-block { width: 100%; }
     .btn-lg { height: 46px; padding: 0 20px; font-size: 14px; border-radius: 12px; }
     .btn-sm { height: 32px; padding: 0 12px; font-size: 12px; }
@@ -763,7 +768,7 @@
       .round-pick { grid-template-columns: 1fr; }
       .event-top { align-items: stretch; }
       .event-top-actions { margin-left: 0; width: 100%; }
-      .event-top-actions .btn-primary { flex: 1; }
+      .event-top-actions .btn-screen { flex: 1; }
     }
     @media (max-width: 768px) {
       .grid-2, .two-col, .create-secondary { grid-template-columns: 1fr; }
@@ -956,8 +961,8 @@
       <div class="event-top">
         <button type="button" class="btn-back" id="btnEvBack"><span class="chev" aria-hidden="true">←</span> 返回总览</button>
         <div class="event-top-actions">
+          <button type="button" class="btn-screen btn-lg" id="btnEvScreen">打开大屏</button>
           <button type="button" class="btn-danger" id="btnEvDelete">删除活动</button>
-          <button type="button" class="btn-primary btn-lg" id="btnEvScreen">打开大屏</button>
         </div>
       </div>
       <div class="crumb" id="evCrumb"></div>
