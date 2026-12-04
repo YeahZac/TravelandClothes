@@ -903,7 +903,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-03-lottery-trade-orders-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-redeem-event-time-v1</div>
   </aside>
 
   <div class="workspace">
@@ -10074,9 +10074,9 @@
         ['cancelled', '已取消'],
       ]
       document.getElementById('redeemTable').innerHTML = `
-        <p class="hint">可直接改状态同步小程序订单；商城现金单须已支付才可填物流；退款会记支出流水。</p>
+        <p class="hint">可直接改状态同步小程序订单；商城现金单须已支付才可填物流；退款会记支出流水。抽奖单「中奖时间」取开奖记录；其它类型为下单时间。</p>
         <table>
-          <thead><tr><th>单号</th><th>用户</th><th>类型/入口</th><th>商品</th><th>实付/成本</th><th>支付</th><th>地址</th><th>状态</th><th>微信发货</th><th>操作</th></tr></thead>
+          <thead><tr><th>单号</th><th>中奖/下单时间</th><th>用户</th><th>类型/入口</th><th>商品</th><th>实付/成本</th><th>支付</th><th>地址</th><th>状态</th><th>微信发货</th><th>操作</th></tr></thead>
           <tbody>${data.list.map((r) => {
             let addr = {}
             try { addr = JSON.parse(r.address_json || '{}') } catch (e) {}
@@ -10112,9 +10112,12 @@
             const addrCell = awaitingAddr
               ? `<span class="badge off">待用户填地址</span>`
               : `${esc(addr.name || '')} ${esc(addr.phone || '')}<br/>${esc((addr.full || addr.detail || '').slice(0, 24))}`
+            const timeLabel = r.timeLabel || (r.order_type === 'lottery' ? '中奖时间' : '下单时间')
+            const timeText = r.eventAt || r.orderedAt || String(r.created_at || '').replace('T', ' ').slice(0, 19) || '—'
             return `
             <tr>
               <td>${esc(r.order_no)}<div class="muted">${esc(r.carrier || '')} ${esc(r.tracking_no || '')}</div></td>
+              <td>${esc(timeText)}<div class="muted">${esc(timeLabel)}</div></td>
               <td>${esc(r.nick_name || r.user_id)}</td>
               <td>${esc(r.order_type)}<div class="muted">${esc(r.entry_from || '-')}</div></td>
               <td>${itemsHtml}</td>
@@ -10132,7 +10135,7 @@
                   ? `<button class="danger" data-refund="${r.id}">退款</button>` : ''}
                 ${r.status === 'unpaid' || r.status === 'pending' ? `<button class="danger" data-cancel="${r.id}">取消</button>` : ''}
               </td>
-            </tr>`}).join('') || '<tr><td colspan="10">暂无订单</td></tr>'}
+            </tr>`}).join('') || '<tr><td colspan="11">暂无订单</td></tr>'}
           </tbody>
         </table>
         <p class="muted">本页 ${(data.list || []).length} 单</p>`

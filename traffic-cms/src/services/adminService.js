@@ -5,7 +5,7 @@
 const dbMod = require('../db')
 const configService = require('./configService')
 const mediaUrl = require('../mediaUrl')
-const { chinaDayKey, formatChinaDateTime } = require('./chinaDay')
+const { chinaDayKey, formatChinaDateTime, formatChinaDateTimeSeconds } = require('./chinaDay')
 
 function db() {
   return dbMod.open()
@@ -2132,6 +2132,41 @@ function completeTask(userId, taskId) {
 }
 
 /* ——— 兑换 ——— */
+function mapRedeemListRow(r) {
+  if (!r) return r
+  const isLottery =
+    String(r.order_type || '') === 'lottery' || String(r.entry_from || '') === 'lottery'
+  const eventRaw = isLottery
+    ? r.win_at || r.created_at || ''
+    : r.created_at || ''
+  const eventAt =
+    formatChinaDateTimeSeconds(eventRaw) ||
+    formatChinaDateTime(eventRaw) ||
+    String(eventRaw || '')
+      .replace('T', ' ')
+      .slice(0, 19)
+  const orderedAt =
+    formatChinaDateTimeSeconds(r.created_at) ||
+    formatChinaDateTime(r.created_at) ||
+    String(r.created_at || '')
+      .replace('T', ' ')
+      .slice(0, 19)
+  return {
+    ...r,
+    timeKind: isLottery ? 'win' : 'order',
+    timeLabel: isLottery ? '中奖时间' : '下单时间',
+    eventAt,
+    orderedAt,
+  }
+}
+
+const REDEEM_LIST_SELECT = `SELECT r.*, u.nick_name, u.platform,
+       COALESCE(d.created_at, c.created_at, r.created_at) AS win_at
+       FROM redeem_order r
+       LEFT JOIN user_account u ON u.id=r.user_id
+       LEFT JOIN lottery_win_claim c ON c.order_no=r.order_no
+       LEFT JOIN lottery_draw d ON d.id=c.draw_id`
+
 function listRedeems({ status = '', orderType = '', page = 1, pageSize = 30 } = {}) {
   seedIfEmpty()
   try {
@@ -2158,13 +2193,12 @@ function listRedeems({ status = '', orderType = '', page = 1, pageSize = 30 } = 
   const offset = (Math.max(1, page) - 1) * pageSize
   const list = d
     .prepare(
-      `SELECT r.*, u.nick_name, u.platform
-       FROM redeem_order r
-       LEFT JOIN user_account u ON u.id=r.user_id
+      `${REDEEM_LIST_SELECT}
        ${w}
        ORDER BY r.id DESC LIMIT ? OFFSET ?`
     )
     .all(...args, pageSize, offset)
+    .map(mapRedeemListRow)
   return { total, page: Number(page), pageSize, list }
 }
 
@@ -2191,16 +2225,14 @@ async function listRedeemsAsync({ status = '', orderType = '', page = 1, pageSiz
   const [[countRows], [list]] = await Promise.all([
     dbMod.queryAsync(`SELECT COUNT(*) AS n FROM redeem_order r ${w}`, args),
     dbMod.queryAsync(
-      `SELECT r.*, u.nick_name, u.platform
-       FROM redeem_order r
-       LEFT JOIN user_account u ON u.id=r.user_id
+      `${REDEEM_LIST_SELECT}
        ${w}
        ORDER BY r.id DESC LIMIT ? OFFSET ?`,
       [...args, ps, offset]
     ),
   ])
   const total = (countRows && countRows[0] && countRows[0].n) || 0
-  return { total, page: pg, pageSize: ps, list: list || [] }
+  return { total, page: pg, pageSize: ps, list: (list || []).map(mapRedeemListRow) }
 }
 
 const ORDER_STATUSES = new Set(['unpaid', 'pending', 'shipped', 'done', 'cancelled', 'refunded'])
