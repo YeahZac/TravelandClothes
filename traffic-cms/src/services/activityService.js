@@ -672,13 +672,16 @@ function mapField(row) {
   }
 }
 
+/** 报名成功人数：已支付/免费且审核通过（或无需审核）；取消/未付/退款/待审/驳回不计 */
 function regCount(activityId) {
   try {
     return Number(
       db()
         .prepare(
           `SELECT COUNT(*) AS n FROM activity_registration
-           WHERE activity_id=? AND pay_status IN ('paid','free')`
+           WHERE activity_id=?
+             AND pay_status IN ('paid','free')
+             AND IFNULL(audit_status,'none') NOT IN ('pending','rejected')`
         )
         .get(activityId).n || 0
     )

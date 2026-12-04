@@ -7668,8 +7668,9 @@
         <div style="overflow:auto"><table>
           <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>创建组织</th><th>创建账号名称</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((a) => {
-            const regN = Number(a.regTotal != null ? a.regTotal : a.registerCount || 0)
-            const locked = !!(a.hasRegistrations || regN > 0)
+            // 按钮数字 = 报名成功（不含取消/未付等）；删除锁仍看是否有过报名记录
+            const regN = Number(a.registerCount != null ? a.registerCount : 0)
+            const locked = !!(a.hasRegistrations || Number(a.regTotal || 0) > 0 || regN > 0)
             return `
             <tr>
               <td>${a.id}</td>
