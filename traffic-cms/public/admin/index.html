@@ -804,44 +804,52 @@
       width: 100%;
       margin-top: 4px;
     }
-    .bend-scope-box > .bend-scope-self,
-    .bend-scope-box > .bend-scope-mods {
-      display: flex;
+    .form-grid .bend-scope-box label.bend-scope-self,
+    .form-grid .bend-scope-box .bend-scope-mods label {
+      display: inline-flex !important;
       align-items: center;
       justify-content: flex-start;
-      gap: 8px;
+      gap: 6px;
       margin: 0;
       width: auto;
       max-width: 100%;
       font-size: 13px;
       font-weight: 500;
+      color: var(--ink);
       cursor: pointer;
       white-space: nowrap;
+      flex: 0 0 auto;
     }
-    .bend-scope-box .bend-scope-mods {
+    .bend-scope-box > .bend-scope-mods {
+      display: flex;
       flex-wrap: nowrap;
+      align-items: center;
+      justify-content: flex-start;
       gap: 16px;
+      width: auto;
+      max-width: 100%;
       opacity: 1;
     }
     .bend-scope-box .bend-scope-mods.is-muted {
       opacity: 0.55;
     }
-    .bend-scope-box .bend-scope-mods label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      margin: 0;
-      white-space: nowrap;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      flex: 0 0 auto;
-    }
+    /* 覆盖全局 input{width:100%;padding:...}，否则单选/多选与文字会拉开很大间距 */
     .bend-scope-box input[type='radio'],
-    .bend-scope-box input[type='checkbox'] {
-      flex: 0 0 auto;
+    .bend-scope-box input[type='checkbox'],
+    .org-ms-panel input[type='checkbox'] {
+      width: 16px !important;
+      height: 16px !important;
+      min-width: 16px;
+      max-width: 16px;
+      padding: 0 !important;
       margin: 0;
+      border: none;
+      border-radius: 0;
+      box-shadow: none !important;
+      background: transparent;
+      flex: 0 0 16px;
       cursor: pointer;
+      accent-color: var(--accent);
     }
     .org-ms {
       position: relative;
@@ -1023,7 +1031,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-bend-org-filter-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-bend-scope-gap-v1</div>
   </aside>
 
   <div class="workspace">
