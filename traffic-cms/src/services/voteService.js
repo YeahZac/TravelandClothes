@@ -57,12 +57,28 @@ function assertCampaignActorAccess(row, actor) {
     e.status = 403
     throw e
   }
+  try {
+    require('./cmsAuthService').assertCreatorAccess(row, actor, 'votes')
+  } catch (e) {
+    if (e && e.status === 403) throw e
+  }
 }
 
 function orgScopeWhere(actor, { alias = '' } = {}) {
   if (!actor || isOpsActor(actor)) return { sql: '', args: [] }
   const col = alias ? `${alias}.organization_id` : 'organization_id'
   return { sql: `${col}=?`, args: [Number(actor.organizationId) || 0] }
+}
+
+function bendCreatorScopeWhere(actor, { alias = '' } = {}) {
+  try {
+    return require('./cmsAuthService').creatorScopeWhere(actor, 'votes', {
+      alias,
+      col: 'created_by_admin_id',
+    })
+  } catch (_) {
+    return { sql: '', args: [] }
+  }
 }
 
 function defaultFieldsJson() {
@@ -194,6 +210,13 @@ function ensureSchema() {
     `VARCHAR(16) NOT NULL DEFAULT 'approved'`,
     `TEXT NOT NULL DEFAULT 'approved'`
   )
+  dbMod.addColumnIfMissing(
+    d,
+    'vote_campaign',
+    'created_by_admin_id',
+    `BIGINT NOT NULL DEFAULT 0`,
+    `INTEGER NOT NULL DEFAULT 0`
+  )
   schemaReady = true
 }
 
@@ -289,6 +312,9 @@ async function ensureSchemaAsync() {
     await run(
       `ALTER TABLE vote_campaign ADD COLUMN audit_status VARCHAR(16) NOT NULL DEFAULT 'approved'`
     )
+  } catch (_) {}
+  try {
+    await run(`ALTER TABLE vote_campaign ADD COLUMN created_by_admin_id BIGINT NOT NULL DEFAULT 0`)
   } catch (_) {}
   schemaReady = true
 }
@@ -394,6 +420,7 @@ function mapCampaignAdmin(row) {
     coverUrl: mediaUrl.adminDisplayUrl(row.cover_url) || pub.coverUrl || '',
     coverUrlRaw: mediaUrl.clientMediaPath(row.cover_url) || row.cover_url || '',
     fields: parseJson(row.fields_json, defaultFieldsJson()),
+    createdByAdminId: Number(row.created_by_admin_id) || 0,
   }
 }
 
@@ -1065,6 +1092,11 @@ function listAdmin({ q = '', page = 1, pageSize = 30, actor = null } = {}) {
     where.push(scope.sql)
     args.push(...scope.args)
   }
+  const creator = bendCreatorScopeWhere(actor)
+  if (creator.sql) {
+    where.push(creator.sql)
+    args.push(...creator.args)
+  }
   const qq = String(q || '').trim()
   if (qq) {
     where.push(`(title LIKE ? OR CAST(id AS CHAR) LIKE ?)`)
@@ -1220,6 +1252,7 @@ function upsertCampaignAdmin(body = {}, actor = null) {
 
   let campaignId = id
   if (!id) {
+    const createdByAdminId = Number(actor && actor.id) || 0
     const info = db()
       .prepare(
         `INSERT INTO vote_campaign (
@@ -1228,8 +1261,8 @@ function upsertCampaignAdmin(body = {}, actor = null) {
           group_enabled, fields_json, vote_period, vote_limit, multi_select,
           anti_cheat, region_limit, default_sort, hide_votes, hide_rank,
           vote_btn_text, vote_unit, status, audit_status, view_count, owner_user_id, organization_id,
-          created_at, updated_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?)`
+          created_by_admin_id, created_at, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?,?)`
       )
       .run(
         payload.title,
@@ -1257,6 +1290,7 @@ function upsertCampaignAdmin(body = {}, actor = null) {
         payload.status,
         payload.audit_status,
         payload.organization_id,
+        createdByAdminId,
         now,
         now
       )

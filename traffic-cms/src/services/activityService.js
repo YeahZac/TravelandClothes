@@ -419,12 +419,25 @@ function assertActivityActorAccess(row, actor) {
     e.status = 403
     throw e
   }
+  try {
+    require('./cmsAuthService').assertCreatorAccess(row, actor, 'activities')
+  } catch (e) {
+    if (e && e.status === 403) throw e
+  }
 }
 
 function orgScopeWhere(actor, { alias = '' } = {}) {
   if (!actor || isOpsActor(actor)) return { sql: '', args: [] }
   const col = alias ? `${alias}.organization_id` : 'organization_id'
   return { sql: `${col}=?`, args: [Number(actor.organizationId) || 0] }
+}
+
+function bendCreatorScopeWhere(actor, moduleKey, { alias = '', col = 'created_by_admin_id' } = {}) {
+  try {
+    return require('./cmsAuthService').creatorScopeWhere(actor, moduleKey, { alias, col })
+  } catch (_) {
+    return { sql: '', args: [] }
+  }
 }
 
 const BADGE_NEW_DAYS = 5
@@ -865,6 +878,11 @@ function listAdmin({ q = '', page = 1, pageSize = 30, actor = null } = {}) {
   if (scope.sql) {
     where.push(scope.sql)
     args.push(...scope.args)
+  }
+  const creator = bendCreatorScopeWhere(actor, 'activities')
+  if (creator.sql) {
+    where.push(creator.sql)
+    args.push(...creator.args)
   }
   const qq = String(q || '').trim()
   if (qq) {
@@ -2621,6 +2639,14 @@ function listTradeOrdersAdmin({
   if (scope.sql) {
     where.push(scope.sql)
     args.push(...scope.args)
+  }
+  const creator = bendCreatorScopeWhere(actor, 'tradeOrders', {
+    alias: 'a',
+    col: 'created_by_admin_id',
+  })
+  if (creator.sql) {
+    where.push(creator.sql)
+    args.push(...creator.args)
   }
   const psPay = String(payStatus || '').trim()
   if (psPay) {

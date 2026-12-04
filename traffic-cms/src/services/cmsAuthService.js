@@ -43,9 +43,13 @@ const MODULES = [
   { key: 'verifyStaff', group: '系统设置', label: '验票管理员' },
   { key: 'testlab', group: '系统设置', label: '测试账号' },
   { key: 'audit', group: '系统设置', label: '操作审计' },
-  { key: 'bendUsers', group: '系统设置', label: 'B端用户' },
+  { key: 'bendUsers', group: 'B端功能模块', label: 'B端用户' },
+  { key: 'bendStaff', group: 'B端功能模块', label: 'B端账号与权限' },
   { key: 'staff', group: '系统设置', label: '账号与权限' },
 ]
+
+/** B 端业务栏目：公司数据展示权限可多选的模块 */
+const BEND_DATA_MODULE_KEYS = ['activities', 'tradeOrders', 'votes']
 
 const ALL_MODULE_KEYS = MODULES.map((m) => m.key)
 
@@ -80,6 +84,7 @@ const BUILTIN_ROLES = {
       'icons',
       'entries',
       'bendUsers',
+      'bendStaff',
       'galaHosts',
     ],
   },
@@ -89,7 +94,17 @@ const BUILTIN_ROLES = {
   },
   activity_ops: {
     name: '活动运营',
-    modules: ['dash', 'activities', 'tradeOrders', 'votes', 'articles', 'banners', 'verifyStaff', 'bendUsers'],
+    modules: [
+      'dash',
+      'activities',
+      'tradeOrders',
+      'votes',
+      'articles',
+      'banners',
+      'verifyStaff',
+      'bendUsers',
+      'bendStaff',
+    ],
   },
 }
 
@@ -184,6 +199,24 @@ function ensureSchema() {
       'organization_id',
       'BIGINT NOT NULL DEFAULT 0',
       'INTEGER NOT NULL DEFAULT 0'
+    )
+  } catch (_) {}
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'cms_admin',
+      'bend_data_scope',
+      `VARCHAR(16) NOT NULL DEFAULT 'self'`,
+      `TEXT NOT NULL DEFAULT 'self'`
+    )
+  } catch (_) {}
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'cms_admin',
+      'bend_company_modules',
+      `TEXT`,
+      `TEXT NOT NULL DEFAULT '[]'`
     )
   } catch (_) {}
   try {
@@ -282,6 +315,12 @@ async function ensureSchemaAsync() {
   )`)
   try {
     await run(`ALTER TABLE cms_admin ADD COLUMN organization_id BIGINT NOT NULL DEFAULT 0`)
+  } catch (_) {}
+  try {
+    await run(`ALTER TABLE cms_admin ADD COLUMN bend_data_scope VARCHAR(16) NOT NULL DEFAULT 'self'`)
+  } catch (_) {}
+  try {
+    await run(`ALTER TABLE cms_admin ADD COLUMN bend_company_modules TEXT`)
   } catch (_) {}
   schemaReady = true
   await dbMod.runSync(() => seedDefaults())
@@ -532,8 +571,105 @@ function isOpsAdmin(admin) {
   return !!admin.isOpsOrg
 }
 
+function parseBendCompanyModules(raw) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map((k) => String(k || '').trim()).filter((k) => BEND_DATA_MODULE_KEYS.includes(k)))]
+  }
+  const s = String(raw || '').trim()
+  if (!s) return []
+  try {
+    const parsed = JSON.parse(s)
+    if (Array.isArray(parsed)) {
+      return [...new Set(parsed.map((k) => String(k || '').trim()).filter((k) => BEND_DATA_MODULE_KEYS.includes(k)))]
+    }
+  } catch (_) {}
+  return []
+}
+
+/**
+ * 公司数据展示权限：
+ * - self：仅自己创建的数据（与栏目多选互斥）
+ * - company + modules：勾选栏目可看本公司对应数据
+ */
+function normalizeBendDataFromBody(body = {}, { required = false } = {}) {
+  const explicitSelf =
+    String(body.bendDataScope || body.bend_data_scope || '').trim() === 'self' ||
+    body.bendDataSelf === true ||
+    body.bend_data_self === true
+  let modules = parseBendCompanyModules(body.bendCompanyModules || body.bend_company_modules)
+  if (explicitSelf) {
+    modules = []
+  }
+  let scope = modules.length > 0 ? 'company' : 'self'
+  if (!explicitSelf && String(body.bendDataScope || body.bend_data_scope || '').trim() === 'company') {
+    scope = 'company'
+    if (!modules.length && required) {
+      throw new Error('请勾选可访问公司数据的 B 端栏目，或选择「仅自己创建的数据」')
+    }
+    if (!modules.length) scope = 'self'
+  }
+  if (required && scope === 'self' && !explicitSelf && !modules.length) {
+    // 允许默认「仅自己」——前端会显式传 bendDataScope=self
+  }
+  return {
+    bendDataScope: scope === 'company' && modules.length ? 'company' : 'self',
+    bendCompanyModules: scope === 'company' ? modules : [],
+  }
+}
+
+function bendDataFromRow(row) {
+  const modules = parseBendCompanyModules(row && row.bend_company_modules)
+  const rawScope = String((row && row.bend_data_scope) || '').trim()
+  const scope = rawScope === 'company' && modules.length ? 'company' : modules.length ? 'company' : 'self'
+  return {
+    bendDataScope: scope,
+    bendCompanyModules: scope === 'company' ? modules : [],
+  }
+}
+
+/** 某 B 端栏目是否可看本公司全量（否则仅自己创建） */
+function canViewCompanyModuleData(actor, moduleKey) {
+  if (!actor) return false
+  if (isOpsAdmin(actor)) return true
+  const key = String(moduleKey || '').trim()
+  if (!BEND_DATA_MODULE_KEYS.includes(key)) return false
+  if (String(actor.bendDataScope || '') !== 'company') return false
+  return (actor.bendCompanyModules || []).includes(key)
+}
+
+/**
+ * 在组织隔离之外，追加「仅自己创建」条件。
+ * 运营公司 / 已授权公司栏目 → 不加创建人过滤。
+ */
+function creatorScopeWhere(actor, moduleKey, { alias = '', col = 'created_by_admin_id' } = {}) {
+  if (!actor || isOpsAdmin(actor)) return { sql: '', args: [] }
+  if (canViewCompanyModuleData(actor, moduleKey)) return { sql: '', args: [] }
+  const c = alias ? `${alias}.${col}` : col
+  return { sql: `(${c}=? OR IFNULL(${c},0)=0)`, args: [Number(actor.id) || 0] }
+}
+
+function assertCreatorAccess(row, actor, moduleKey, { col = 'created_by_admin_id' } = {}) {
+  if (!actor || isOpsAdmin(actor)) return
+  if (canViewCompanyModuleData(actor, moduleKey)) return
+  const creator = Number(row && row[col] != null ? row[col] : row && row.createdByAdminId) || 0
+  if (creator && creator !== Number(actor.id || 0)) {
+    const e = new Error('仅可查看或操作自己创建的数据')
+    e.status = 403
+    throw e
+  }
+}
+
+function isOpsOrganizationId(organizationId) {
+  const org = getOrganizationById(organizationId)
+  return !!(org && org.isOps)
+}
+
 function assertStaffActor(actor) {
-  if (actor) assertModule(actor, 'staff')
+  if (!actor) return
+  if (actor.isSuper) return
+  const perms = actor.permissions || []
+  if (perms.includes('staff') || perms.includes('bendStaff')) return
+  assertModule(actor, 'staff')
 }
 
 function assertCanManageAdmin(actor, targetRow) {
@@ -618,6 +754,7 @@ function mapAdmin(row, { withPerms = true } = {}) {
       ? rolePerms(row.role_id)
       : []
   const isOpsOrg = !!(org && org.isOps) || isSuper
+  const bend = bendDataFromRow(row)
   return {
     id: row.id,
     username: row.username,
@@ -629,6 +766,8 @@ function mapAdmin(row, { withPerms = true } = {}) {
     organizationName: (org && org.name) || '',
     organizationCode: (org && org.code) || '',
     isOpsOrg,
+    bendDataScope: bend.bendDataScope,
+    bendCompanyModules: bend.bendCompanyModules,
     status: row.status || 'active',
     isSuper,
     permissions: perms,
@@ -735,7 +874,10 @@ function assertModule(admin, moduleKey) {
   if (admin.isSuper) return true
   const key = String(moduleKey || '').trim()
   if (!key) return true
-  if ((admin.permissions || []).includes(key)) return true
+  const perms = admin.permissions || []
+  if (perms.includes(key)) return true
+  // B 端账号管理复用 staff / roles / organizations API
+  if (key === 'staff' && perms.includes('bendStaff')) return true
   const e = new Error('无权限访问该模块')
   e.status = 403
   throw e
@@ -800,6 +942,7 @@ function moduleForAdminPath(pathname) {
   if (rel.startsWith('users')) return 'users'
   if (rel.startsWith('gala-hosts')) return 'galaHosts'
   if (rel.startsWith('bend-users')) return 'bendUsers'
+  if (rel.startsWith('bend-staff')) return 'bendStaff'
   if (rel.startsWith('tasks') || rel.startsWith('task-')) return 'tasks'
   if (rel.startsWith('feedback')) return 'feedback'
   if (rel.startsWith('products') || rel.startsWith('skus') || rel.startsWith('listings')) return 'products'
@@ -811,9 +954,11 @@ function moduleForAdminPath(pathname) {
   return null
 }
 
-function listAdmins(actor = null) {
+function listAdmins(actor = null, { kind = 'all' } = {}) {
   ensureSchema()
   ensureOpsOrganization()
+  const ops = ensureOpsOrganization()
+  const opsId = Number(ops && ops.id) || 0
   let rows
   if (!actor || isOpsAdmin(actor)) {
     rows = db().prepare(`SELECT * FROM cms_admin ORDER BY id ASC`).all()
@@ -821,6 +966,12 @@ function listAdmins(actor = null) {
     rows = db()
       .prepare(`SELECT * FROM cms_admin WHERE organization_id=? ORDER BY id ASC`)
       .all(Number(actor.organizationId) || 0)
+  }
+  const k = String(kind || 'all').trim().toLowerCase()
+  if (k === 'ops') {
+    rows = rows.filter((r) => Number(r.organization_id) === opsId || Number(r.is_super) === 1)
+  } else if (k === 'bend') {
+    rows = rows.filter((r) => Number(r.organization_id) !== opsId && Number(r.is_super) !== 1)
   }
   return rows.map((r) => mapAdmin(r, { withPerms: false }))
 }
@@ -858,6 +1009,7 @@ function listOrganizations(actor = null) {
     (actor.permissions || []).includes('activities') ||
     (actor.permissions || []).includes('votes') ||
     (actor.permissions || []).includes('bendUsers') ||
+    (actor.permissions || []).includes('bendStaff') ||
     (actor.permissions || []).includes('staff')
   if (!can) {
     const e = new Error('无权限访问该模块')
@@ -902,7 +1054,18 @@ function createOrganization(body = {}, actor = null) {
 function createAdmin(body = {}, actor = null) {
   ensureSchema()
   ensureOpsOrganization()
-  assertStaffActor(actor)
+  // bendStaff 与 staff 均可建号
+  if (actor) {
+    const can =
+      (actor.permissions || []).includes('staff') ||
+      (actor.permissions || []).includes('bendStaff') ||
+      actor.isSuper
+    if (!can) {
+      const e = new Error('无权限访问该模块')
+      e.status = 403
+      throw e
+    }
+  }
   const username = String(body.username || '').trim()
   const password = String(body.password || '')
   const displayName = String(body.displayName || body.display_name || username).trim()
@@ -916,16 +1079,34 @@ function createAdmin(body = {}, actor = null) {
     e.status = 403
     throw e
   }
+  const targetIsOps = isOpsOrganizationId(organizationId)
+  const bend = targetIsOps
+    ? { bendDataScope: 'self', bendCompanyModules: [] }
+    : normalizeBendDataFromBody(body, { required: true })
+  if (!targetIsOps && !bend.bendDataScope) {
+    throw new Error('请选择公司数据展示权限')
+  }
   const exists = db().prepare(`SELECT id FROM cms_admin WHERE username=?`).get(username)
   if (exists) throw new Error('用户名已存在')
   const now = nowIso()
   const info = db()
     .prepare(
       `INSERT INTO cms_admin
-       (username, display_name, password_hash, role_id, organization_id, status, is_super, created_at, updated_at)
-       VALUES (?,?,?,?,?, 'active', 0, ?, ?)`
+       (username, display_name, password_hash, role_id, organization_id, status, is_super,
+        bend_data_scope, bend_company_modules, created_at, updated_at)
+       VALUES (?,?,?,?,?, 'active', 0, ?, ?, ?, ?)`
     )
-    .run(username, displayName, hashPassword(password), roleId, organizationId, now, now)
+    .run(
+      username,
+      displayName,
+      hashPassword(password),
+      roleId,
+      organizationId,
+      bend.bendDataScope,
+      JSON.stringify(bend.bendCompanyModules || []),
+      now,
+      now
+    )
   return getAdminById(Number(info.lastInsertRowid))
 }
 
@@ -966,11 +1147,34 @@ function updateAdmin(id, body = {}, actor = null) {
     }
   }
 
+  const targetIsOps = Number(row.is_super) ? true : isOpsOrganizationId(organizationId)
+  let bendScope = String(row.bend_data_scope || 'self')
+  let bendModulesJson = String(row.bend_company_modules || '[]')
+  if (!Number(row.is_super)) {
+    if (
+      body.bendDataScope != null ||
+      body.bend_data_scope != null ||
+      body.bendCompanyModules != null ||
+      body.bend_company_modules != null ||
+      body.bendDataSelf != null
+    ) {
+      const bend = targetIsOps
+        ? { bendDataScope: 'self', bendCompanyModules: [] }
+        : normalizeBendDataFromBody(body, { required: !targetIsOps })
+      bendScope = bend.bendDataScope
+      bendModulesJson = JSON.stringify(bend.bendCompanyModules || [])
+    } else if (targetIsOps) {
+      bendScope = 'self'
+      bendModulesJson = '[]'
+    }
+  }
+
   db()
     .prepare(
-      `UPDATE cms_admin SET display_name=?, role_id=?, organization_id=?, status=?, updated_at=? WHERE id=?`
+      `UPDATE cms_admin SET display_name=?, role_id=?, organization_id=?, status=?,
+       bend_data_scope=?, bend_company_modules=?, updated_at=? WHERE id=?`
     )
-    .run(displayName, roleId, organizationId, status, now, row.id)
+    .run(displayName, roleId, organizationId, status, bendScope, bendModulesJson, now, row.id)
 
   if (status === 'disabled') revokeAdminTokens(row.id)
 
@@ -1157,6 +1361,9 @@ function createBendUser(body = {}, actor = null) {
       displayName: body.displayName || body.display_name || '',
       roleId: Number(body.roleId || role.id),
       organizationId: org.id,
+      // 开通公司首号默认：可看本公司全部 B 端栏目数据
+      bendDataScope: 'company',
+      bendCompanyModules: BEND_DATA_MODULE_KEYS.slice(),
     },
     actor
   )
@@ -1214,6 +1421,7 @@ function deleteOrganization(id, actor = null) {
 module.exports = {
   MODULES,
   ALL_MODULE_KEYS,
+  BEND_DATA_MODULE_KEYS,
   OPS_ORG_CODE,
   OPS_ORG_NAME,
   ensureSchema,
@@ -1246,4 +1454,8 @@ module.exports = {
   isOpsAdmin,
   ensureOpsOrganization,
   getOrganizationById,
+  canViewCompanyModuleData,
+  creatorScopeWhere,
+  assertCreatorAccess,
+  parseBendCompanyModules,
 }

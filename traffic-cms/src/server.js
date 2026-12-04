@@ -313,7 +313,7 @@ app.get(
 app.get(
   '/api/traffic/v1/admin/staff',
   adminSync((req, res) => {
-    ok(res, cmsAuth.listAdmins(req.cmsAdmin))
+    ok(res, cmsAuth.listAdmins(req.cmsAdmin, { kind: req.query && req.query.kind }))
   })
 )
 

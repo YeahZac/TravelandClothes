@@ -880,6 +880,14 @@
       </div>
     </div>
 
+    <div class="nav-group" data-group="bendMod">
+      <button type="button" class="nav-group-title">B端功能模块</button>
+      <div class="nav-items">
+        <button class="nav" data-view="bendUsers">B端用户</button>
+        <button class="nav" data-view="bendStaff">B端账号与权限</button>
+      </div>
+    </div>
+
     <div class="nav-group" data-group="content">
       <button type="button" class="nav-group-title">内容与壳层</button>
       <div class="nav-items">
@@ -899,11 +907,10 @@
         <button class="nav" data-view="verifyStaff">验票管理员</button>
         <button class="nav" data-view="testlab">测试账号</button>
         <button class="nav" data-view="audit">操作审计</button>
-        <button class="nav" data-view="bendUsers">B端用户</button>
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-flash5-share-mine-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-bend-data-scope-v1</div>
   </aside>
 
   <div class="workspace">
@@ -2929,6 +2936,20 @@
         </div>
       </section>
 
+      <!-- B端功能模块 · B端账号与权限 -->
+      <section class="panel" id="view-bendStaff">
+        <div class="card">
+          <div class="edit-head" style="margin-bottom:12px">
+            <h2 style="margin:0">B端账号与权限</h2>
+            <button type="button" class="primary" id="btnBendStaffCreate">新建 B 端账号</button>
+          </div>
+          <p class="hint" id="bendStaffHint">
+            仅展示非运营组织账号。本公司只能看本公司数据；「公司数据展示权限」控制各 B 端栏目看自己创建的还是公司全量。
+          </p>
+          <div id="bendStaffList" class="muted">加载中…</div>
+        </div>
+      </section>
+
       <!-- 系统设置 · 账号与权限 -->
       <section class="panel" id="view-staff">
         <div class="grid two">
@@ -2937,7 +2958,7 @@
               <h2 style="margin:0">运营账号</h2>
               <button type="button" class="primary" id="btnStaffCreate">新建账号</button>
             </div>
-            <p class="hint" id="staffOrgHint">默认运营组织「海川众核」可看全部；其它组织仅本组织账号与本组织活动。</p>
+            <p class="hint" id="staffOrgHint">运营组织账号在此管理。B 端合作公司账号请到「B端功能模块 · B端账号与权限」。</p>
             <div id="staffList" class="muted">加载中…</div>
           </div>
           <div class="card">
@@ -2979,6 +3000,15 @@
             </div>
             <div class="full" id="staffOrgReadonlyWrap" style="display:none" hidden>
               <label>当前组织</label><input id="staffOrgReadonly" disabled />
+            </div>
+            <div class="full" id="staffBendScopeWrap" style="display:none">
+              <label class="req">公司数据展示权限（必选）</label>
+              <p class="hint" style="margin:4px 0 8px">与下方栏目多选互斥：选「仅自己」则栏目失效；勾选栏目则可访问本公司对应数据，「仅自己」失效。</p>
+              <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:500">
+                <input type="radio" name="staffBendScopeMode" id="staffBendScopeSelf" value="self" checked />
+                仅自己创建的数据
+              </label>
+              <div id="staffBendModuleBox" class="perm-matrix" style="opacity:.45;pointer-events:none"></div>
             </div>
             <div class="full"><label>密码（新建必填；编辑留空不改）</label><input id="staffPassword" type="password" autocomplete="new-password" /></div>
             <div class="full" style="display:flex; gap:8px; flex-wrap:wrap">
@@ -3041,6 +3071,7 @@
       audit: '操作审计',
       galaHosts: 'B端抽奖用户',
       bendUsers: 'B端用户',
+      bendStaff: 'B端账号与权限',
       activities: '活动管理',
       tradeOrders: '交易订单',
       votes: '投票',
@@ -3056,7 +3087,8 @@
       redeems: '兑换经营',
       banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
       activities: 'B端功能', tradeOrders: 'B端功能', votes: 'B端功能',
-      entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', bendUsers: '系统设置', staff: '系统设置',
+      bendUsers: 'B端功能模块', bendStaff: 'B端功能模块',
+      entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', staff: '系统设置',
     }
 
     const CMS_TOKEN_KEY = 'qmyx_cms_token'
@@ -3065,7 +3097,9 @@
     let cmsRolesCache = []
     let cmsOrgsCache = []
     let cmsStaffEditId = null
+    let cmsStaffEditKind = 'ops' // ops | bend
     let cmsRoleEditId = null
+    const BEND_DATA_MODULE_KEYS = ['activities', 'tradeOrders', 'votes']
 
     function getCmsToken() {
       try {
@@ -3573,6 +3607,7 @@
         testlab: loadTestLab,
         audit: loadAudit,
         bendUsers: loadBendUsers,
+        bendStaff: loadBendStaffPage,
         staff: loadStaffPage,
       }
       // 进入面板 / 点刷新：一律拉真数（后端已 async，不再靠前端藏数据「减压」）
@@ -12282,15 +12317,99 @@
       }
     }
 
-    function fillOrgSelect(selectedId) {
+    function fillOrgSelect(selectedId, { bendOnly = false } = {}) {
       const sel = document.getElementById('staffOrganizationId')
       if (!sel) return
-      sel.innerHTML = (cmsOrgsCache || [])
+      let list = cmsOrgsCache || []
+      if (bendOnly) list = list.filter((o) => !o.isOps)
+      else if (cmsStaffEditKind === 'ops') list = list.filter((o) => o.isOps)
+      sel.innerHTML = list
         .map(
           (o) =>
             `<option value="${o.id}" ${Number(o.id) === Number(selectedId) ? 'selected' : ''}>${esc(o.name)}${o.isOps ? '（运营·全量）' : ''}</option>`
         )
         .join('')
+      if (!sel.value && list.length) sel.value = String(list[0].id)
+    }
+
+    function selectedStaffOrgIsOps() {
+      const sel = document.getElementById('staffOrganizationId')
+      const oid = Number((sel && sel.value) || (cmsAdmin && cmsAdmin.organizationId) || 0)
+      const org = (cmsOrgsCache || []).find((o) => Number(o.id) === oid)
+      if (org) return !!org.isOps
+      return !!(cmsAdmin && (cmsAdmin.isOpsOrg || cmsAdmin.isSuper) && cmsStaffEditKind === 'ops')
+    }
+
+    function renderStaffBendModules(selected) {
+      const box = document.getElementById('staffBendModuleBox')
+      if (!box) return
+      const set = new Set(selected || [])
+      const mods = (cmsModulesCatalog || []).filter((m) => BEND_DATA_MODULE_KEYS.includes(m.key))
+      const fallback = [
+        { key: 'activities', label: '活动管理' },
+        { key: 'tradeOrders', label: '交易订单' },
+        { key: 'votes', label: '投票' },
+      ]
+      const list = mods.length ? mods : fallback
+      box.innerHTML =
+        list
+          .map(
+            (m) =>
+              `<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-bend-mod="${esc(
+                m.key
+              )}" ${set.has(m.key) ? 'checked' : ''}/> ${esc(m.label)}</label>`
+          )
+          .join('') || '<span class="muted">无 B 端栏目</span>'
+      box.querySelectorAll('input[data-bend-mod]').forEach((el) => {
+        el.onchange = () => syncStaffBendScopeUi({ fromModule: true })
+      })
+    }
+
+    function syncStaffBendScopeUi({ fromModule = false } = {}) {
+      const wrap = document.getElementById('staffBendScopeWrap')
+      const selfRadio = document.getElementById('staffBendScopeSelf')
+      const box = document.getElementById('staffBendModuleBox')
+      if (!wrap || !selfRadio || !box) return
+      const show = cmsStaffEditKind === 'bend' || !selectedStaffOrgIsOps()
+      wrap.style.display = show ? '' : 'none'
+      if (!show) return
+      const checkedMods = [...box.querySelectorAll('input[data-bend-mod]:checked')]
+      if (fromModule && checkedMods.length) {
+        selfRadio.checked = false
+      }
+      const selfOn = !!selfRadio.checked
+      if (selfOn) {
+        box.querySelectorAll('input[data-bend-mod]').forEach((el) => {
+          el.checked = false
+          el.disabled = true
+        })
+        box.style.opacity = '0.45'
+        box.style.pointerEvents = 'none'
+      } else {
+        box.querySelectorAll('input[data-bend-mod]').forEach((el) => {
+          el.disabled = false
+        })
+        box.style.opacity = '1'
+        box.style.pointerEvents = ''
+        if (!checkedMods.length && fromModule) {
+          selfRadio.checked = true
+          syncStaffBendScopeUi()
+        }
+      }
+    }
+
+    function readStaffBendScopeBody() {
+      if (cmsStaffEditKind !== 'bend' && selectedStaffOrgIsOps()) {
+        return { bendDataScope: 'self', bendCompanyModules: [] }
+      }
+      const selfOn = !!(document.getElementById('staffBendScopeSelf') || {}).checked
+      const mods = [...document.querySelectorAll('#staffBendModuleBox input[data-bend-mod]:checked')].map(
+        (el) => el.dataset.bendMod
+      )
+      if (selfOn || !mods.length) {
+        return { bendDataScope: 'self', bendCompanyModules: [] }
+      }
+      return { bendDataScope: 'company', bendCompanyModules: mods }
     }
 
     function syncStaffOrgFields(row) {
@@ -12307,9 +12426,14 @@
       if (selWrap) selWrap.style.display = isOps ? '' : 'none'
       if (nameWrap) nameWrap.style.display = 'none'
       if (readonlyWrap) readonlyWrap.style.display = 'none'
-      fillOrgSelect(orgId)
+      fillOrgSelect(orgId, { bendOnly: cmsStaffEditKind === 'bend' })
       const nameInput = document.getElementById('staffOrganizationName')
       if (nameInput) nameInput.value = ''
+      const orgSel = document.getElementById('staffOrganizationId')
+      if (orgSel && !orgSel._bendScopeBound) {
+        orgSel._bendScopeBound = true
+        orgSel.addEventListener('change', () => syncStaffBendScopeUi())
+      }
     }
 
     function renderPermMatrix(selected) {
@@ -12338,11 +12462,23 @@
       box.innerHTML = html || '<span class="muted">无模块目录</span>'
     }
 
-    function openStaffEditor(row) {
+    function openStaffEditor(row, kind) {
+      cmsStaffEditKind = kind === 'bend' ? 'bend' : 'ops'
       cmsStaffEditId = row && row.id ? row.id : null
       const card = document.getElementById('staffEditCard')
       if (card) card.style.display = ''
-      document.getElementById('staffEditTitle').textContent = cmsStaffEditId ? '编辑账号' : '新建账号'
+      // 编辑卡挂在「账号与权限」面板；从 B 端入口打开时也显示同一表单
+      const hostPanel = document.getElementById(cmsStaffEditKind === 'bend' ? 'view-bendStaff' : 'view-staff')
+      if (hostPanel && card.parentElement !== hostPanel) {
+        hostPanel.appendChild(card)
+      }
+      document.getElementById('staffEditTitle').textContent = cmsStaffEditId
+        ? cmsStaffEditKind === 'bend'
+          ? '编辑 B 端账号'
+          : '编辑账号'
+        : cmsStaffEditKind === 'bend'
+          ? '新建 B 端账号'
+          : '新建账号'
       document.getElementById('staffUsername').value = (row && row.username) || ''
       document.getElementById('staffUsername').disabled = !!cmsStaffEditId
       document.getElementById('staffDisplayName').value = (row && row.displayName) || ''
@@ -12350,6 +12486,18 @@
       document.getElementById('staffPassword').value = ''
       fillRoleSelect(row && row.roleId)
       syncStaffOrgFields(row)
+      const modules =
+        row && Array.isArray(row.bendCompanyModules) && row.bendCompanyModules.length
+          ? row.bendCompanyModules
+          : []
+      const selfMode = !(row && row.bendDataScope === 'company' && modules.length)
+      renderStaffBendModules(selfMode ? [] : modules)
+      const selfRadio = document.getElementById('staffBendScopeSelf')
+      if (selfRadio) {
+        selfRadio.checked = selfMode
+        selfRadio.onchange = () => syncStaffBendScopeUi()
+      }
+      syncStaffBendScopeUi()
       const del = document.getElementById('btnStaffDelete')
       if (del) {
         del.style.display = cmsStaffEditId && !(row && row.isSuper) ? '' : 'none'
@@ -12388,9 +12536,19 @@
       }
     }
 
+    function bendScopeLabel(u) {
+      if (!u || u.isOpsOrg) return '—'
+      if (u.bendDataScope === 'company' && (u.bendCompanyModules || []).length) {
+        const map = { activities: '活动', tradeOrders: '订单', votes: '投票' }
+        return (u.bendCompanyModules || []).map((k) => map[k] || k).join('、')
+      }
+      return '仅自己'
+    }
+
     async function loadStaffPage() {
+      const kind = cmsAdmin && !(cmsAdmin.isOpsOrg || cmsAdmin.isSuper) ? 'all' : 'ops'
       const [staff, roles, modules, orgs] = await Promise.all([
-        api('/api/traffic/v1/admin/staff'),
+        api(`/api/traffic/v1/admin/staff?kind=${kind}`),
         api('/api/traffic/v1/admin/roles'),
         api('/api/traffic/v1/admin/modules').catch(() => cmsModulesCatalog),
         api('/api/traffic/v1/admin/organizations').catch(() => []),
@@ -12401,8 +12559,8 @@
       const hint = document.getElementById('staffOrgHint')
       if (hint && cmsAdmin) {
         hint.textContent = cmsAdmin.isOpsOrg || cmsAdmin.isSuper
-          ? `当前：${cmsAdmin.organizationName || '海川众核'}（运营公司，可看全部组织账号与活动）`
-          : `当前组织：${cmsAdmin.organizationName || '—'}（仅本组织账号与本组织创建的活动）`
+          ? `当前：${cmsAdmin.organizationName || '海川众核'}（运营账号）。B 端合作公司账号请到「B端功能模块」。`
+          : `当前组织：${cmsAdmin.organizationName || '—'}（仅本组织；B 端数据范围见「B端账号与权限」）`
       }
       const list = document.getElementById('staffList')
       if (list) {
@@ -12424,7 +12582,7 @@
           list.querySelectorAll('[data-staff-edit]').forEach((btn) => {
             btn.onclick = () => {
               const row = (staff || []).find((x) => String(x.id) === String(btn.dataset.staffEdit))
-              openStaffEditor(row)
+              openStaffEditor(row, row && row.isOpsOrg ? 'ops' : 'bend')
             }
           })
         }
@@ -12448,6 +12606,50 @@
           }
         })
       }
+    }
+
+    async function loadBendStaffPage() {
+      const [staff, roles, modules, orgs] = await Promise.all([
+        api('/api/traffic/v1/admin/staff?kind=bend'),
+        api('/api/traffic/v1/admin/roles'),
+        api('/api/traffic/v1/admin/modules').catch(() => cmsModulesCatalog),
+        api('/api/traffic/v1/admin/organizations').catch(() => []),
+      ])
+      cmsRolesCache = roles || []
+      cmsOrgsCache = orgs || []
+      if (modules && modules.length) cmsModulesCatalog = modules
+      const hint = document.getElementById('bendStaffHint')
+      if (hint && cmsAdmin) {
+        hint.textContent = cmsAdmin.isOpsOrg || cmsAdmin.isSuper
+          ? '管理各合作公司后台账号；公司数据展示权限决定 B 端栏目看「仅自己」还是「本公司全量」。'
+          : `当前组织：${cmsAdmin.organizationName || '—'}，仅可管理本公司账号；数据不可跨公司。`
+      }
+      const list = document.getElementById('bendStaffList')
+      if (!list) return
+      if (!(staff || []).length) {
+        list.innerHTML = '<span class="muted">暂无 B 端账号。可点右上角新建，或先在「B端用户」开通公司。</span>'
+        return
+      }
+      list.innerHTML = `<table><thead><tr><th>用户名</th><th>显示名</th><th>组织</th><th>角色</th><th>公司数据权限</th><th>状态</th><th>最近登录</th><th></th></tr></thead><tbody>${(staff || [])
+        .map(
+          (u) => `<tr>
+          <td>${esc(u.username)}</td>
+          <td>${esc(u.displayName)}</td>
+          <td>${esc(u.organizationName || '—')}</td>
+          <td>${esc(u.roleName || u.roleCode)}</td>
+          <td>${esc(bendScopeLabel(u))}</td>
+          <td>${u.status === 'active' ? '启用' : '禁用'}</td>
+          <td class="muted">${esc(u.lastLoginAt || '—')}</td>
+          <td><button type="button" data-bend-staff-edit="${u.id}">编辑</button></td>
+        </tr>`
+        )
+        .join('')}</tbody></table>`
+      list.querySelectorAll('[data-bend-staff-edit]').forEach((btn) => {
+        btn.onclick = () => {
+          const row = (staff || []).find((x) => String(x.id) === String(btn.dataset.bendStaffEdit))
+          openStaffEditor(row, 'bend')
+        }
+      })
     }
 
     async function loadBendUsers() {
@@ -12664,7 +12866,9 @@
 
     function bindStaffUi() {
       const btnCreate = document.getElementById('btnStaffCreate')
-      if (btnCreate) btnCreate.onclick = () => openStaffEditor(null)
+      if (btnCreate) btnCreate.onclick = () => openStaffEditor(null, 'ops')
+      const btnBendCreate = document.getElementById('btnBendStaffCreate')
+      if (btnBendCreate) btnBendCreate.onclick = () => openStaffEditor(null, 'bend')
       const btnRoleCreate = document.getElementById('btnRoleCreate')
       if (btnRoleCreate) btnRoleCreate.onclick = () => openRoleEditor(null)
       const btnClose = document.getElementById('btnStaffEditClose')
@@ -12694,6 +12898,13 @@
             if (isOps) {
               body.organizationId = Number((document.getElementById('staffOrganizationId') || {}).value) || 0
             }
+            Object.assign(body, readStaffBendScopeBody())
+            const needBendScope = cmsStaffEditKind === 'bend' || !selectedStaffOrgIsOps()
+            if (needBendScope) {
+              const selfOn = body.bendDataScope === 'self'
+              const mods = body.bendCompanyModules || []
+              if (!selfOn && !mods.length) throw new Error('请选择「仅自己创建的数据」或勾选至少一个 B 端栏目')
+            }
             if (!cmsStaffEditId && !body.password) throw new Error('请设置初始密码')
             if (!body.password) delete body.password
             if (!body.roleId) throw new Error('请选择比当前账号权限更小的角色')
@@ -12707,7 +12918,8 @@
             }
             toast('账号已保存')
             document.getElementById('staffEditCard').style.display = 'none'
-            await loadStaffPage()
+            if (cmsStaffEditKind === 'bend') await loadBendStaffPage()
+            else await loadStaffPage()
           } catch (e) {
             toast(e.message)
           }
@@ -12721,7 +12933,8 @@
             await api(`/api/traffic/v1/admin/staff/${cmsStaffEditId}`, { method: 'DELETE' })
             toast('已删除')
             document.getElementById('staffEditCard').style.display = 'none'
-            await loadStaffPage()
+            if (cmsStaffEditKind === 'bend') await loadBendStaffPage()
+            else await loadStaffPage()
           } catch (e) {
             toast(e.message)
           }
