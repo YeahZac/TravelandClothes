@@ -79,6 +79,7 @@ function ensureSchema() {
       ends_at TEXT NOT NULL DEFAULT '',
       allow_redraw INTEGER NOT NULL DEFAULT 1,
       allow_repeat_win INTEGER NOT NULL DEFAULT 0,
+      max_wins_per_person INTEGER NOT NULL DEFAULT 1,
       test_mode INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -180,6 +181,7 @@ function migrateGalaColumns(d) {
     ['gala_event', 'ends_at', `TEXT NOT NULL DEFAULT ''`],
     ['gala_event', 'allow_redraw', `INTEGER NOT NULL DEFAULT 1`],
     ['gala_event', 'allow_repeat_win', `INTEGER NOT NULL DEFAULT 0`],
+    ['gala_event', 'max_wins_per_person', `INTEGER NOT NULL DEFAULT 1`],
     ['gala_event', 'test_mode', `INTEGER NOT NULL DEFAULT 0`],
     ['gala_winner', 'is_test', `INTEGER NOT NULL DEFAULT 0`],
     ['gala_winner', 'prize_item_id', `INTEGER NOT NULL DEFAULT 0`],
@@ -200,6 +202,11 @@ function migrateGalaColumns(d) {
     try {
       d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`)
     } catch (_) {}
+  }
+  try {
+    migrateMaxWinsPerPerson(d)
+  } catch (e) {
+    console.warn('[gala] migrate max_wins_per_person', e && e.message)
   }
   try {
     d.exec(`
@@ -239,6 +246,23 @@ function migrateGalaColumns(d) {
     d.exec(`CREATE INDEX IF NOT EXISTS idx_gala_acc_wx_unionid ON gala_account(wx_unionid)`)
   } catch (_) {}
   backfillPrizeItems(d)
+}
+
+/** 单人最大中奖次数：1–99，默认 1 */
+function normalizeMaxWinsPerPerson(v, fallback = 1) {
+  const n = Math.floor(Number(v))
+  if (!Number.isFinite(n) || n < 1) return Math.max(1, Math.min(99, Math.floor(Number(fallback)) || 1))
+  return Math.min(99, n)
+}
+
+/** 旧版 allow_repeat_win=1 → 视为几乎不限（99）；列新增后只迁一次 */
+function migrateMaxWinsPerPerson(d) {
+  try {
+    d.prepare(
+      `UPDATE gala_event SET max_wins_per_person=99
+       WHERE IFNULL(allow_repeat_win,0)=1 AND IFNULL(max_wins_per_person,1)<=1`
+    ).run()
+  } catch (_) {}
 }
 
 /** 旧奖项（仅 name/image）补一条默认奖品，便于一奖项多奖品模型 */
@@ -324,6 +348,7 @@ async function ensureSchemaAsync() {
     ends_at VARCHAR(40) NOT NULL DEFAULT '',
     allow_redraw TINYINT NOT NULL DEFAULT 1,
     allow_repeat_win TINYINT NOT NULL DEFAULT 0,
+    max_wins_per_person INT NOT NULL DEFAULT 1,
     test_mode TINYINT NOT NULL DEFAULT 0,
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,
@@ -418,6 +443,7 @@ async function ensureSchemaAsync() {
     ['gala_event', 'ends_at', `VARCHAR(40) NOT NULL DEFAULT ''`],
     ['gala_event', 'allow_redraw', `TINYINT NOT NULL DEFAULT 1`],
     ['gala_event', 'allow_repeat_win', `TINYINT NOT NULL DEFAULT 0`],
+    ['gala_event', 'max_wins_per_person', `INT NOT NULL DEFAULT 1`],
     ['gala_event', 'test_mode', `TINYINT NOT NULL DEFAULT 0`],
     ['gala_winner', 'is_test', `TINYINT NOT NULL DEFAULT 0`],
     ['gala_winner', 'prize_item_id', `INT NOT NULL DEFAULT 0`],
@@ -436,6 +462,14 @@ async function ensureSchemaAsync() {
   ]
   for (const [table, col, def] of mysqlAlters) {
     await run(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`)
+  }
+  try {
+    await run(
+      `UPDATE gala_event SET max_wins_per_person=99
+       WHERE IFNULL(allow_repeat_win,0)=1 AND IFNULL(max_wins_per_person,1)<=1`
+    )
+  } catch (e) {
+    console.warn('[gala] mysql migrate max_wins', e && e.message)
   }
   await run(`CREATE TABLE IF NOT EXISTS gala_login_log (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -1089,7 +1123,11 @@ function mapEvent(row, prizeCount = 0) {
     startsAt: String(colOr(row, 'starts_at', '') || ''),
     endsAt: String(colOr(row, 'ends_at', '') || ''),
     allowRedraw,
-    allowRepeatWin: !!Number(colOr(row, 'allow_repeat_win', 0)),
+    maxWinsPerPerson: normalizeMaxWinsPerPerson(colOr(row, 'max_wins_per_person', 1), 1),
+    // 兼容旧字段：max>1 即视为允许一人多奖
+    allowRepeatWin:
+      normalizeMaxWinsPerPerson(colOr(row, 'max_wins_per_person', 1), 1) > 1 ||
+      !!Number(colOr(row, 'allow_repeat_win', 0)),
     testMode: !!Number(colOr(row, 'test_mode', 0)),
     prizeCount: n,
     themeMode: n > 5 ? 'dark' : 'blue',
@@ -1240,8 +1278,8 @@ function createEvent(accountId, { title, requireRealName = false } = {}) {
     .prepare(
       `INSERT INTO gala_event (
          account_id, title, code, status, require_real_name, current_round_id, screen_mode,
-         starts_at, ends_at, allow_redraw, allow_repeat_win, test_mode, created_at, updated_at
-       ) VALUES (?,?,?,'ready',?,?, 'checkin', '', '', 1, 0, 0, ?, ?)`
+         starts_at, ends_at, allow_redraw, allow_repeat_win, max_wins_per_person, test_mode, created_at, updated_at
+       ) VALUES (?,?,?,'ready',?,?, 'checkin', '', '', 1, 0, 1, 0, ?, ?)`
     )
     .run(accountId, t, code, requireRealName ? 1 : 0, 0, now, now)
   const id = info.lastInsertRowid || info.insertId
@@ -1269,19 +1307,24 @@ function updateEvent(accountId, eventId, patch = {}) {
   const endsAt = patch.endsAt != null ? String(patch.endsAt || '').trim() : String(ev.ends_at || '')
   const allowRedraw =
     patch.allowRedraw != null ? (patch.allowRedraw ? 1 : 0) : ev.allow_redraw == null ? 1 : Number(ev.allow_redraw)
-  const allowRepeatWin =
-    patch.allowRepeatWin != null
-      ? patch.allowRepeatWin
-        ? 1
-        : 0
-      : Number(ev.allow_repeat_win) || 0
+  let maxWinsPerPerson = normalizeMaxWinsPerPerson(
+    colOr(ev, 'max_wins_per_person', Number(ev.allow_repeat_win) ? 99 : 1),
+    Number(ev.allow_repeat_win) ? 99 : 1
+  )
+  if (patch.maxWinsPerPerson != null) {
+    maxWinsPerPerson = normalizeMaxWinsPerPerson(patch.maxWinsPerPerson, maxWinsPerPerson)
+  } else if (patch.allowRepeatWin != null) {
+    // 旧客户端仍可能传布尔：开→99，关→1
+    maxWinsPerPerson = patch.allowRepeatWin ? (maxWinsPerPerson > 1 ? maxWinsPerPerson : 99) : 1
+  }
+  const allowRepeatWin = maxWinsPerPerson > 1 ? 1 : 0
   const wasTest = !!Number(ev.test_mode)
   const testMode = patch.testMode != null ? (patch.testMode ? 1 : 0) : Number(ev.test_mode) || 0
   db()
     .prepare(
       `UPDATE gala_event SET
          title=?, require_real_name=?, status=?, screen_mode=?, current_round_id=?,
-         starts_at=?, ends_at=?, allow_redraw=?, allow_repeat_win=?, test_mode=?, updated_at=?
+         starts_at=?, ends_at=?, allow_redraw=?, allow_repeat_win=?, max_wins_per_person=?, test_mode=?, updated_at=?
        WHERE id=?`
     )
     .run(
@@ -1294,6 +1337,7 @@ function updateEvent(accountId, eventId, patch = {}) {
       endsAt,
       allowRedraw,
       allowRepeatWin,
+      maxWinsPerPerson,
       testMode,
       nowIso(),
       eventId
@@ -1854,7 +1898,10 @@ function drawRound(accountId, eventId, roundId, { redraw = false } = {}) {
   assertEventOpen(ev, { forDraw: true })
   const testMode = !!Number(ev.test_mode)
   const allowRedraw = ev.allow_redraw == null ? true : !!Number(ev.allow_redraw)
-  const allowRepeatWin = !!Number(ev.allow_repeat_win)
+  const maxWinsPerPerson = normalizeMaxWinsPerPerson(
+    colOr(ev, 'max_wins_per_person', Number(ev.allow_repeat_win) ? 99 : 1),
+    Number(ev.allow_repeat_win) ? 99 : 1
+  )
 
   const round = db().prepare(`SELECT * FROM gala_round WHERE id=? AND event_id=?`).get(roundId, eventId)
   if (!round) throw new Error('轮次不存在')
@@ -1901,19 +1948,25 @@ function drawRound(accountId, eventId, roundId, { redraw = false } = {}) {
       }
     }
 
-    const taken = allowRepeatWin
-      ? new Set()
-      : new Set(
-          d
-            .prepare(
-              `SELECT participant_id FROM gala_winner WHERE event_id=? AND voided=0 AND IFNULL(is_test,0)=0`
-            )
-            .all(eventId)
-            .map((r) => r.participant_id)
-        )
+    // 按「正式、未作废」的中奖轮次计数；达到上限则不再进入奖池（大屏抽奖同走本接口）
+    const winCountRows = d
+      .prepare(
+        `SELECT participant_id AS pid, COUNT(DISTINCT round_id) AS c
+         FROM gala_winner
+         WHERE event_id=? AND voided=0 AND IFNULL(is_test,0)=0
+         GROUP BY participant_id`
+      )
+      .all(eventId)
+    const winCountByPid = new Map(winCountRows.map((r) => [r.pid, Number(r.c) || 0]))
     const all = d.prepare(`SELECT * FROM gala_participant WHERE event_id=?`).all(eventId)
-    const pool = all.filter((p) => !taken.has(p.id))
-    if (!pool.length) throw new Error('没有可抽签到嘉宾（或均已中奖）')
+    const pool = all.filter((p) => (winCountByPid.get(p.id) || 0) < maxWinsPerPerson)
+    if (!pool.length) {
+      throw new Error(
+        maxWinsPerPerson <= 1
+          ? '没有可抽签到嘉宾（或均已中奖）'
+          : `没有可抽签到嘉宾（均已达到单人最大中奖 ${maxWinsPerPerson} 次）`
+      )
+    }
 
     const giftSlots = expandGiftSlots(items, declaredPeople, { onePersonOnePrize })
     if (!giftSlots.length) throw new Error('奖品配置无效')

@@ -1070,8 +1070,11 @@
               <input class="toggle" type="checkbox" id="setAllowRedraw" />
             </div>
             <div class="switch-row">
-              <div><div class="lab">活动内允许一人多奖</div><div class="desc">开启后已中过正式奖的人仍可进其他奖项奖池。</div></div>
-              <input class="toggle" type="checkbox" id="setAllowRepeat" />
+              <div>
+                <div class="lab">单人最大中奖次数</div>
+                <div class="desc">默认 1 次；改为大于 1 后，已中过正式奖的人仍可进入其他奖项奖池，直到达到上限。</div>
+              </div>
+              <input id="setMaxWins" type="number" min="1" max="99" step="1" value="1" style="width:72px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;text-align:center" />
             </div>
             <div class="switch-row">
               <div><div class="lab">抽奖测试模式</div><div class="desc">测试中奖不占正式名额；关闭测试会作废测试中奖。</div></div>
@@ -1812,7 +1815,7 @@
       document.getElementById('setEnds').value = toLocalInput(ev.endsAt)
       document.getElementById('setRequireName').checked = !!ev.requireRealName
       document.getElementById('setAllowRedraw').checked = !!ev.allowRedraw
-      document.getElementById('setAllowRepeat').checked = !!ev.allowRepeatWin
+      document.getElementById('setMaxWins').value = Math.max(1, Math.min(99, Number(ev.maxWinsPerPerson) || (ev.allowRepeatWin ? 99 : 1)))
       document.getElementById('setTestMode').checked = !!ev.testMode
     }
 
@@ -2401,7 +2404,7 @@
             endsAt: fromLocalInput(document.getElementById('setEnds').value),
             requireRealName: document.getElementById('setRequireName').checked,
             allowRedraw: document.getElementById('setAllowRedraw').checked,
-            allowRepeatWin: document.getElementById('setAllowRepeat').checked,
+            maxWinsPerPerson: Math.max(1, Math.min(99, Math.floor(Number(document.getElementById('setMaxWins').value)) || 1)),
             testMode: document.getElementById('setTestMode').checked,
           }),
         })
