@@ -101,7 +101,47 @@ async function reload() {
       return
     }
     const data = await request('/api/traffic/v1/flash/slots')
-    list.value = (data && data.list) || []
+    const raw = (data && data.list) || []
+    // 兜底：同小时去重 + 自当前最近整点起环形排序（后端也会排）
+    const byHour = new Map()
+    for (const g of raw) {
+      const h = ((Number(g.hour) % 24) + 24) % 24
+      const prev = byHour.get(h)
+      const prefer =
+        !prev ||
+        (String(g.slotId || '').startsWith('fs_h') && !String(prev.slotId || '').startsWith('fs_h'))
+      if (prefer) byHour.set(h, { ...g, hour: h })
+    }
+    const uniq = [...byHour.values()]
+    const now = new Date()
+    // 东八区小时
+    let pivot = Number(
+      new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', hour12: false }).format(now)
+    )
+    if (pivot === 24) pivot = 0
+    const at = uniq.find((g) => Number(g.hour) === pivot)
+    if (at) {
+      const win = Math.max(1, Number(at.windowSec) || 300)
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Shanghai',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(now)
+      const minute = Number((parts.find((p) => p.type === 'minute') || {}).value || 0)
+      const second = Number((parts.find((p) => p.type === 'second') || {}).value || 0)
+      if (minute * 60 + second >= win) pivot = (pivot + 1) % 24
+    } else {
+      for (let i = 0; i < 24; i++) {
+        const h = (pivot + i) % 24
+        if (byHour.has(h)) {
+          pivot = h
+          break
+        }
+      }
+    }
+    uniq.sort((a, b) => ((Number(a.hour) - pivot + 24) % 24) - ((Number(b.hour) - pivot + 24) % 24))
+    list.value = uniq
   } catch (e) {
     list.value = []
   } finally {

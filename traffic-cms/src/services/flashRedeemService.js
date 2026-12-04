@@ -407,6 +407,13 @@ function ensureHourSlots() {
       }
     }
   }
+  // 关掉旧时段 id（fs_am/fs_pm/fs_night 等），避免与整点档重复出现在 C 端列表
+  try {
+    d.prepare(
+      `UPDATE flash_slot SET status='off', updated_at=?
+       WHERE id NOT LIKE 'fs_h%' AND status='on'`
+    ).run(t)
+  } catch (_) {}
 }
 
 function mapSlotAdminRow(r) {
@@ -1112,6 +1119,52 @@ function mapSlotGiftCard(r) {
   }
 }
 
+/**
+ * 从「当前最近开兑点」起按 24h 环形排序；同小时只保留一条（优先 fs_hXX）。
+ * 已过本场开兑窗则从下一整点起排。
+ */
+function sortSlotGiftsFromNow(cards, nowDate = new Date()) {
+  const list = Array.isArray(cards) ? cards.slice() : []
+  if (!list.length) return list
+  // 同小时去重：优先整点规范 id
+  const byHour = new Map()
+  for (const c of list) {
+    const h = ((Number(c.hour) % 24) + 24) % 24
+    const prev = byHour.get(h)
+    const prefer =
+      !prev ||
+      (String(c.slotId || '').startsWith('fs_h') && !String(prev.slotId || '').startsWith('fs_h'))
+    if (prefer) byHour.set(h, { ...c, hour: h, openHm: `${pad2(h)}:00` })
+  }
+  const uniq = [...byHour.values()]
+  const parts = chinaParts(nowDate)
+  let pivot = parts.hour
+  const atPivot = uniq.find((c) => Number(c.hour) === pivot)
+  if (atPivot) {
+    const win = Math.max(1, Number(atPivot.windowSec) || WINDOW_SEC_DEFAULT)
+    const elapsed = parts.minute * 60 + parts.second
+    if (elapsed >= win) pivot = (pivot + 1) % 24
+  } else {
+    // 本小时无配置：找下一个已配置小时
+    let found = false
+    for (let i = 0; i < 24; i++) {
+      const h = (pivot + i) % 24
+      if (byHour.has(h)) {
+        pivot = h
+        found = true
+        break
+      }
+    }
+    if (!found) return uniq
+  }
+  uniq.sort((a, b) => {
+    const da = (Number(a.hour) - pivot + 24) % 24
+    const db = (Number(b.hour) - pivot + 24) % 24
+    return da - db
+  })
+  return uniq
+}
+
 function listSlotGiftsPublic() {
   ensureSchema()
   const rows = db()
@@ -1119,11 +1172,15 @@ function listSlotGiftsPublic() {
       `SELECT s.*, p.name AS product_name, p.image_url AS product_image_url
        FROM flash_slot s
        LEFT JOIN product p ON p.id=s.product_id
-       WHERE s.status='on' AND s.product_id IS NOT NULL AND TRIM(s.product_id)!=''
+       WHERE s.status='on'
+         AND s.product_id IS NOT NULL AND TRIM(s.product_id)!=''
+         AND (s.pay_energy>0 OR s.pay_cash_cent>0)
+         AND s.id LIKE 'fs_h%'
        ORDER BY s.hour_num ASC, s.id ASC`
     )
     .all()
-  return { list: (rows || []).map(mapSlotGiftCard), windowSecDefault: WINDOW_SEC_DEFAULT }
+  const list = sortSlotGiftsFromNow((rows || []).map(mapSlotGiftCard))
+  return { list, windowSecDefault: WINDOW_SEC_DEFAULT }
 }
 
 async function listSlotGiftsPublicAsync() {
@@ -1132,10 +1189,14 @@ async function listSlotGiftsPublicAsync() {
     `SELECT s.*, p.name AS product_name, p.image_url AS product_image_url
      FROM flash_slot s
      LEFT JOIN product p ON p.id=s.product_id
-     WHERE s.status='on' AND s.product_id IS NOT NULL AND TRIM(s.product_id)!=''
+     WHERE s.status='on'
+       AND s.product_id IS NOT NULL AND TRIM(s.product_id)!=''
+       AND (s.pay_energy>0 OR s.pay_cash_cent>0)
+       AND s.id LIKE 'fs_h%'
      ORDER BY s.hour_num ASC, s.id ASC`
   )
-  return { list: (rows || []).map(mapSlotGiftCard), windowSecDefault: WINDOW_SEC_DEFAULT }
+  const list = sortSlotGiftsFromNow((rows || []).map(mapSlotGiftCard))
+  return { list, windowSecDefault: WINDOW_SEC_DEFAULT }
 }
 
 function mergeActivityFeed(flash, lottery, orders, n, allowDemo) {
