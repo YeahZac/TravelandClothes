@@ -474,7 +474,7 @@ function normalizeDetailImages(list) {
   const arr = (Array.isArray(list) ? list : [])
     .map((u) => String(u || '').trim())
     .filter(Boolean)
-  return arr.slice(0, 5)
+  return arr.slice(0, 10)
 }
 
 function syncPriceRangeFromTickets(tickets) {
@@ -1040,8 +1040,8 @@ function upsertActivity(body = {}, actor = null) {
     fields.price_min_yuan = p
     fields.price_max_yuan = p
   }
-  if (Array.isArray(body.detailImages) && body.detailImages.length > 5) {
-    throw new Error('详情长图最多上传 5 张')
+  if (Array.isArray(body.detailImages) && body.detailImages.length > 10) {
+    throw new Error('详情长图最多上传 10 张')
   }
 
   // 主办方资料一律取自 B 端组织；创建/编辑时选定 organizationId

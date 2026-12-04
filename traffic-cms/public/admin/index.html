@@ -1695,10 +1695,10 @@
               <div class="full"><label>详情 HTML</label><textarea id="actDetailHtml" rows="8" placeholder="详情 Tab 正文（可选，可与长图并用）"></textarea></div>
               <div class="full"><label>须知 HTML</label><textarea id="actNoticeHtml" rows="6" placeholder="报名须知"></textarea></div>
               <div class="full">
-                <label>详情长图（最多 5 张）</label>
+                <label>详情长图（最多 10 张）</label>
                 <div id="actDetailImagesList" class="act-detail-imgs"></div>
                 <input type="file" id="actDetailImageFile" accept="image/*" multiple style="margin-top:8px" />
-                <p class="entry-size-hint">详情 Tab 宽满屏 <code>widthFix</code>；建议单张宽 <b>750</b>、高度按内容；最多 <b>5</b> 张，≤1MB/张自动压缩。</p>
+                <p class="entry-size-hint">详情 Tab 宽满屏 <code>widthFix</code>；建议单张宽 <b>750</b>、高度按内容；最多 <b>10</b> 张，≤1MB/张自动压缩。</p>
               </div>
               <div>
                 <label>成功页联系人二维码</label>
@@ -7125,8 +7125,8 @@
     async function uploadActDetailImages(fileList) {
       const files = [...(fileList || [])].filter(Boolean)
       if (!files.length) return
-      if (actDraftDetailImages.length + files.length > 5) {
-        toast('详情长图最多 5 张')
+      if (actDraftDetailImages.length + files.length > 10) {
+        toast('详情长图最多 10 张')
         return
       }
       for (const file of files) {
@@ -7902,7 +7902,7 @@
       await fillOrganizationSelect('actOrganizationId', a.organizationId || (a.organizer && a.organizer.id) || 0)
       document.getElementById('actDetailHtml').value = a.detailHtml || ''
       document.getElementById('actNoticeHtml').value = a.noticeHtml || ''
-      actDraftDetailImages = (a.detailImages || []).slice(0, 5)
+      actDraftDetailImages = (a.detailImages || []).slice(0, 10)
       renderActDetailImages()
       document.getElementById('actContactQr').value = a.contactQrUrl || ''
       document.getElementById('actContactName').value = a.contactName || ''
@@ -8662,7 +8662,7 @@
             isOpsActor ? '请选择主办方（B端组织）' : '当前账号未绑定组织，请联系运营在「B端公司维护」开通'
           )
         }
-        if (actDraftDetailImages.length > 5) throw new Error('详情长图最多 5 张')
+        if (actDraftDetailImages.length > 10) throw new Error('详情长图最多 10 张')
         for (const f of actDraftFields) {
           if ((f.type === 'radio' || f.type === 'checkbox') && !(f.options || []).length) {
             throw new Error(`报名字段「${f.label || f.key || ''}」请配置单选/多选选项`)
@@ -8690,7 +8690,7 @@
           organizationId,
           detailHtml: document.getElementById('actDetailHtml').value,
           noticeHtml: document.getElementById('actNoticeHtml').value,
-          detailImages: actDraftDetailImages.slice(0, 5),
+          detailImages: actDraftDetailImages.slice(0, 10),
           contactQrUrl: document.getElementById('actContactQr').value.trim(),
           contactName: document.getElementById('actContactName').value.trim(),
           contactHint: document.getElementById('actContactHint').value.trim(),
