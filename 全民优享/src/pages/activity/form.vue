@@ -42,6 +42,17 @@
         </label>
       </checkbox-group>
 
+      <picker
+        v-else-if="f.type === 'date'"
+        mode="date"
+        :value="form[f.key] || defaultDateValue()"
+        @change="(e) => onDate(f.key, e)"
+      >
+        <view class="inp date-inp" :class="{ placeholder: !form[f.key] }">
+          {{ form[f.key] || datePlaceholder(f) }}
+        </view>
+      </picker>
+
       <input
         v-else
         class="inp"
@@ -74,6 +85,37 @@ function fieldPlaceholder(f) {
   return `请输入${label}`
 }
 
+function datePlaceholder(f) {
+  const p = String((f && f.placeholder) || '').trim()
+  if (p) return p
+  return `请选择${String((f && f.label) || '日期')}`
+}
+
+function defaultDateValue() {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function normalizeFormField(raw) {
+  const f = { ...(raw || {}) }
+  const key = String(f.key || '').trim()
+  const label = String(f.label || '').trim()
+  let type = String(f.type || 'text').trim() || 'text'
+  let options = Array.isArray(f.options) ? f.options.map((x) => String(x || '').trim()).filter(Boolean) : []
+
+  if (key === 'gender' || label === '性别') {
+    type = 'radio'
+    if (!options.length) options = ['男', '女']
+  } else if (key === 'birthday' || label === '生日' || type === 'date') {
+    type = 'date'
+  }
+
+  return { ...f, key, label, type, options }
+}
+
 const fields = ref([])
 const form = reactive({})
 const busy = ref(false)
@@ -87,6 +129,10 @@ function onRadio(key, e) {
 
 function onCheckbox(key, e) {
   form[key] = (e && e.detail && e.detail.value) || []
+}
+
+function onDate(key, e) {
+  form[key] = (e && e.detail && e.detail.value) || ''
 }
 
 async function submit() {
@@ -104,7 +150,7 @@ async function submit() {
         if (f.required && !arr.length) throw new Error(`请选择${f.label}`)
         continue
       }
-      if (f.type === 'radio') {
+      if (f.type === 'radio' || f.type === 'date') {
         const v = String(form[f.key] || '').trim()
         if (f.required && !v) throw new Error(`请选择${f.label}`)
         continue
@@ -165,13 +211,15 @@ onLoad(async (q) => {
     })
     const allFields = (data.activity && data.activity.formFields) || []
     const selected = (payload.ticketIds || []).map((x) => Number(x)).filter((n) => n > 0)
-    fields.value = allFields.filter((f) => {
-      const scope = Array.isArray(f.forTicketIds) ? f.forTicketIds.map(Number).filter((n) => Number.isFinite(n)) : []
-      if (!scope.length) return true // 未配置 = 全部票种
-      if (scope.length === 1 && scope[0] === 0) return false
-      if (!selected.length) return true
-      return scope.some((id) => id > 0 && selected.includes(id))
-    })
+    fields.value = allFields
+      .filter((f) => {
+        const scope = Array.isArray(f.forTicketIds) ? f.forTicketIds.map(Number).filter((n) => Number.isFinite(n)) : []
+        if (!scope.length) return true // 未配置 = 全部票种
+        if (scope.length === 1 && scope[0] === 0) return false
+        if (!selected.length) return true
+        return scope.some((id) => id > 0 && selected.includes(id))
+      })
+      .map(normalizeFormField)
     fields.value.forEach((f) => {
       form[f.key] = f.type === 'checkbox' ? [] : ''
     })
@@ -197,6 +245,10 @@ onLoad(async (q) => {
   margin-top: 12rpx; width: 100%; min-height: 80rpx; padding: 0 20rpx;
   border: 1px solid #e6e6e6; border-radius: 12rpx; font-size: 28rpx; box-sizing: border-box;
 }
+.date-inp {
+  display: flex; align-items: center; color: #222;
+}
+.date-inp.placeholder { color: #999; }
 .area { min-height: 160rpx; padding: 16rpx 20rpx; }
 .choice-group { margin-top: 12rpx; display: flex; flex-direction: column; gap: 16rpx; }
 .choice { display: flex; align-items: center; gap: 12rpx; font-size: 28rpx; color: #333; }

@@ -468,7 +468,7 @@ function computeStatusLabel(row) {
 
 const LIST_ORDER_SQL = `pinned DESC, sort_order ASC, created_at DESC, id DESC`
 
-const FORM_FIELD_TYPES = new Set(['text', 'phone', 'number', 'textarea', 'radio', 'checkbox'])
+const FORM_FIELD_TYPES = new Set(['text', 'phone', 'number', 'textarea', 'radio', 'checkbox', 'date'])
 
 function normalizeDetailImages(list) {
   const arr = (Array.isArray(list) ? list : [])

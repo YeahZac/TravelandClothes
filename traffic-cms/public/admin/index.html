@@ -1712,7 +1712,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。排序：数字越小越靠前（可改数字、点 ±，或拖左侧 ⋮⋮）。勾选适用票种。类型含文本 / 数字 / 手机 / 多行 / 单选 / 多选。</p>
+            <p class="hint">默认 1 项，可继续添加。排序：数字越小越靠前（0、1、2…；可改数字、点 ±，或拖左侧 ⋮⋮）。勾选适用票种。类型含文本 / 数字 / 手机 / 日期 / 多行 / 单选 / 多选。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -7270,6 +7270,9 @@
       { key: 'name', label: '姓名', type: 'text' },
       { key: 'age', label: '年龄', type: 'number' },
       { key: 'phone', label: '电话', type: 'phone' },
+      { key: 'gender', label: '性别', type: 'radio', options: ['男', '女'] },
+      { key: 'major', label: '专业', type: 'text' },
+      { key: 'birthday', label: '生日', type: 'date' },
       { key: 'school', label: '学校', type: 'text' },
       { key: 'wechat', label: '微信', type: 'text' },
       { key: 'email', label: '邮箱', type: 'text' },
@@ -7289,6 +7292,7 @@
       row.key = hit.key
       row.label = hit.label
       if (hit.type) row.type = hit.type
+      if (Array.isArray(hit.options)) row.options = hit.options.slice()
       return true
     }
 
@@ -7307,12 +7311,12 @@
 
     function nextActFieldSortOrder() {
       if (!actDraftFields.length) return 0
-      return Math.max(...actDraftFields.map((f, i) => actFieldSortValue(f, i))) + 10
+      return Math.max(...actDraftFields.map((f, i) => actFieldSortValue(f, i))) + 1
     }
 
     function reindexActFieldSortOrders() {
       actDraftFields.forEach((f, i) => {
-        f.sortOrder = i * 10
+        f.sortOrder = i
       })
     }
 
@@ -7330,7 +7334,7 @@
     function bumpActFieldSort(index, delta) {
       const f = actDraftFields[index]
       if (!f) return
-      const cur = actFieldSortValue(f, index * 10)
+      const cur = actFieldSortValue(f, index)
       f.sortOrder = cur + Number(delta || 0)
       sortActDraftFieldsInPlace()
       renderActFields()
@@ -7410,13 +7414,12 @@
           .map((f, i) => {
             const optsText = Array.isArray(f.options) ? f.options.join('\n') : String(f.options || '')
             const needOpts = f.type === 'radio' || f.type === 'checkbox'
-            const sortVal = actFieldSortValue(f, i * 10)
+            const sortVal = actFieldSortValue(f, i)
             f.sortOrder = sortVal
             return `
         <div class="form-grid act-field-card" data-af-card="${i}">
           <div class="act-field-drag" data-af-drag draggable="true" title="拖动排序">⋮⋮</div>
           <div class="act-field-ord">#${i + 1}</div>
-          ${ticketScopeHtml(f, i)}
           <div>
             <label title="数字越小越靠前">排序</label>
             <div class="act-field-sort">
@@ -7425,13 +7428,14 @@
               <button type="button" class="ghost" data-af-sort-bump="${i}" data-delta="1" title="增大">＋</button>
             </div>
           </div>
-          <div><label>key</label><input data-af="${i}" data-k="key" list="${keyListId}" value="${esc(f.key || '')}" placeholder="name / age / phone…" /></div>
-          <div><label>标签</label><input data-af="${i}" data-k="label" list="${labelListId}" value="${esc(f.label || '')}" placeholder="姓名 / 年龄 / 电话…" /></div>
+          <div><label>key</label><input data-af="${i}" data-k="key" list="${keyListId}" value="${esc(f.key || '')}" placeholder="name / gender / birthday…" /></div>
+          <div><label>标签</label><input data-af="${i}" data-k="label" list="${labelListId}" value="${esc(f.label || '')}" placeholder="姓名 / 性别 / 生日…" /></div>
           <div><label>类型</label>
             <select data-af="${i}" data-k="type">
               <option value="text" ${f.type === 'text' ? 'selected' : ''}>文本</option>
               <option value="number" ${f.type === 'number' ? 'selected' : ''}>数字</option>
               <option value="phone" ${f.type === 'phone' ? 'selected' : ''}>手机号</option>
+              <option value="date" ${f.type === 'date' ? 'selected' : ''}>日期</option>
               <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>多行文本</option>
               <option value="radio" ${f.type === 'radio' ? 'selected' : ''}>单选</option>
               <option value="checkbox" ${f.type === 'checkbox' ? 'selected' : ''}>多选</option>
@@ -7447,6 +7451,7 @@
           <div><label>占位</label><input data-af="${i}" data-k="placeholder" value="${esc(f.placeholder || '')}" /></div>
           ${needOpts ? `<div class="full"><label>选项（每行一个，或逗号分隔）</label><textarea data-af="${i}" data-k="options" rows="2">${esc(optsText)}</textarea></div>` : ''}
           <div><button type="button" class="ghost" data-del-af="${i}">删除</button></div>
+          ${ticketScopeHtml(f, i)}
         </div>`
           })
           .join('') || '<p class="muted">暂无字段，请添加</p>')
