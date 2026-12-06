@@ -57,6 +57,7 @@ import { isLoggedIn } from '../../api/auth.js'
 import { requireAuth } from '../../utils/loginGate.js'
 import { resolveIconSrc, resolveImageSrc } from '../../utils/resolveMedia.js'
 import { appConfig } from '../../store/appConfig.js'
+import { onPagePullRefresh } from '../../utils/pageRefresh.js'
 import CmsImage from '../CmsImage.vue'
 import GameFeedbackModal from '../GameFeedbackModal.vue'
 
@@ -78,18 +79,19 @@ function goClaimGift() {
   })
 }
 
-/** 进首页刷新待兑凭证；/me 或登录包已带当日签到则跳过，避免重复 GET */
-onMounted(async () => {
+let lastCheckinSyncAt = 0
+const CHECKIN_SYNC_COOLDOWN_MS = 8000
+
+async function syncCheckinFromServer({ force = false } = {}) {
   if (!USE_REMOTE || !authed.value || !getToken()) return
-  const hasSessionCheckin =
-    session.checkin &&
-    (session.checkin.streak > 0 ||
-      session.checkin.todayDone ||
-      (Array.isArray(session.checkin.rewards) && session.checkin.rewards.length > 0))
-  if (hasSessionCheckin) return
+  // 以前用 rewards.length 当「已同步」会永久跳过（guest 就有 mock 奖励表），连签会卡死在旧值
+  if (!force && lastCheckinSyncAt && Date.now() - lastCheckinSyncAt < CHECKIN_SYNC_COOLDOWN_MS) {
+    return
+  }
   try {
     const st = await fetchCheckinStatus()
     if (!st) return
+    lastCheckinSyncAt = Date.now()
     session.checkin.todayDone = !!st.todayDone
     if (st.streak != null) session.checkin.streak = Number(st.streak) || 0
     if (st.dayIndex != null) session.checkin.dayIndex = Number(st.dayIndex) || 1
@@ -127,7 +129,11 @@ onMounted(async () => {
       session.checkin.pendingGiftClaim = null
     }
   } catch (_) {}
-})
+}
+
+/** 进首页始终向服务端对齐连签（短冷却防刷）；下拉强制刷新 */
+onMounted(() => syncCheckinFromServer({ force: true }))
+onPagePullRefresh(() => syncCheckinFromServer({ force: true }))
 
 /** 首页模块 + game.rewards + session，类型/文案/礼品图对齐运营台 */
 const rewards = computed(() => {

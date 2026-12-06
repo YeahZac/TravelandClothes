@@ -423,7 +423,62 @@ function unlockDue(userId) {
   return { ok: true, unlocked, totalEnergy, msg: unlocked.length ? '邀请奖励已到账' : '' }
 }
 
-function buildInviteSummary(userId, cfg, count, me, holdsRows, boundInviterId) {
+/** C 端：我邀请的人（昵称/头像/注册时间/是否已首签） */
+function listInviteesForClient(inviterId, { page = 1, pageSize = 50 } = {}) {
+  ensureTables()
+  const uid = Number(inviterId)
+  const d = dbMod.open()
+  const ps = Math.min(50, Math.max(5, Number(pageSize) || 50))
+  const pg = Math.max(1, Number(page) || 1)
+  const mediaUrl = require('../mediaUrl')
+  const { formatChinaDateTime } = require('./chinaDay')
+  const today = dayKey()
+  let total = 0
+  try {
+    total = d.prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=?`).get(uid).n
+  } catch (_) {
+    total = d.prepare(`SELECT COUNT(*) AS n FROM user_account WHERE inviter_id=?`).get(uid).n
+  }
+  let list = []
+  try {
+    list = d
+      .prepare(
+        `SELECT ie.id AS event_id, ie.status AS invite_status, ie.created_at AS bound_at, ie.confirmed_at,
+                ie.invitee_id, u.id, u.nick_name, u.avatar_url, u.created_at,
+                (SELECT 1 FROM user_checkin uc WHERE uc.user_id=ie.invitee_id AND uc.day_key=? LIMIT 1) AS checked_today
+         FROM invite_event ie
+         LEFT JOIN user_account u ON u.id = ie.invitee_id
+         WHERE ie.inviter_id=?
+         ORDER BY ie.id DESC
+         LIMIT ? OFFSET ?`
+      )
+      .all(today, uid, ps, (pg - 1) * ps)
+      .map((x) => {
+        const confirmed = String(x.invite_status || '') === 'confirmed'
+        return {
+          id: Number(x.id || x.invitee_id) || 0,
+          nickName: String(x.nick_name || '').trim() || '微信用户',
+          avatarUrl: mediaUrl.clientMediaPath(x.avatar_url) || '',
+          registeredAt: formatChinaDateTime(x.created_at) || x.created_at || '',
+          boundAt: formatChinaDateTime(x.bound_at) || x.bound_at || '',
+          inviteStatus: x.invite_status || 'pending',
+          /** 有效邀请=对方已完成首签 */
+          checkinDone: confirmed,
+          checkinLabel: confirmed ? '已签到' : '待首签',
+          checkedToday: !!x.checked_today,
+        }
+      })
+  } catch (_) {
+    list = []
+  }
+  return { total, page: pg, pageSize: ps, list }
+}
+
+async function listInviteesForClientAsync(inviterId, opts = {}) {
+  return dbMod.runSync(() => listInviteesForClient(inviterId, opts))
+}
+
+function buildInviteSummary(userId, cfg, count, me, holdsRows, boundInviterId, inviteesPack) {
   const holds = (holdsRows || []).map((h) => ({
     id: h.id,
     need: h.tier_need,
@@ -457,6 +512,8 @@ function buildInviteSummary(userId, cfg, count, me, holdsRows, boundInviterId) {
     holds,
     frozenEnergy,
     justUnlocked: null,
+    invitees: (inviteesPack && inviteesPack.list) || [],
+    inviteesTotal: (inviteesPack && inviteesPack.total) || 0,
     sharePath: me
       ? `/pages/home/index?invite=${encodeURIComponent(me.invite_code)}&channel=share_invite`
       : '',
@@ -477,7 +534,11 @@ function summary(userId) {
     )
     .all(userId)
   const boundInviterId = d.prepare(`SELECT inviter_id FROM user_account WHERE id=?`).get(userId)
-  return buildInviteSummary(userId, cfg, count, me, holds, boundInviterId)
+  let inviteesPack = { total: 0, list: [] }
+  try {
+    inviteesPack = listInviteesForClient(userId, { page: 1, pageSize: 50 })
+  } catch (_) {}
+  return buildInviteSummary(userId, cfg, count, me, holds, boundInviterId, inviteesPack)
 }
 
 async function inviteConfigAsync() {
@@ -492,7 +553,7 @@ async function inviteConfigAsync() {
 async function summaryAsync(userId) {
   ensureTables()
   const cfg = await inviteConfigAsync()
-  const [[countRows], [meRows], [holdsRows], [boundRows]] = await Promise.all([
+  const [[countRows], [meRows], [holdsRows], [boundRows], inviteesPack] = await Promise.all([
     dbMod.queryAsync(
       `SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=? AND status='confirmed'`,
       [userId]
@@ -504,11 +565,15 @@ async function summaryAsync(userId) {
       [userId]
     ),
     dbMod.queryAsync(`SELECT inviter_id FROM user_account WHERE id=? LIMIT 1`, [userId]),
+    listInviteesForClientAsync(userId, { page: 1, pageSize: 50 }).catch(() => ({
+      total: 0,
+      list: [],
+    })),
   ])
   const count = Number((countRows && countRows[0] && countRows[0].n) || 0)
   const me = meRows && meRows[0]
   const boundInviterId = boundRows && boundRows[0]
-  return buildInviteSummary(userId, cfg, count, me, holdsRows || [], boundInviterId)
+  return buildInviteSummary(userId, cfg, count, me, holdsRows || [], boundInviterId, inviteesPack)
 }
 
 /**
@@ -664,4 +729,6 @@ module.exports = {
   getInviteQrcode,
   repairInviterLinks,
   listInviteesAdmin,
+  listInviteesForClient,
+  listInviteesForClientAsync,
 }

@@ -1160,6 +1160,25 @@ app.get(
 )
 
 app.get(
+  '/api/traffic/v1/invite/invitees',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const page = Number((req.query && req.query.page) || 1)
+      const pageSize = Number((req.query && req.query.pageSize) || 50)
+      ok(
+        res,
+        await require('./services/inviteService').listInviteesForClientAsync(uid, { page, pageSize })
+      )
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'invite invitees failed')
+    }
+  })
+)
+
+app.get(
   '/api/traffic/v1/invite/qrcode',
   wrap(async (req, res) => {
     const uid = await requireUserAsync(req, res)

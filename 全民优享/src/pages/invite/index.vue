@@ -60,6 +60,24 @@
       </view>
     </view>
 
+    <view class="tier-card">
+      <view class="block-head">
+        <text class="block-title">我邀请的人</text>
+        <text class="block-meta">共 {{ inviteesTotal }} 人</text>
+      </view>
+      <view v-if="!invitees.length" class="invitee-empty">
+        <text class="invitee-empty-txt">还没有好友通过你的邀请码进来</text>
+      </view>
+      <view v-for="p in invitees" :key="p.id || p.boundAt" class="invitee">
+        <image class="invitee-av" :src="p.avatarUrl || defaultAvatar" mode="aspectFill" />
+        <view class="invitee-main">
+          <text class="invitee-name">{{ p.nickName || '微信用户' }}</text>
+          <text class="invitee-time">注册 {{ formatInviteTime(p.registeredAt || p.boundAt) }}</text>
+        </view>
+        <text class="invitee-st" :class="{ on: p.checkinDone }">{{ p.checkinLabel || (p.checkinDone ? '已签到' : '待首签') }}</text>
+      </view>
+    </view>
+
     <view v-if="holds.length" class="tier-card">
       <text class="block-title">奖励状态</text>
       <view v-for="h in holds" :key="h.id" class="hold">
@@ -83,6 +101,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import { bindPullRefresh } from '../../utils/pullRefresh.js'
 import NearMissSheet from '../../components/NearMissSheet.vue'
 import { session } from '../../store/session.js'
 import { appConfig } from '../../store/appConfig.js'
@@ -102,17 +121,26 @@ const frozenEnergy = ref(0)
 const validCount = ref(0)
 const tiers = ref([])
 const holds = ref([])
+const invitees = ref([])
+const inviteesTotal = ref(0)
 const showNearMiss = ref(false)
 const qrSrc = ref('')
 const qrLoading = ref(false)
 const qrErr = ref('')
 const savingQr = ref(false)
+const defaultAvatar = '/static/ui/ico-invite.png'
 
 function formatRemain(ms) {
   if (!ms || ms <= 0) return '即将到账'
   const h = Math.floor(ms / 3600000)
   const m = Math.floor((ms % 3600000) / 60000)
   return h > 0 ? `${h}小时${m}分` : `${m}分钟`
+}
+
+function formatInviteTime(t) {
+  const s = String(t || '').trim()
+  if (!s) return '—'
+  return s.replace('T', ' ').slice(0, 16)
 }
 
 function copyCode() {
@@ -247,6 +275,8 @@ async function refresh() {
     validCount.value = s.validInviteCount || 0
     tiers.value = s.tiers || []
     holds.value = s.holds || []
+    invitees.value = Array.isArray(s.invitees) ? s.invitees : []
+    inviteesTotal.value = Number(s.inviteesTotal != null ? s.inviteesTotal : invitees.value.length) || 0
     session.user.inviteCode = inviteCode.value
     session.user.frozenInviteReward = frozenEnergy.value
     if (s.missOne) showNearMiss.value = true
@@ -288,6 +318,10 @@ onShow(() => {
   applyNavTitle()
   if (!(USE_REMOTE && getToken())) return
   refresh()
+})
+bindPullRefresh(async () => {
+  applyNavTitle()
+  await refresh()
 })
 
 usePageShare({ channel: 'share_invite' })
@@ -396,12 +430,80 @@ usePageShare({ channel: 'share_invite' })
 .qr-card {
   text-align: center;
 }
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 8rpx;
+}
 .block-title {
   display: block;
   font-size: 30rpx;
   font-weight: 750;
   color: #1a1a1a;
   margin-bottom: 8rpx;
+}
+.block-head .block-title {
+  margin-bottom: 0;
+}
+.block-meta {
+  font-size: 22rpx;
+  color: #a3988e;
+  font-weight: 600;
+}
+.invitee-empty {
+  padding: 28rpx 0 12rpx;
+}
+.invitee-empty-txt {
+  font-size: 24rpx;
+  color: #b0a79e;
+}
+.invitee {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid rgba(0, 0, 0, 0.05);
+}
+.invitee:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.invitee-av {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  background: #f3eee8;
+  flex-shrink: 0;
+}
+.invitee-main {
+  flex: 1;
+  min-width: 0;
+}
+.invitee-name {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #1a1a1a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.invitee-time {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #a3988e;
+}
+.invitee-st {
+  flex-shrink: 0;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #b0a79e;
+}
+.invitee-st.on {
+  color: #1a9e92;
 }
 .qr-hint {
   display: block;

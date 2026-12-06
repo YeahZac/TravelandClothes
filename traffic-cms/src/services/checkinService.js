@@ -146,11 +146,43 @@ function dayIndexFromStreak(streak, cycleLen) {
   return ((s - 1) % n) + 1
 }
 
+/**
+ * 按日历日向前走，重算真实连签（不信任历史行里可能写歪的 streak 字段）。
+ * @param {string} [endDayKey] 连续段终点日；默认「今日有签则今日，否则昨日常规终点」
+ */
+function computeConsecutiveStreak(userId, d, endDayKey) {
+  const today = dayKey()
+  const end =
+    endDayKey ||
+    (d.prepare(`SELECT 1 AS ok FROM user_checkin WHERE user_id=? AND day_key=?`).get(userId, today)
+      ? today
+      : yesterdayKey())
+  // 一次拉近 90 天，避免按日循环查库
+  const from = shiftDay(end, -90)
+  const rows = d
+    .prepare(
+      `SELECT day_key FROM user_checkin WHERE user_id=? AND day_key>=? AND day_key<=? ORDER BY day_key DESC`
+    )
+    .all(userId, from, end)
+  const set = new Set((rows || []).map((r) => String(r.day_key)))
+  if (!set.has(end)) return 0
+  let streak = 0
+  let cursor = end
+  while (set.has(cursor)) {
+    streak += 1
+    cursor = shiftDay(cursor, -1)
+  }
+  return streak
+}
+
 function nextStreakIfCheckinToday(userId, d) {
+  const yKey = yesterdayKey()
   const yRow = d
-    .prepare(`SELECT streak FROM user_checkin WHERE user_id=? AND day_key=?`)
-    .get(userId, yesterdayKey())
-  return yRow ? (Number(yRow.streak) || 0) + 1 : 1
+    .prepare(`SELECT 1 AS ok FROM user_checkin WHERE user_id=? AND day_key=?`)
+    .get(userId, yKey)
+  if (!yRow) return 1
+  // 以昨天为终点重算，再 +1；避免沿用错误的历史 streak 数字
+  return computeConsecutiveStreak(userId, d, yKey) + 1
 }
 
 function isGiftReward(reward) {
@@ -209,13 +241,24 @@ function buildStatusPayload(userId, today, last) {
   const dk = dayKey()
   const rewards = rewardsConfig()
   const yKey = yesterdayKey()
+  const d = dbMod.open()
   let streak = 0
   let dayIndex = 1
   if (today) {
-    streak = Number(today.streak) || 1
+    streak = computeConsecutiveStreak(userId, d, dk) || Number(today.streak) || 1
+    // 纠正库内 streak 与日历不一致（历史写歪）
+    if (Number(today.streak) !== streak) {
+      try {
+        d.prepare(`UPDATE user_checkin SET streak=? WHERE user_id=? AND day_key=?`).run(
+          streak,
+          userId,
+          dk
+        )
+      } catch (_) {}
+    }
     dayIndex = dayIndexFromStreak(streak, rewards.length)
   } else if (last && last.day_key === yKey) {
-    streak = Number(last.streak) || 0
+    streak = computeConsecutiveStreak(userId, d, yKey) || Number(last.streak) || 0
     dayIndex = dayIndexFromStreak(streak + 1, rewards.length)
   } else {
     streak = 0
@@ -315,18 +358,43 @@ function status(userId, opts = {}) {
   return buildStatusPayload(userId, today, last)
 }
 
-/** 轻量状态：零 SyncGate，不查 open 兑奖凭证（凭证补发延后） */
-function buildStatusPayloadLight(userId, today, last) {
+function streakFromDayKeys(dayKeys, endDayKey) {
+  const set = new Set((dayKeys || []).map((k) => String(k)))
+  if (!endDayKey || !set.has(endDayKey)) return 0
+  let streak = 0
+  let cursor = endDayKey
+  while (set.has(cursor)) {
+    streak += 1
+    cursor = shiftDay(cursor, -1)
+  }
+  return streak
+}
+
+async function computeConsecutiveStreakAsync(userId, endDayKey) {
+  if (!endDayKey) return 0
+  const from = shiftDay(endDayKey, -90)
+  const [rows] = await dbMod.queryAsync(
+    `SELECT day_key FROM user_checkin WHERE user_id=? AND day_key>=? AND day_key<=? ORDER BY day_key DESC`,
+    [userId, from, endDayKey]
+  )
+  return streakFromDayKeys(
+    (rows || []).map((r) => r.day_key),
+    endDayKey
+  )
+}
+
+/** 轻量状态：不查 open 兑奖凭证；streak 由调用方按日历重算后传入 */
+function buildStatusPayloadLight(userId, today, last, liveStreak) {
   const dk = dayKey()
   const rewards = rewardsConfig()
   const yKey = yesterdayKey()
   let streak = 0
   let dayIndex = 1
   if (today) {
-    streak = Number(today.streak) || 1
+    streak = Math.max(1, Number(liveStreak) || Number(today.streak) || 1)
     dayIndex = dayIndexFromStreak(streak, rewards.length)
   } else if (last && last.day_key === yKey) {
-    streak = Number(last.streak) || 0
+    streak = Math.max(0, Number(liveStreak) || Number(last.streak) || 0)
     dayIndex = dayIndexFromStreak(streak + 1, rewards.length)
   } else {
     streak = 0
@@ -352,6 +420,7 @@ async function statusAsync(userId) {
     else if (typeof configService.getPublished === 'function') configService.getPublished()
   } catch (_) {}
   const dk = dayKey()
+  const yKey = yesterdayKey()
   const [[todayRows], [lastRows]] = await Promise.all([
     dbMod.queryAsync(`SELECT * FROM user_checkin WHERE user_id=? AND day_key=? LIMIT 1`, [
       userId,
@@ -364,8 +433,14 @@ async function statusAsync(userId) {
   ])
   const today = todayRows && todayRows[0]
   const last = lastRows && lastRows[0]
+  let liveStreak = 0
+  if (today) {
+    liveStreak = await computeConsecutiveStreakAsync(userId, dk)
+  } else if (last && last.day_key === yKey) {
+    liveStreak = await computeConsecutiveStreakAsync(userId, yKey)
+  }
   // 补发凭证改后台低频任务；禁止每次 status 再 runSync 抢闸（会放大超时风暴）
-  return buildStatusPayloadLight(userId, today, last)
+  return buildStatusPayloadLight(userId, today, last, liveStreak)
 }
 
 function checkin(userId, { source = 'checkin' } = {}) {
@@ -470,6 +545,7 @@ module.exports = {
   syncCheckinStripInConfig,
   dayIndexFromStreak,
   nextStreakIfCheckinToday,
+  computeConsecutiveStreak,
   grantCheckinGiftClaim,
   repairMissingCheckinGiftClaims,
   findOpenCheckinClaim,
