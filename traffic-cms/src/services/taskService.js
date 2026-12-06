@@ -98,6 +98,32 @@ const ACTIVE_ACTIONS = [
     progressSource: 'task_action_event',
     hideInTaskList: false,
   },
+  {
+    key: 'vote_create',
+    label: '创建投票',
+    defaultId: 'vote_create',
+    defaultTitle: '创建投票',
+    defaultTarget: 1,
+    defaultEnergy: 50,
+    defaultDesc: '当日成功创建投票活动',
+    quantify: '当日新建投票活动数 / 目标',
+    frontend: '点「去完成」→ 活动·投票；创建达标后点「领取」',
+    progressSource: 'vote_create',
+    hideInTaskList: false,
+  },
+  {
+    key: 'vote_cast',
+    label: '每日投票数量',
+    defaultId: 'vote_cast',
+    defaultTitle: '每日投票',
+    defaultTarget: 3,
+    defaultEnergy: 20,
+    defaultDesc: '当日完成投票次数',
+    quantify: '当日投票票数 / 目标',
+    frontend: '点「去完成」→ 活动·投票；投满后点「领取」',
+    progressSource: 'vote_cast',
+    hideInTaskList: false,
+  },
 ]
 
 /** 下线：别处已领奖，不下拉、不进任务列表（旧库定义会被过滤） */
@@ -154,6 +180,8 @@ const CLAIM_ACTIONS = new Set([
   'share',
   'browse_mall',
   'browse_festival',
+  'vote_create',
+  'vote_cast',
 ])
 
 const ACTION_RATE = { perMinute: 6, perDay: 50 }
@@ -169,6 +197,8 @@ function normalizeActionKey(raw) {
   if (a === 'order' || a === 'pay') return 'mall_pay'
   if (a === 'mall_sale' || a === 'spend') return 'mall_spend'
   if (a === 'draw' || a === 'lottery_draw') return 'lottery'
+  if (a === 'create_vote' || a === 'vote_create_campaign') return 'vote_create'
+  if (a === 'vote' || a === 'vote_daily' || a === 'daily_vote') return 'vote_cast'
   return a
 }
 
@@ -224,6 +254,38 @@ function dayKeyFromStored(v) {
 }
 
 let schemaReady = false
+let rewardFaceRepaired = false
+
+/** 一次性：reward_desc 写了「能量+80」但 reward_energy 仍是旧值时，按文案回写面值 */
+function repairRewardEnergyFromDesc() {
+  if (rewardFaceRepaired) return
+  rewardFaceRepaired = true
+  try {
+    const rows = db()
+      .prepare(`SELECT id, reward_desc, reward_energy, reward_coins, reward_gift_id FROM task_def`)
+      .all()
+    const upd = db().prepare(
+      `UPDATE task_def SET reward_energy=?, reward_desc=?, updated_at=? WHERE id=?`
+    )
+    const t = now()
+    ;(rows || []).forEach((r) => {
+      const m = String(r.reward_desc || '').match(/能量\s*\+?\s*(\d+)/)
+      if (!m) return
+      const named = Number(m[1]) || 0
+      const cur = Number(r.reward_energy) || 0
+      if (!(named > 0) || named === cur) return
+      const giftId = r.reward_gift_id || ''
+      upd.run(
+        named,
+        autoRewardDesc(named, r.reward_coins, giftId, giftName(giftId)),
+        t,
+        r.id
+      )
+    })
+  } catch (e) {
+    console.warn('[task] repair reward face', e && e.message)
+  }
+}
 
 function ensureSchema() {
   if (schemaReady) return
@@ -310,13 +372,14 @@ function mapDef(row) {
   const gift = giftMeta(giftId)
   const action = normalizeActionKey(row.action_key || '')
   const meta = ACTION_MAP[action] || null
-  const reward = row.reward_desc || autoRewardDesc(energyOnly, coinsOnly, giftId, gift.name)
+  // 展示文案一律跟能量/实物字段走，避免 reward_desc 手改成 80、reward_energy 仍是 15
+  const reward = autoRewardDesc(energyOnly, coinsOnly, giftId, gift.name)
   return {
     id: row.id,
     title: row.title,
     action,
     actionLabel: meta ? meta.label : action,
-    desc: row.desc_text || row.reward_desc || '',
+    desc: row.desc_text || '',
     reward,
     rewardEnergy: energyOnly,
     rewardCoins: coinsOnly,
@@ -335,6 +398,9 @@ function mapDef(row) {
 
 function listDefs(includeOff = false) {
   ensureSchema()
+  try {
+    repairRewardEnergyFromDesc()
+  } catch (_) {}
   const sql = includeOff
     ? `SELECT * FROM task_def ORDER BY sort_order, id`
     : `SELECT * FROM task_def WHERE status='on' ORDER BY sort_order, id`
@@ -409,6 +475,37 @@ function lotteryToday(userId, dk) {
   }
 }
 
+function voteCreateToday(userId, dk) {
+  const d = db()
+  try {
+    const rows = d
+      .prepare(`SELECT created_at FROM vote_campaign WHERE owner_user_id=?`)
+      .all(userId)
+    return rows.filter((r) => dayKeyFromStored(r.created_at) === dk).length
+  } catch (_) {
+    return 0
+  }
+}
+
+function voteCastToday(userId, dk) {
+  const d = db()
+  try {
+    return (
+      d
+        .prepare(`SELECT COUNT(*) AS n FROM vote_ballot WHERE user_id=? AND day_key=?`)
+        .get(userId, dk).n || 0
+    )
+  } catch (_) {
+    // day_key 列缺失时回退按 created_at
+    try {
+      const rows = d.prepare(`SELECT created_at FROM vote_ballot WHERE user_id=?`).all(userId)
+      return rows.filter((r) => dayKeyFromStored(r.created_at) === dk).length
+    } catch (__) {
+      return 0
+    }
+  }
+}
+
 function actionEventsToday(userId, actionKey, dk) {
   const d = db()
   try {
@@ -440,6 +537,8 @@ function progressFor(userId, def, dk) {
   if (action === 'mall_pay') return Math.min(target, mallPayToday(userId, dk))
   if (action === 'mall_spend') return Math.min(target, mallSpendToday(userId, dk))
   if (action === 'lottery') return Math.min(target, lotteryToday(userId, dk))
+  if (action === 'vote_create') return Math.min(target, voteCreateToday(userId, dk))
+  if (action === 'vote_cast') return Math.min(target, voteCastToday(userId, dk))
   if (EVENT_ACTIONS.has(action)) return Math.min(target, actionEventsToday(userId, action, dk))
   return 0
 }
@@ -481,6 +580,10 @@ function assembleTodayList(userId, dk, defs, progressByAction, claimedIds) {
     else if (action === 'mall_spend')
       progress = Math.min(target, Number(progressByAction.mall_spend) || 0)
     else if (action === 'lottery') progress = Math.min(target, Number(progressByAction.lottery) || 0)
+    else if (action === 'vote_create')
+      progress = Math.min(target, Number(progressByAction.vote_create) || 0)
+    else if (action === 'vote_cast')
+      progress = Math.min(target, Number(progressByAction.vote_cast) || 0)
     else if (EVENT_ACTIONS.has(action))
       progress = Math.min(target, Number(progressByAction[action]) || 0)
     const claimed = claimedIds.has(String(t.id))
@@ -548,6 +651,8 @@ function listToday(userId) {
     mall_pay: mallPayToday(userId, dk),
     mall_spend: mallSpendToday(userId, dk),
     lottery: lotteryToday(userId, dk),
+    vote_create: voteCreateToday(userId, dk),
+    vote_cast: voteCastToday(userId, dk),
     share: actionEventsToday(userId, 'share', dk),
     browse_mall: actionEventsToday(userId, 'browse_mall', dk),
     browse_festival: actionEventsToday(userId, 'browse_festival', dk),
@@ -561,8 +666,20 @@ function listToday(userId) {
 /** GET /tasks/today：批量 queryAsync，禁止逐任务 deasync */
 async function listTodayAsync(userId) {
   ensureSchema()
+  try {
+    await dbMod.runSync(() => repairRewardEnergyFromDesc())
+  } catch (_) {}
   const dk = dayKey()
-  const [defRows, inviteRows, mallRows, lotteryRows, eventRows, claimRows] = await Promise.all([
+  const [
+    defRows,
+    inviteRows,
+    mallRows,
+    lotteryRows,
+    eventRows,
+    claimRows,
+    voteCreateRows,
+    voteCastRows,
+  ] = await Promise.all([
     dbMod.queryAsync(`SELECT * FROM task_def WHERE status='on' ORDER BY sort_order, id`).then(
       (r) => r[0] || []
     ),
@@ -601,6 +718,17 @@ async function listTodayAsync(userId) {
       )
       .then((r) => r[0] || [])
       .catch(() => []),
+    dbMod
+      .queryAsync(`SELECT created_at FROM vote_campaign WHERE owner_user_id=?`, [userId])
+      .then((r) => r[0] || [])
+      .catch(() => []),
+    dbMod
+      .queryAsync(`SELECT COUNT(*) AS n FROM vote_ballot WHERE user_id=? AND day_key=?`, [
+        userId,
+        dk,
+      ])
+      .then((r) => r[0] || [])
+      .catch(() => []),
   ])
   const defs = filterClientTodayDefs((defRows || []).map(mapDef))
   let mallPay = 0
@@ -612,11 +740,15 @@ async function listTodayAsync(userId) {
     }
   })
   const lottery = (lotteryRows || []).filter((r) => dayKeyFromStored(r.created_at) === dk).length
+  const voteCreate = (voteCreateRows || []).filter((r) => dayKeyFromStored(r.created_at) === dk)
+    .length
   const progressByAction = {
     invite: Number((inviteRows && inviteRows[0] && inviteRows[0].n) || 0),
     mall_pay: mallPay,
     mall_spend: mallSpend,
     lottery,
+    vote_create: voteCreate,
+    vote_cast: Number((voteCastRows && voteCastRows[0] && voteCastRows[0].n) || 0),
     share: 0,
     browse_mall: 0,
     browse_festival: 0,

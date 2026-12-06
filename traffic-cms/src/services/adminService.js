@@ -1985,9 +1985,8 @@ function upsertTask(body) {
   const energy = Number(body.rewardEnergy || 0)
   const coins = Number(body.rewardCoins || 0)
   const giftId = extra.rewardGiftId
-  const rewardDesc =
-    body.rewardDesc ||
-    taskSvc.autoRewardDesc(energy, coins, giftId, taskSvc.giftName(giftId))
+  // 奖励文案强制跟能量/实物字段，禁止手改文案导致后台显示 80、发放仍按 15
+  const rewardDesc = taskSvc.autoRewardDesc(energy, coins, giftId, taskSvc.giftName(giftId))
   const exists = d.prepare('SELECT id FROM task_def WHERE id=?').get(id)
   const dailyLimit = Math.max(1, Number(body.dailyLimit != null ? body.dailyLimit : 1) || 1)
   // 当日可统计类型：target_count 即进度目标（次数/人数/分），隔日清零
@@ -2115,6 +2114,9 @@ function syncTasksIntoDraft() {
   else mods.unshift(taskMod)
   draft.pages.energy = { ...draft.pages.energy, navigationTitle: '每日任务', modules: mods }
   configService.saveDraft(draft)
+  try {
+    invalidateCatalogCache()
+  } catch (_) {}
 }
 
 function listTaskCompletions({ day = '', taskId = '', page = 1, pageSize = 50 } = {}) {

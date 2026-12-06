@@ -64,7 +64,10 @@
               <text class="line loc">{{ item.regionText }}</text>
               <view class="bottom">
                 <text class="price">{{ item.priceText }}</text>
-                <text v-if="item.statusLabel" class="status">{{ item.statusLabel }}</text>
+                <view class="bottom-r">
+                  <text class="pv">{{ item.viewCount || 0 }}次浏览</text>
+                  <text v-if="item.statusLabel" class="status">{{ item.statusLabel }}</text>
+                </view>
               </view>
             </view>
           </view>
@@ -303,6 +306,13 @@ watch(subIndex, (v) => {
 onShow(() => {
   syncTabBar()
   loadBanners()
+  try {
+    const want = uni.getStorageSync('qmyx_activity_tab')
+    if (want === 'vote') {
+      subIndex.value = 1
+      uni.removeStorageSync('qmyx_activity_tab')
+    }
+  } catch (_) {}
   if (subIndex.value === 0) fetchReg(true)
   else fetchVote(true)
 })
@@ -366,8 +376,10 @@ bindPullRefresh(() => {
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   color: #888; max-width: 100%;
 }
-.bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 12rpx; }
+.bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 12rpx; gap: 12rpx; }
 .price { font-size: 28rpx; color: #e85d04; font-weight: 600; }
+.bottom-r { display: flex; flex-direction: column; align-items: flex-end; gap: 4rpx; }
+.pv { font-size: 20rpx; color: #a3a3a3; }
 .status { font-size: 22rpx; color: #999; }
 .vote-list { padding: 16rpx 24rpx 0; box-sizing: border-box; background: #f5f6f8; }
 .vote-card {

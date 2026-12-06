@@ -10266,7 +10266,9 @@
         key === 'lottery' ||
         key === 'share' ||
         key === 'browse_mall' ||
-        key === 'browse_festival'
+        key === 'browse_festival' ||
+        key === 'vote_create' ||
+        key === 'vote_cast'
       if (targetEl) {
         targetEl.readOnly = !multi
         targetEl.title =
@@ -10375,18 +10377,26 @@
       document.getElementById('taskDefTable').innerHTML = `
         <table>
           <thead><tr><th>ID</th><th>标题 / 类型</th><th>奖励</th><th>目标</th><th>状态</th><th></th></tr></thead>
-          <tbody>${defs.list.map((t) => `
+          <tbody>${defs.list.map((t) => {
+            const e = Number(t.reward_energy || 0)
+            const gift = String(t.reward_gift_id || '').trim()
+            const parts = []
+            if (e > 0) parts.push(`能量+${e}`)
+            if (gift) parts.push(`礼 ${gift}`)
+            const rewardLab = parts.join(' · ') || '—'
+            return `
             <tr>
               <td>${esc(t.id)}</td>
               <td>${esc(t.title)}<div class="muted">${esc(labelOf(t.action_key))} · ${esc(t.action_key)} · 目标${t.target_count || t.daily_limit || 1}</div></td>
-              <td>${esc(t.reward_desc || `E${t.reward_energy}`)}${t.reward_gift_id ? `<div class="muted">礼 ${esc(t.reward_gift_id)}</div>` : ''}</td>
+              <td>${esc(rewardLab)}</td>
               <td>${t.target_count || t.daily_limit || 1}</td>
               <td><span class="badge ${t.status === 'on' ? 'on' : 'off'}">${t.status}</span></td>
               <td>
                 <button data-edit-t="${esc(t.id)}">编辑</button>
                 <button class="danger" data-del-t="${esc(t.id)}">删</button>
               </td>
-            </tr>`).join('') || '<tr><td colspan="6">暂无任务，点击新增</td></tr>'}
+            </tr>`
+          }).join('') || '<tr><td colspan="6">暂无任务，点击新增</td></tr>'}
           </tbody>
         </table>`
       document.querySelectorAll('[data-edit-t]').forEach((b) => {

@@ -86,6 +86,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import { onPagePullRefresh } from '../../utils/pageRefresh.js'
 import { session } from '../../store/session.js'
 import { appConfig } from '../../store/appConfig.js'
 import { openLink } from '../../utils/navigate.js'
@@ -126,6 +127,8 @@ function normalizeAction(action) {
   if (a === 'order' || a === 'pay') return 'mall_pay'
   if (a === 'spend' || a === 'mall_sale') return 'mall_spend'
   if (a === 'draw' || a === 'lottery_draw') return 'lottery'
+  if (a === 'create_vote' || a === 'vote_create_campaign') return 'vote_create'
+  if (a === 'vote' || a === 'vote_daily' || a === 'daily_vote') return 'vote_cast'
   if (a.includes('step')) return 'steps'
   return a
 }
@@ -136,6 +139,7 @@ function iconKeyFromAction(action) {
   if (a === 'browse_festival') return 'festival'
   if (a === 'invite' || a === 'share') return 'invite'
   if (a === 'lottery') return 'lottery'
+  if (a === 'vote_create' || a === 'vote_cast') return 'festival'
   if (a === 'steps') return 'steps'
   return 'lottery'
 }
@@ -593,6 +597,22 @@ async function onTask(t) {
       setTimeout(() => refreshToday(), 1200)
       return
     }
+    if (action === 'vote_create' || action === 'vote_cast') {
+      uni.switchTab({
+        url: '/pages/activity/list',
+        success: () => {
+          try {
+            uni.setStorageSync('qmyx_activity_tab', 'vote')
+          } catch (_) {}
+        },
+      })
+      uni.showToast({
+        title: action === 'vote_create' ? '去创建投票累计进度' : '去投票累计进度',
+        icon: 'none',
+      })
+      setTimeout(() => refreshToday(), 1200)
+      return
+    }
     if (action === 'share') {
       await onShareGuide(t)
       return
@@ -612,6 +632,7 @@ onMounted(() => {
 onShow(() => {
   refreshToday()
 })
+onPagePullRefresh(() => refreshToday({ force: true }))
 onUnmounted(() => {
   if (midnightTimer) clearTimeout(midnightTimer)
 })

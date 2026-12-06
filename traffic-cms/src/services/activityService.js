@@ -766,6 +766,7 @@ function mapActivityListItem(row, { forAdmin = false } = {}) {
     pinned: !!Number(row.pinned),
     sortOrder: Number(row.sort_order) || 0,
     registerCount,
+    viewCount: Number(row.view_count) || 0,
     registerDeadline: row.register_deadline || '',
     createdAt: row.created_at || '',
   }
