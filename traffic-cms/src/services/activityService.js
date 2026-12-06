@@ -210,6 +210,19 @@ function ensureSchema() {
       'INTEGER NOT NULL DEFAULT 1'
     )
   } catch (_) {}
+  ;[
+    ['owner_user_id', 'BIGINT NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'],
+    ['audit_status', `VARCHAR(16) NOT NULL DEFAULT 'approved'`, `TEXT NOT NULL DEFAULT 'approved'`],
+    ['highlight', `VARCHAR(255) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
+    ['address_after_reg', 'TINYINT NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'],
+    ['refund_policy', `VARCHAR(32) NOT NULL DEFAULT 'none'`, `TEXT NOT NULL DEFAULT 'none'`],
+    ['invoice_mode', `VARCHAR(32) NOT NULL DEFAULT 'host'`, `TEXT NOT NULL DEFAULT 'host'`],
+    ['is_public', 'TINYINT NOT NULL DEFAULT 1', 'INTEGER NOT NULL DEFAULT 1'],
+  ].forEach(([col, my, lite]) => {
+    try {
+      dbMod.addColumnIfMissing(d, 'activity', col, my, lite)
+    } catch (_) {}
+  })
   try {
     const cmsAuth = require('./cmsAuthService')
     const ops = cmsAuth.ensureOpsOrganization()
@@ -382,6 +395,19 @@ async function ensureSchemaAsync() {
   try {
     await run(`ALTER TABLE activity ADD COLUMN need_qr_verify TINYINT NOT NULL DEFAULT 1`)
   } catch (_) {}
+  for (const col of [
+    `owner_user_id BIGINT NOT NULL DEFAULT 0`,
+    `audit_status VARCHAR(16) NOT NULL DEFAULT 'approved'`,
+    `highlight VARCHAR(255) NOT NULL DEFAULT ''`,
+    `address_after_reg TINYINT NOT NULL DEFAULT 0`,
+    `refund_policy VARCHAR(32) NOT NULL DEFAULT 'none'`,
+    `invoice_mode VARCHAR(32) NOT NULL DEFAULT 'host'`,
+    `is_public TINYINT NOT NULL DEFAULT 1`,
+  ]) {
+    try {
+      await run(`ALTER TABLE activity ADD COLUMN ${col}`)
+    } catch (_) {}
+  }
   for (const col of [
     `ticket_no VARCHAR(40) NOT NULL DEFAULT ''`,
     `verify_code VARCHAR(64) NOT NULL DEFAULT ''`,
@@ -745,11 +771,37 @@ function isFavorited(userId, activityId) {
   }
 }
 
+function activityAuditOf(row) {
+  const s = String((row && row.audit_status) || '').trim()
+  if (s === 'pending' || s === 'approved' || s === 'rejected') return s
+  return 'approved'
+}
+
+function isActivityPublic(row) {
+  if (!row || row.status !== 'on') return false
+  if (activityAuditOf(row) !== 'approved') return false
+  if (row.is_public != null && Number(row.is_public) === 0) return false
+  const oid = Number(row.organization_id) || 0
+  if (oid) {
+    try {
+      const org = require('./cmsAuthService').getOrganizationById(oid)
+      if (org && !require('./cmsAuthService').isOrganizationPublic(org)) return false
+    } catch (_) {}
+  }
+  return true
+}
+
+/** 公域列表 SQL：上架 + 审核通过 + 公开（旧行无列视为通过/公开） */
+const PUBLIC_ACTIVITY_WHERE = `status='on'
+  AND (IFNULL(audit_status,'')='' OR audit_status='approved')
+  AND (IFNULL(is_public,1)=1)`
+
 function mapActivityListItem(row, { forAdmin = false } = {}) {
   const media = forAdmin ? adminMedia : clientMedia
   const tickets = ticketsOf(row.id)
   const registerCount = regCount(row.id)
   const auto = computeAutoBadge(row, registerCount)
+  const audit = activityAuditOf(row)
   return {
     id: row.id,
     title: row.title || '',
@@ -759,15 +811,19 @@ function mapActivityListItem(row, { forAdmin = false } = {}) {
     verified: false,
     statusLabel: computeStatusLabel(row),
     dateText: fmtListDate(row.start_at, row.end_at),
-    regionText: [row.province, row.city, row.district, row.address].filter(Boolean).join(' '),
+    regionText: [row.province, row.city, row.district].filter(Boolean).join(' '),
     address: row.address || '',
     priceText: listPriceLabel(row, tickets),
     status: row.status || 'on',
+    auditStatus: audit,
+    highlight: row.highlight || '',
     pinned: !!Number(row.pinned),
     sortOrder: Number(row.sort_order) || 0,
     registerCount,
     viewCount: Number(row.view_count) || 0,
     registerDeadline: row.register_deadline || '',
+    organizationId: Number(row.organization_id) || 0,
+    ownerUserId: Number(row.owner_user_id) || 0,
     createdAt: row.created_at || '',
   }
 }
@@ -822,7 +878,9 @@ function mapActivityDetail(row, { userId = 0, forAdmin = false } = {}) {
               (() => {
                 try {
                   return db()
-                    .prepare(`SELECT COUNT(*) AS n FROM activity WHERE organization_id=? AND status='on'`)
+                    .prepare(
+                      `SELECT COUNT(*) AS n FROM activity WHERE organization_id=? AND ${PUBLIC_ACTIVITY_WHERE}`
+                    )
                     .get(oid).n
                 } catch (_) {
                   return countOrganizerActs(name)
@@ -835,9 +893,11 @@ function mapActivityDetail(row, { userId = 0, forAdmin = false } = {}) {
         contactName: (org && org.contactName) || row.contact_name || '',
         contactPhone: (org && org.contactPhone) || '',
         contactWechat: (org && org.contactWechat) || '',
+        auditStatus: (org && org.auditStatus) || 'approved',
       }
     })(),
     organizationId: Number(row.organization_id) || 0,
+    ownerUserId: Number(row.owner_user_id) || 0,
     detailHtml: row.detail_html || '',
     noticeHtml: row.notice_html || '',
     detailImages: normalizeDetailImages(parseJson(row.detail_images_json, [])).map(media),
@@ -854,6 +914,12 @@ function mapActivityDetail(row, { userId = 0, forAdmin = false } = {}) {
     favorited: isFavorited(userId, row.id),
     registerCount: n,
     status: row.status || 'on',
+    auditStatus: activityAuditOf(row),
+    highlight: row.highlight || '',
+    addressAfterReg: !!Number(row.address_after_reg),
+    refundPolicy: row.refund_policy || 'none',
+    invoiceMode: row.invoice_mode || 'host',
+    isPublic: row.is_public == null ? true : !!Number(row.is_public),
     pinned: !!Number(row.pinned),
     sortOrder: Number(row.sort_order) || 0,
     tickets,
@@ -873,7 +939,7 @@ function listPublic({ page = 1, pageSize = 20, organizationId = 0 } = {}) {
   const ps = Math.min(50, Math.max(5, Number(pageSize) || 20))
   const pg = Math.max(1, Number(page) || 1)
   const oid = Number(organizationId) || 0
-  const where = oid ? `status='on' AND organization_id=?` : `status='on'`
+  const where = oid ? `${PUBLIC_ACTIVITY_WHERE} AND organization_id=?` : PUBLIC_ACTIVITY_WHERE
   const args = oid ? [oid] : []
   const total = db().prepare(`SELECT COUNT(*) AS n FROM activity WHERE ${where}`).get(...args).n
   const rows = db()
@@ -882,18 +948,45 @@ function listPublic({ page = 1, pageSize = 20, organizationId = 0 } = {}) {
        ORDER BY ${LIST_ORDER_SQL} LIMIT ? OFFSET ?`
     )
     .all(...args, ps, (pg - 1) * ps)
-  return { total, page: pg, pageSize: ps, list: rows.map(mapActivityListItem) }
+  // 再滤组织未审过的（SQL 不便 join 时兼容）
+  const list = rows.map(mapActivityListItem).filter((_, i) => isActivityPublic(rows[i]))
+  return { total: list.length < rows.length ? list.length + (pg - 1) * ps : total, page: pg, pageSize: ps, list }
+}
+
+function userHasApprovedReg(userId, activityId) {
+  const uid = Number(userId) || 0
+  const aid = Number(activityId) || 0
+  if (!uid || !aid) return false
+  try {
+    const hit = db()
+      .prepare(
+        `SELECT id FROM activity_registration WHERE user_id=? AND activity_id=?
+         AND IFNULL(audit_status,'') NOT IN ('pending','rejected')
+         AND IFNULL(pay_status,'') NOT IN ('unpaid','cancelled')
+         LIMIT 1`
+      )
+      .get(uid, aid)
+    return !!hit
+  } catch (_) {
+    return false
+  }
 }
 
 function getPublic(id, { userId = 0 } = {}) {
   ensureSchema()
   const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
-  if (!row || row.status === 'off') return null
+  if (!isActivityPublic(row)) return null
   try {
     db().prepare(`UPDATE activity SET view_count=view_count+1 WHERE id=?`).run(row.id)
     row.view_count = Number(row.view_count || 0) + 1
   } catch (_) {}
-  return mapActivityDetail(row, { userId })
+  const detail = mapActivityDetail(row, { userId })
+  if (detail.addressAfterReg && !userHasApprovedReg(userId, row.id)) {
+    detail.address = ''
+    detail.regionText = [row.province, row.city, row.district].filter(Boolean).join(' ')
+    detail.addressHidden = true
+  }
+  return detail
 }
 
 /** 推荐：仍在报名截止前（无截止视为可报），按截止时间倒序 */
@@ -904,7 +997,7 @@ function listRecommend(excludeId, limit = 6) {
   const rows = db()
     .prepare(
       `SELECT * FROM activity
-       WHERE status='on' AND id<>?
+       WHERE ${PUBLIC_ACTIVITY_WHERE} AND id<>?
          AND (register_deadline IS NULL OR register_deadline='' OR register_deadline >= ?)
        ORDER BY
          CASE WHEN register_deadline IS NULL OR register_deadline='' THEN 1 ELSE 0 END ASC,
@@ -913,7 +1006,7 @@ function listRecommend(excludeId, limit = 6) {
        LIMIT ?`
     )
     .all(Number(excludeId) || 0, now, lim)
-  return rows.map((r) => mapActivityListItem(r))
+  return rows.filter(isActivityPublic).map((r) => mapActivityListItem(r))
 }
 
 function listAdmin({ q = '', page = 1, pageSize = 30, actor = null, organizationIds = '' } = {}) {
@@ -984,6 +1077,8 @@ function getAdmin(id, actor = null) {
   )
   detail.organizationId = Number(row.organization_id) || 0
   detail.createdByAdminId = Number(row.created_by_admin_id) || 0
+  detail.ownerUserId = Number(row.owner_user_id) || 0
+  detail.auditStatus = activityAuditOf(row)
   const regs = listRegistrationsAdmin(row.id, { page: 1, pageSize: 50, actor })
   return { activity: detail, registrations: regs }
 }
@@ -993,8 +1088,8 @@ function toggleFavorite(userId, activityId) {
   const uid = Number(userId)
   const aid = Number(activityId)
   if (!uid || !aid) throw new Error('参数无效')
-  const act = db().prepare(`SELECT id, fav_count, status FROM activity WHERE id=?`).get(aid)
-  if (!act || act.status === 'off') throw new Error('活动不存在或已下架')
+  const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(aid)
+  if (!isActivityPublic(act)) throw new Error('活动不存在或已下架')
   const hit = db()
     .prepare(`SELECT id FROM activity_favorite WHERE user_id=? AND activity_id=?`)
     .get(uid, aid)
@@ -1072,6 +1167,27 @@ function upsertActivity(body = {}, actor = null) {
     status: String(body.status || 'on') === 'off' ? 'off' : 'on',
     pinned: body.pinned === true || body.pinned === 1 || body.pinned === '1' ? 1 : 0,
     sort_order: Number(body.sortOrder ?? body.sort_order) || 0,
+    highlight: String(body.highlight || '').trim().slice(0, 255),
+    address_after_reg:
+      body.addressAfterReg === true ||
+      body.addressAfterReg === 1 ||
+      body.address_after_reg === true ||
+      body.address_after_reg === 1 ||
+      body.address_after_reg === '1'
+        ? 1
+        : 0,
+    refund_policy: normalizeRefundPolicy(body.refundPolicy || body.refund_policy),
+    invoice_mode: normalizeInvoiceMode(body.invoiceMode || body.invoice_mode),
+    is_public:
+      body.isPublic === false ||
+      body.isPublic === 0 ||
+      body.is_public === false ||
+      body.is_public === 0 ||
+      body.is_public === '0'
+        ? 0
+        : 1,
+    // 运营/B 端创建默认审核通过，不打断现有发品
+    audit_status: 'approved',
   }
   if (!fields.title) throw new Error('请填写活动标题')
   if (!fields.cover_url) throw new Error('请上传封面图')
@@ -1114,6 +1230,12 @@ function upsertActivity(body = {}, actor = null) {
 
   let activityId = id
   if (id) {
+    // 编辑时保留原 owner_user_id / audit（除非显式传 audit）
+    delete fields.audit_status
+    if (body.auditStatus || body.audit_status) {
+      const a = String(body.auditStatus || body.audit_status).trim()
+      if (['pending', 'approved', 'rejected'].includes(a)) fields.audit_status = a
+    }
     const cols = Object.keys(fields)
     db()
       .prepare(
@@ -1122,6 +1244,7 @@ function upsertActivity(body = {}, actor = null) {
       .run(...cols.map((c) => fields[c]), now, id)
   } else {
     fields.created_by_admin_id = Number(actor && actor.id) || 0
+    fields.owner_user_id = 0
     const cols = Object.keys(fields)
     const info = db()
       .prepare(
@@ -1873,13 +1996,293 @@ async function setRegistrationAuditAsync(id, auditStatus, opts = {}) {
 
 function setActivityStatus(id, status, actor = null) {
   ensureSchema()
-  const st = String(status || '') === 'off' ? 'off' : 'on'
+  const st = String(status || '') === 'off' ? 'off' : String(status || '') === 'draft' ? 'draft' : 'on'
   const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
   if (!row) throw new Error('活动不存在')
   assertActivityActorAccess(row, actor)
   db()
     .prepare(`UPDATE activity SET status=?, updated_at=? WHERE id=?`)
     .run(st, nowIso(), Number(id))
+  return getAdmin(Number(id), actor)
+}
+
+function normalizeRefundPolicy(v) {
+  const s = String(v || 'none').trim()
+  if (['none', 'platform', 'conditional', 'checkin_full'].includes(s)) return s
+  return 'none'
+}
+
+function normalizeInvoiceMode(v) {
+  const s = String(v || 'host').trim()
+  if (['host', 'platform'].includes(s)) return s
+  return 'host'
+}
+
+const MAX_ACTIVE_OWNED_ACTIVITIES = 10
+
+function defaultOwnerFormFields() {
+  return [
+    { key: 'name', label: '姓名', type: 'text', required: true, placeholder: '请填写姓名' },
+    { key: 'phone', label: '手机', type: 'phone', required: true, placeholder: '请填写手机号' },
+    { key: 'email', label: '邮箱', type: 'text', required: false, placeholder: '选填' },
+  ]
+}
+
+function countActiveOwnedActivities(userId) {
+  return (
+    Number(
+      db()
+        .prepare(
+          `SELECT COUNT(*) AS n FROM activity WHERE owner_user_id=? AND status IN ('on','draft')`
+        )
+        .get(Number(userId)).n
+    ) || 0
+  )
+}
+
+function assertOwnerOrgAccess(uid, organizationId) {
+  const oid = Number(organizationId) || 0
+  if (!oid) throw new Error('请选择主办方')
+  const org = require('./cmsAuthService').getOrganizationById(oid)
+  if (!org || org.status !== 'active') throw new Error('主办方不存在或已停用')
+  if (Number(org.ownerUserId) === Number(uid)) return org
+  if (require('./cmsAuthService').isOrganizationPublic(org)) return org
+  throw new Error('只能使用自己创建的主办方，或已审核通过的主办方')
+}
+
+/** C 端用户创建/编辑活动（提交后待运营审核） */
+function upsertActivityByOwner(userId, body = {}) {
+  ensureSchema()
+  const uid = Number(userId) || 0
+  if (!uid) throw new Error('未登录')
+  const id = Number(body.id || 0)
+  const now = nowIso()
+  let exist = null
+  if (id) {
+    exist = db().prepare(`SELECT * FROM activity WHERE id=?`).get(id)
+    if (!exist) throw new Error('活动不存在')
+    if (Number(exist.owner_user_id) !== uid) {
+      const e = new Error('无权编辑')
+      e.status = 403
+      throw e
+    }
+  } else if (countActiveOwnedActivities(uid) >= MAX_ACTIVE_OWNED_ACTIVITIES) {
+    throw new Error(`同时进行中的活动最多 ${MAX_ACTIVE_OWNED_ACTIVITIES} 场`)
+  }
+
+  const title = String(body.title || '').trim()
+  if (title.length < 5) throw new Error('活动标题不少于 5 个字')
+  const coverUrl =
+    mediaUrl.normalizeStoredMedia(String(body.coverUrl || body.cover_url || '').trim()) ||
+    String(body.coverUrl || body.cover_url || '').trim()
+  if (!coverUrl) throw new Error('请上传海报')
+
+  const wantPublish = !!(body.publish || body.status === 'on')
+  let status = 'draft'
+  if (wantPublish) status = 'on'
+  else if (body.status === 'off') status = 'off'
+  else if (exist && !wantPublish && body.publish === false) status = 'draft'
+  else if (exist && body.status) {
+    status = body.status === 'on' ? 'on' : body.status === 'off' ? 'off' : 'draft'
+  }
+
+  const prevAudit = exist ? activityAuditOf(exist) : 'pending'
+  let auditStatus = 'pending'
+  if (wantPublish) {
+    auditStatus = !exist || prevAudit !== 'approved' ? 'pending' : 'approved'
+  } else if (exist) {
+    auditStatus = prevAudit
+  }
+
+  const organizationId = Number(body.organizationId || body.organization_id) || 0
+  const orgRow = assertOwnerOrgAccess(uid, organizationId)
+
+  const startAt = String(body.startAt || body.start_at || '').trim()
+  const endAt = String(body.endAt || body.end_at || '').trim()
+  if (wantPublish && (!startAt || !endAt)) throw new Error('请设置活动时间')
+  const province = String(body.province || '').trim()
+  const city = String(body.city || '').trim()
+  const address = String(body.address || '').trim()
+  if (wantPublish && (!province || !city || !address)) throw new Error('请完善举办地点')
+
+  let tickets = Array.isArray(body.tickets) ? body.tickets : null
+  if (wantPublish) {
+    if (!tickets || !tickets.filter((t) => t && String(t.name || '').trim()).length) {
+      throw new Error('请至少配置一个票种')
+    }
+  }
+
+  const fields = {
+    title: title.slice(0, 120),
+    cover_url: coverUrl,
+    badge: '',
+    badge_tone: 'hot',
+    verified: 0,
+    status_label: '',
+    topic_tag: '',
+    start_at: startAt,
+    end_at: endAt,
+    province,
+    city,
+    district: String(body.district || '').trim(),
+    address,
+    price_min_yuan: 0,
+    price_max_yuan: 0,
+    price_display: '',
+    services_json: JSON.stringify(Array.isArray(body.services) ? body.services : []),
+    organizer_name: orgRow.name || '',
+    organizer_logo: orgRow.logo || '',
+    organizer_verified: orgRow.auditStatus === 'approved' ? 1 : 0,
+    organizer_fans: Number(orgRow.fans) || 0,
+    detail_html: String(body.detailHtml || body.detail_html || ''),
+    notice_html: String(body.noticeHtml || body.notice_html || ''),
+    detail_images_json: JSON.stringify(
+      normalizeDetailImages(
+        Array.isArray(body.detailImages) ? body.detailImages : parseJson(body.detail_images_json, [])
+      )
+    ),
+    contact_qr_url: String(body.contactQrUrl || body.contact_qr_url || '').trim(),
+    contact_name: String(body.contactName || body.contact_name || orgRow.contactName || '').trim(),
+    contact_hint: String(body.contactHint || body.contact_hint || '').trim(),
+    ticket_select_mode:
+      String(body.ticketSelectMode || body.ticket_select_mode || 'single') === 'multi' ? 'multi' : 'single',
+    qty_limit: Math.max(1, Number(body.qtyLimit ?? body.qty_limit) || 1),
+    need_audit: body.needAudit || body.need_audit ? 1 : 0,
+    need_qr_verify: 1,
+    register_deadline: String(body.registerDeadline || body.register_deadline || endAt || '').trim(),
+    status,
+    pinned: 0,
+    sort_order: 0,
+    organization_id: organizationId,
+    owner_user_id: uid,
+    audit_status: auditStatus,
+    highlight: String(body.highlight || '').trim().slice(0, 255),
+    address_after_reg:
+      body.addressAfterReg === true ||
+      body.addressAfterReg === 1 ||
+      body.address_after_reg === 1 ||
+      body.address_after_reg === '1'
+        ? 1
+        : 0,
+    refund_policy: normalizeRefundPolicy(body.refundPolicy || body.refund_policy),
+    invoice_mode: normalizeInvoiceMode(body.invoiceMode || body.invoice_mode),
+    is_public:
+      body.isPublic === false || body.is_public === 0 || body.is_public === '0' ? 0 : 1,
+  }
+
+  if (tickets) {
+    const named = tickets.filter((t) => t && String(t.name || '').trim())
+    if (named.length) {
+      const range = syncPriceRangeFromTickets(named)
+      fields.price_min_yuan = range.min
+      fields.price_max_yuan = range.max
+    }
+  }
+
+  let activityId = id
+  if (id) {
+    const cols = Object.keys(fields)
+    db()
+      .prepare(
+        `UPDATE activity SET ${cols.map((c) => `${c}=?`).join(',')}, updated_at=? WHERE id=? AND owner_user_id=?`
+      )
+      .run(...cols.map((c) => fields[c]), now, id, uid)
+  } else {
+    fields.created_by_admin_id = 0
+    const cols = Object.keys(fields)
+    const info = db()
+      .prepare(
+        `INSERT INTO activity (${cols.join(',')}, created_at, updated_at)
+         VALUES (${cols.map(() => '?').join(',')},?,?)`
+      )
+      .run(...cols.map((c) => fields[c]), now, now)
+    activityId = Number(info.lastInsertRowid)
+  }
+
+  let ticketIdByDraftIndex = {}
+  if (Array.isArray(tickets)) {
+    const tr = replaceTickets(activityId, tickets)
+    ticketIdByDraftIndex = (tr && tr.idByDraftIndex) || {}
+  }
+
+  if (Array.isArray(body.formFields)) {
+    const resolved = body.formFields.map((f) => ({
+      ...f,
+      forTicketIds: resolveFormFieldTicketIds(f, ticketIdByDraftIndex),
+    }))
+    replaceFormFields(activityId, resolved)
+  } else if (!id) {
+    replaceFormFields(activityId, defaultOwnerFormFields())
+  }
+
+  return getOwned(uid, activityId)
+}
+
+function listMineActivities(userId, { page = 1, pageSize = 20 } = {}) {
+  ensureSchema()
+  const uid = Number(userId) || 0
+  const ps = Math.min(50, Math.max(5, Number(pageSize) || 20))
+  const pg = Math.max(1, Number(page) || 1)
+  const total = db().prepare(`SELECT COUNT(*) AS n FROM activity WHERE owner_user_id=?`).get(uid).n
+  const rows = db()
+    .prepare(`SELECT * FROM activity WHERE owner_user_id=? ORDER BY id DESC LIMIT ? OFFSET ?`)
+    .all(uid, ps, (pg - 1) * ps)
+  return {
+    total,
+    page: pg,
+    pageSize: ps,
+    list: rows.map((r) => {
+      const item = mapActivityListItem(r)
+      item.auditStatus = activityAuditOf(r)
+      item.status = r.status || 'draft'
+      if (r.status === 'draft') item.statusLabel = '草稿'
+      else if (activityAuditOf(r) === 'pending') item.statusLabel = '待审核'
+      else if (activityAuditOf(r) === 'rejected') item.statusLabel = '未通过'
+      else if (r.status === 'on') item.statusLabel = '已通过'
+      else item.statusLabel = '已下架'
+      return item
+    }),
+  }
+}
+
+function getOwned(userId, id) {
+  ensureSchema()
+  const uid = Number(userId) || 0
+  const aid = Number(id) || 0
+  const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(aid)
+  if (!row) return null
+  if (Number(row.owner_user_id) !== uid) {
+    const e = new Error('无权查看')
+    e.status = 403
+    throw e
+  }
+  const detail = mapActivityDetail(row, { userId: uid, forAdmin: true })
+  detail.coverUrl = mediaUrl.clientMediaPath(row.cover_url) || row.cover_url || ''
+  detail.auditStatus = activityAuditOf(row)
+  detail.tickets = ticketsOf(aid)
+  detail.formFields = fieldsOf(aid)
+  return { activity: detail }
+}
+
+function setActivityAuditAdmin(id, auditStatus, actor = null) {
+  ensureSchema()
+  const st = String(auditStatus || '').trim()
+  if (!['pending', 'approved', 'rejected'].includes(st)) throw new Error('审核状态无效')
+  const row = db().prepare(`SELECT * FROM activity WHERE id=?`).get(Number(id))
+  if (!row) throw new Error('活动不存在')
+  assertActivityActorAccess(row, actor)
+  const now = nowIso()
+  if (st === 'approved') {
+    db()
+      .prepare(
+        `UPDATE activity SET audit_status=?, status=CASE WHEN status='draft' THEN 'on' ELSE status END, updated_at=? WHERE id=?`
+      )
+      .run(st, now, Number(id))
+  } else {
+    db()
+      .prepare(`UPDATE activity SET audit_status=?, updated_at=? WHERE id=?`)
+      .run(st, now, Number(id))
+  }
   return getAdmin(Number(id), actor)
 }
 
@@ -1920,7 +2323,7 @@ function createRegistration(userId, body = {}) {
   ensureSchema()
   const activityId = Number(body.activityId || body.id)
   const act = db().prepare(`SELECT * FROM activity WHERE id=?`).get(activityId)
-  if (!act || act.status !== 'on') return { ok: false, msg: '活动不存在或已下架' }
+  if (!isActivityPublic(act)) return { ok: false, msg: '活动不存在或审核未通过' }
   if (act.register_deadline) {
     const dl = Date.parse(act.register_deadline)
     if (Number.isFinite(dl) && Date.now() > dl) return { ok: false, msg: '报名已截止' }
@@ -3233,6 +3636,10 @@ module.exports = {
   listAdmin,
   getAdmin,
   upsertActivity,
+  upsertActivityByOwner,
+  listMineActivities,
+  getOwned,
+  setActivityAuditAdmin,
   deleteActivity,
   listRegistrationsAdmin,
   listTradeOrdersAdmin,
@@ -3259,4 +3666,6 @@ module.exports = {
   listVerifierActivities,
   listVerifyStaffAdmin,
   saveVerifyStaffAssignments,
+  activityAuditOf,
+  isActivityPublic,
 }

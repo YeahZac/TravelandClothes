@@ -7729,16 +7729,20 @@
       if (!box) return
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>创建组织</th><th>创建账号名称</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>封面</th><th>标题</th><th>创建组织</th><th>创建账号名称</th><th>置顶</th><th>排序</th><th>时间</th><th>地区</th><th>价格</th><th>报名</th><th>角标</th><th>状态</th><th>发布审核</th><th>操作</th></tr></thead>
           <tbody>${(data.list || []).map((a) => {
             // 按钮数字 = 报名成功（不含取消/未付等）；删除锁仍看是否有过报名记录
             const regN = Number(a.registerCount != null ? a.registerCount : 0)
             const locked = !!(a.hasRegistrations || Number(a.regTotal || 0) > 0 || regN > 0)
+            const audit = a.auditStatus || 'approved'
+            const auditLab = audit === 'pending' ? '待审' : audit === 'rejected' ? '已拒' : '已通过'
+            const auditBadge = audit === 'approved' ? 'on' : audit === 'rejected' ? 'off' : ''
+            const stLab = a.status === 'on' ? '上架' : a.status === 'draft' ? '草稿' : '下架'
             return `
             <tr>
               <td>${a.id}</td>
               <td>${a.coverUrl ? `<img src="${esc(a.coverUrl)}" style="width:64px;height:40px;object-fit:cover;border-radius:6px" />` : '—'}</td>
-              <td><b>${esc(a.title)}</b></td>
+              <td><b>${esc(a.title)}</b>${a.ownerUserId ? `<div class="muted">创建者#${a.ownerUserId}</div>` : ''}</td>
               <td>${esc(a.organizationName || (a.organizationId ? '#' + a.organizationId : '—'))}</td>
               <td>${esc(a.createdByAdminName || (a.createdByAdminId ? '#' + a.createdByAdminId : '—'))}</td>
               <td>${a.pinned ? '<span class="badge on">置顶</span>' : '—'}</td>
@@ -7748,18 +7752,21 @@
               <td>${esc(a.priceText || '')}</td>
               <td><button type="button" class="ghost" data-regs-act="${a.id}" data-regs-title="${esc(a.title || '')}">报名${regN ? `（${regN}）` : ''}</button></td>
               <td>${esc(a.badge || '—')}</td>
-              <td><span class="badge ${a.status === 'on' ? 'on' : 'off'}">${a.status === 'on' ? '上架' : '下架'}</span></td>
+              <td><span class="badge ${a.status === 'on' ? 'on' : 'off'}">${esc(stLab)}</span></td>
+              <td><span class="badge ${auditBadge}">${esc(auditLab)}</span></td>
               <td>
                 <button type="button" data-edit-act="${a.id}">编辑</button>
                 <button type="button" class="ghost" data-qr-act="${a.id}" data-qr-title="${esc(a.title || '')}">下载二维码</button>
+                ${audit === 'pending' || audit === 'rejected' ? `<button type="button" class="primary" data-act-audit="${a.id}" data-st="approved">通过</button>` : ''}
+                ${audit === 'pending' ? `<button type="button" class="ghost" data-act-audit="${a.id}" data-st="rejected">拒绝</button>` : ''}
                 <button type="button" class="ghost" data-toggle-act="${a.id}" data-st="${a.status === 'on' ? 'off' : 'on'}">${a.status === 'on' ? '下架' : '上架'}</button>
                 <button type="button" class="ghost" data-del-act="${a.id}" ${locked ? 'disabled title="已有人报名，不可删除"' : ''}>删除</button>
               </td>
             </tr>`
-          }).join('') || '<tr><td colspan="14">暂无活动</td></tr>'}
+          }).join('') || '<tr><td colspan="15">暂无活动</td></tr>'}
           </tbody>
         </table></div>
-        <p class="muted">共 ${Number(data.total || 0)} 场 · 已有人报名不可删除 · 下架后小程序不可见</p>`
+        <p class="muted">共 ${Number(data.total || 0)} 场 · C端自建须「通过」且主办方已审后才进公开列表 · 已有人报名不可删除 · 下架后小程序不可见</p>`
       box.querySelectorAll('[data-edit-act]').forEach((b) => {
         b.onclick = () => openActivityEdit(Number(b.dataset.editAct)).catch((e) => toast(e.message))
       })
@@ -7768,6 +7775,18 @@
       })
       box.querySelectorAll('[data-regs-act]').forEach((b) => {
         b.onclick = () => openActivityRegs(Number(b.dataset.regsAct), b.dataset.regsTitle || '').catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-act-audit]').forEach((b) => {
+        b.onclick = async () => {
+          const st = b.dataset.st
+          if (st === 'rejected' && !confirm('确认拒绝该活动？创建者可修改后重新提交。')) return
+          await api(`/api/traffic/v1/admin/activities/${b.dataset.actAudit}/audit`, {
+            method: 'PATCH',
+            body: JSON.stringify({ auditStatus: st }),
+          })
+          toast(st === 'approved' ? '已通过，公开展示' : '已拒绝')
+          loadActivities().catch((e) => toast(e.message))
+        }
       })
       box.querySelectorAll('[data-toggle-act]').forEach((b) => {
         b.onclick = async () => {
@@ -13103,12 +13122,15 @@
           return
         }
         box.innerHTML = `<table><thead><tr>
-          <th>公司 / 组织</th><th>后台账号</th><th>本组织活动</th><th>关联抽奖主办</th><th>手机号</th><th>验证状态</th><th>状态</th><th></th>
+          <th>公司 / 组织</th><th>后台账号</th><th>本组织活动</th><th>关联抽奖主办</th><th>手机号</th><th>验证状态</th><th>状态</th><th>公司审核</th><th></th>
         </tr></thead><tbody>${(rows || [])
           .map((row) => {
             const org = row.organization || {}
             const staff = row.staff || []
             const hosts = row.galaHosts || []
+            const audit = org.auditStatus || 'approved'
+            const auditLab = audit === 'pending' ? '待审' : audit === 'rejected' ? '已拒' : '已通过'
+            const auditBadge = audit === 'approved' ? 'on' : audit === 'rejected' ? 'off' : ''
             const staffHtml = staff.length
               ? staff
                   .map(
@@ -13148,15 +13170,26 @@
             return `<tr>
               <td><strong>${esc(org.name || '—')}</strong><div class="muted" style="font-size:12px">#${org.id} · ${esc(
               org.code || ''
-            )}</div></td>
+            )}${org.ownerUserId ? ' · C端#' + org.ownerUserId : ''}</div></td>
               <td>${staffHtml}</td>
               <td>${Number(row.activityCount) || 0}</td>
               <td>${hostHtml}</td>
               <td>${phoneHtml}</td>
               <td>${verifyHtml}</td>
               <td>${org.status === 'active' ? '启用' : '停用'}</td>
+              <td><span class="badge ${auditBadge}">${esc(auditLab)}</span></td>
               <td style="white-space:nowrap">
                 <button type="button" class="ghost" data-bend-profile="${org.id}">编辑资料</button>
+                ${
+                  isOps && (audit === 'pending' || audit === 'rejected')
+                    ? `<button type="button" class="primary" data-org-audit="${org.id}" data-st="approved">通过</button>`
+                    : ''
+                }
+                ${
+                  isOps && audit === 'pending'
+                    ? `<button type="button" class="ghost" data-org-audit="${org.id}" data-st="rejected">拒绝</button>`
+                    : ''
+                }
                 ${
                   isOps
                     ? `<button type="button" class="ghost" data-bend-del="${org.id}" data-bend-name="${esc(
@@ -13172,6 +13205,22 @@
           btn.onclick = () => {
             const row = (rows || []).find((x) => String((x.organization || {}).id) === String(btn.dataset.bendProfile))
             openBendProfile(row && row.organization)
+          }
+        })
+        box.querySelectorAll('[data-org-audit]').forEach((btn) => {
+          btn.onclick = async () => {
+            const st = btn.dataset.st
+            if (st === 'rejected' && !confirm('确认拒绝该公司？用户可修改后重新提交。')) return
+            try {
+              await api(`/api/traffic/v1/admin/organizations/${btn.dataset.orgAudit}/audit`, {
+                method: 'PATCH',
+                body: JSON.stringify({ auditStatus: st }),
+              })
+              toast(st === 'approved' ? '公司已通过' : '已拒绝')
+              await loadBendUsers()
+            } catch (e) {
+              toast((e && e.message) || '审核失败')
+            }
           }
         })
         box.querySelectorAll('[data-bend-del]').forEach((btn) => {

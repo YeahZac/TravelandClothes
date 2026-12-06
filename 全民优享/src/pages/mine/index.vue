@@ -47,7 +47,52 @@
     </view>
 
     <view class="body">
-      <!-- 不再渲染 CMS 菜单/今日能量类模块；只保留个人中心列表 + 意见反馈 -->
+      <!-- 订单 / 票务宫格 -->
+      <view class="grid-box">
+        <view v-for="g in orderGrid" :key="g.key" class="grid-item" @click="g.onTap">
+          <view class="grid-ico">
+            <VIcon :name="g.icon" :size="44" color="#3F3A36" line />
+          </view>
+          <text class="grid-t">{{ g.title }}</text>
+        </view>
+      </view>
+
+      <!-- 办活动 -->
+      <view class="host-box">
+        <view class="host-head">
+          <text class="host-title">办活动</text>
+          <button class="host-create" hover-class="none" @click.stop="goCreateAct">创建活动</button>
+        </view>
+        <view v-if="hostOrg" class="host-card" @click="goMyCreated">
+          <view class="host-av">
+            <CmsImage
+              v-if="hostOrg.logoUrl || hostOrg.logo"
+              class="host-av-img"
+              :src="hostOrg.logoUrl || hostOrg.logo"
+              mode="aspectFill"
+            />
+            <view v-else class="host-av-ph" />
+          </view>
+          <view class="host-meta">
+            <view class="host-name-row">
+              <text class="host-name">{{ hostOrg.name }}</text>
+              <text class="host-tag" :class="{ ok: hostOrg.auditStatus === 'approved' }">
+                {{ hostOrg.auditStatus === 'approved' ? '已认证' : hostOrg.auditStatus === 'rejected' ? '未通过' : '待审核' }}
+              </text>
+            </view>
+            <text class="host-sub">我创建的活动 {{ myActCount }} · 点此管理</text>
+          </view>
+          <VIcon name="arrow" :size="28" color="#9AA3B2" stroke="#9AA3B2" />
+        </view>
+        <view v-else class="host-empty" @click="goCreateAct">
+          <text class="host-empty-t">还没有主办方，创建活动时可一并创建</text>
+        </view>
+        <view class="host-all" @click="goMyCreated">
+          <text>我创建的活动{{ myActCount ? ` ${myActCount}` : '' }} ›</text>
+        </view>
+      </view>
+
+      <!-- 次要服务列表 -->
       <view class="list-box">
         <view
           v-for="(row, idx) in serviceLinks"
@@ -171,6 +216,7 @@ import LoginSheet from '../../components/LoginSheet.vue'
 import ShareEntry from '../../components/ShareEntry.vue'
 import { goLogin as openLogin } from '../../utils/loginGate.js'
 import { USE_REMOTE, request } from '../../api/request.js'
+import { listMyActivities, listMyActivityOrgs } from '../../api/activity.js'
 import { usePageShare } from '../../utils/share.js'
 import { goEnergyRules, goLegalDoc } from '../../utils/energyRulesCopy.js'
 import {
@@ -217,25 +263,25 @@ const profileIncomplete = computed(() => {
   return loggedIn.value && needsProfileComplete(session.user)
 })
 const canVerifyTicket = ref(false)
+const hostOrg = ref(null)
+const myActCount = ref(0)
+
+const orderGrid = computed(() => {
+  const rows = [
+    { key: 'orders', title: '我的订单', icon: 'order', onTap: () => goOrders() },
+    { key: 'myActs', title: '我报名的', icon: 'ticket', onTap: () => goMyActs() },
+    { key: 'cart', title: '购物车', icon: 'cart', onTap: () => goCart() },
+    { key: 'records', title: '中奖兑礼', icon: 'lottery', onTap: () => goRecords('wins') },
+    { key: 'myVotes', title: '我的投票', icon: 'lottery', onTap: () => goMyVotes() },
+  ]
+  if (canVerifyTicket.value) {
+    rows.push({ key: 'festVerify', title: '验票', icon: 'medal', onTap: () => goFestVerify() })
+  }
+  return rows
+})
 
 const serviceLinks = computed(() => {
   const rows = [
-    { key: 'cart', title: '购物车', sub: '去结算', icon: 'cart', onTap: () => goCart() },
-    { key: 'orders', title: '我的订单', sub: '待付 / 物流', icon: 'order', onTap: () => goOrders() },
-    {
-      key: 'myActs',
-      title: '我报名的活动',
-      sub: '电子票 / 核销码',
-      icon: 'ticket',
-      onTap: () => goMyActs(),
-    },
-    {
-      key: 'myVotes',
-      title: '我创建的投票',
-      sub: '管理投票 / 审核选手',
-      icon: 'lottery',
-      onTap: () => goMyVotes(),
-    },
     {
       key: 'festTickets',
       title: '我的汉服节票',
@@ -243,17 +289,6 @@ const serviceLinks = computed(() => {
       icon: 'ticket',
       onTap: () => goFestTickets(),
     },
-  ]
-  if (canVerifyTicket.value) {
-    rows.push({
-      key: 'festVerify',
-      title: '验票（管理员）',
-      sub: '扫码核验活动电子票',
-      icon: 'medal',
-      onTap: () => goFestVerify(),
-    })
-  }
-  rows.push(
     {
       key: 'galaDanmaku',
       title: '年会祝福弹幕',
@@ -262,13 +297,6 @@ const serviceLinks = computed(() => {
       onTap: () => goGalaDanmaku(),
     },
     { key: 'address', title: '收货地址', sub: '兑礼必填', icon: 'pin', onTap: () => goAddress() },
-    {
-      key: 'records',
-      title: '中奖与兑换',
-      sub: '中奖 / 兑礼 / 发货',
-      icon: 'lottery',
-      onTap: () => goRecords('wins'),
-    },
     { key: 'shipped', title: '发货记录', sub: '物流单号', icon: 'truck', onTap: () => goRecords('shipped') },
     {
       key: 'energyRules',
@@ -291,8 +319,8 @@ const serviceLinks = computed(() => {
       icon: 'bell',
       onTap: () => goLegalDoc('privacy'),
     },
-    { key: 'feedback', title: '意见反馈', sub: '问题与建议', icon: 'bell', onTap: () => goFeedback() }
-  )
+    { key: 'feedback', title: '意见反馈', sub: '问题与建议', icon: 'bell', onTap: () => goFeedback() },
+  ]
   return rows
 })
 const metaText = computed(() => {
@@ -496,6 +524,42 @@ function goMyVotes() {
   uni.navigateTo({ url: '/pages/vote/manage' })
 }
 
+function goCreateAct() {
+  if (!loggedIn.value) {
+    goLogin()
+    return
+  }
+  uni.navigateTo({ url: '/pages/activity/create' })
+}
+
+function goMyCreated() {
+  if (!loggedIn.value) {
+    goLogin()
+    return
+  }
+  uni.navigateTo({ url: '/pages/activity/my-created' })
+}
+
+async function refreshHostBlock() {
+  if (!(USE_REMOTE && loggedIn.value)) {
+    hostOrg.value = null
+    myActCount.value = 0
+    return
+  }
+  try {
+    const [orgs, acts] = await Promise.all([
+      listMyActivityOrgs().catch(() => ({ list: [] })),
+      listMyActivities({ page: 1, pageSize: 1 }).catch(() => ({ total: 0 })),
+    ])
+    const list = (orgs && orgs.list) || []
+    hostOrg.value = list[0] || null
+    myActCount.value = Number((acts && acts.total) || 0) || 0
+  } catch (_) {
+    hostOrg.value = null
+    myActCount.value = 0
+  }
+}
+
 function goFestTickets() {
   uni.navigateTo({ url: '/pages/festival/my-tickets' })
 }
@@ -568,6 +632,7 @@ async function reloadMine() {
     if (data && data.loggedIn) {
       if (!data.offline) applyAuthSession(data)
       await refreshVerifyAccess()
+      await refreshHostBlock()
     }
   } catch (_) {}
 }
@@ -577,6 +642,8 @@ onShow(async () => {
   syncTabBar(4)
   if (!isLoggedIn() && !session.user.loggedIn) {
     canVerifyTicket.value = false
+    hostOrg.value = null
+    myActCount.value = 0
     return
   }
   try {
@@ -586,9 +653,12 @@ onShow(async () => {
       if (!data.offline) applyAuthSession(data)
     } else if (!isLoggedIn()) {
       canVerifyTicket.value = false
+      hostOrg.value = null
+      myActCount.value = 0
       return
     }
     await refreshVerifyAccess()
+    await refreshHostBlock()
     // 缺资料时每日最多软提示一次（可跳过）；常驻条见 hero 下方
     maybePromptProfile()
   } catch (e) {
@@ -743,6 +813,146 @@ bindPullRefresh(reloadMine)
   margin-top: 8rpx;
   font-size: 22rpx;
   color: var(--ink-3);
+}
+.grid-box {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--paper-2);
+  border-radius: var(--radius-card);
+  padding: 28rpx 12rpx 12rpx;
+  margin-bottom: 24rpx;
+  box-shadow: var(--shadow-soft);
+  border: 1rpx solid var(--line-soft);
+}
+.grid-item {
+  width: 20%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  padding-bottom: 20rpx;
+  box-sizing: border-box;
+}
+.grid-ico {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 20rpx;
+  background: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.grid-t {
+  font-size: 22rpx;
+  color: var(--ink-2);
+  text-align: center;
+}
+.host-box {
+  background: var(--paper-2);
+  border-radius: var(--radius-card);
+  padding: 28rpx 28rpx 16rpx;
+  margin-bottom: 24rpx;
+  box-shadow: var(--shadow-soft);
+  border: 1rpx solid var(--line-soft);
+}
+.host-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+.host-title {
+  font-size: 32rpx;
+  font-weight: 800;
+  color: var(--ink);
+}
+.host-create {
+  margin: 0;
+  padding: 0 28rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  border-radius: 28rpx;
+  background: #12b886;
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 650;
+  border: none;
+}
+.host-card {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 20rpx;
+  background: var(--paper);
+  border-radius: 20rpx;
+}
+.host-av {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--line);
+  flex-shrink: 0;
+}
+.host-av-img {
+  width: 100%;
+  height: 100%;
+}
+.host-av-ph {
+  width: 100%;
+  height: 100%;
+  background: var(--line);
+}
+.host-meta {
+  flex: 1;
+  min-width: 0;
+}
+.host-name-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.host-name {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.host-tag {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: #fff0f0;
+  color: #c0392b;
+}
+.host-tag.ok {
+  background: #eefbf5;
+  color: #0a7;
+}
+.host-sub {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: var(--ink-3);
+}
+.host-empty {
+  padding: 28rpx 20rpx;
+  background: var(--paper);
+  border-radius: 20rpx;
+}
+.host-empty-t {
+  font-size: 24rpx;
+  color: var(--ink-3);
+}
+.host-all {
+  margin-top: 16rpx;
+  padding: 16rpx 0 8rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: #12b886;
+  font-weight: 600;
 }
 .body {
   padding: 36rpx var(--page-x);

@@ -3782,6 +3782,116 @@ app.patch(
   })
 )
 
+app.patch(
+  '/api/traffic/v1/admin/activities/:id/audit',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/activityService').setActivityAuditAdmin(
+          Number(req.params.id),
+          (req.body && (req.body.auditStatus || req.body.audit_status)) || 'pending',
+          req.cmsAdmin
+        )
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '审核失败')
+    }
+  })
+)
+
+app.patch(
+  '/api/traffic/v1/admin/organizations/:id/audit',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        cmsAuth.setOrganizationAuditAdmin(
+          Number(req.params.id),
+          (req.body && (req.body.auditStatus || req.body.audit_status)) || 'pending',
+          req.cmsAdmin
+        )
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '审核失败')
+    }
+  })
+)
+
+/** C 端：我的主办方 / 我创建的活动 */
+app.get(
+  '/api/traffic/v1/me/activity-orgs',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, { list: cmsAuth.listOrganizationsByOwner(uid) })
+    } catch (e) {
+      fail(res, 500, (e && e.message) || 'list failed')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/me/activity-orgs',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, { organization: cmsAuth.upsertOrganizationByOwner(uid, req.body || {}) })
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/me/activities',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(
+        res,
+        require('./services/activityService').listMineActivities(uid, {
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 20),
+        })
+      )
+    } catch (e) {
+      fail(res, 500, (e && e.message) || 'list failed')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/me/activities',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, require('./services/activityService').upsertActivityByOwner(uid, req.body || {}))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/me/activities/:id',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const data = require('./services/activityService').getOwned(uid, Number(req.params.id))
+      if (!data) return fail(res, 404, '不存在')
+      ok(res, data)
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
 /** —— 网络投票（C 端） —— */
 app.get(
   '/api/traffic/v1/banners',

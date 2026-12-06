@@ -229,10 +229,18 @@ function ensureSchema() {
     ['contact_phone', 'TEXT NOT NULL DEFAULT \'\''],
     ['contact_wechat', 'TEXT NOT NULL DEFAULT \'\''],
     ['fans', 'INTEGER NOT NULL DEFAULT 0'],
+    ['owner_user_id', 'INTEGER NOT NULL DEFAULT 0'],
+    ['audit_status', "TEXT NOT NULL DEFAULT 'approved'"],
   ]
   for (const [col, def] of orgProfileCols) {
     try {
-      dbMod.addColumnIfMissing(d, 'cms_organization', col, def.replace('INTEGER', 'INT').replace('TEXT', 'VARCHAR(512)'), def)
+      const my =
+        col === 'owner_user_id'
+          ? 'BIGINT NOT NULL DEFAULT 0'
+          : col === 'audit_status'
+            ? `VARCHAR(16) NOT NULL DEFAULT 'approved'`
+            : def.replace('INTEGER', 'INT').replace('TEXT', 'VARCHAR(512)')
+      dbMod.addColumnIfMissing(d, 'cms_organization', col, my, def)
     } catch (_) {
       try {
         d.exec(`ALTER TABLE cms_organization ADD COLUMN ${col} ${def}`)
@@ -271,6 +279,8 @@ async function ensureSchemaAsync() {
     ['contact_phone', `VARCHAR(32) NOT NULL DEFAULT ''`],
     ['contact_wechat', `VARCHAR(64) NOT NULL DEFAULT ''`],
     ['fans', `INT NOT NULL DEFAULT 0`],
+    ['owner_user_id', `BIGINT NOT NULL DEFAULT 0`],
+    ['audit_status', `VARCHAR(16) NOT NULL DEFAULT 'approved'`],
   ]) {
     try {
       await run(`ALTER TABLE cms_organization ADD COLUMN ${col} ${def}`)
@@ -448,6 +458,19 @@ function seedDefaults() {
   }
 }
 
+function orgAuditOf(row) {
+  const s = String((row && (row.audit_status || row.auditStatus)) || '').trim()
+  if (s === 'pending' || s === 'approved' || s === 'rejected') return s
+  return 'approved'
+}
+
+function isOrganizationPublic(orgOrRow) {
+  if (!orgOrRow) return false
+  const status = orgOrRow.status || 'active'
+  if (status !== 'active') return false
+  return orgAuditOf(orgOrRow) === 'approved'
+}
+
 function mapOrganization(row) {
   if (!row) return null
   const mediaUrl = (() => {
@@ -458,12 +481,15 @@ function mapOrganization(row) {
     }
   })()
   const logoRaw = row.logo || ''
+  const audit = orgAuditOf(row)
   return {
     id: Number(row.id),
     code: row.code || '',
     name: row.name || '',
     isOps: !!Number(row.is_ops),
     status: row.status || 'active',
+    auditStatus: audit,
+    ownerUserId: Number(row.owner_user_id) || 0,
     logo: logoRaw,
     logoUrl: mediaUrl && mediaUrl.clientMediaPath ? mediaUrl.clientMediaPath(logoRaw) || logoRaw : logoRaw,
     intro: row.intro || '',
@@ -524,16 +550,28 @@ function getOrganizationPublic(id) {
   ensureSchema()
   const org = getOrganizationById(id)
   // 运营公司也可以作为活动主办方被打开，不能因为 is_ops 显示成「不存在」。
-  if (!org || org.status !== 'active') return null
+  if (!org || !isOrganizationPublic(org)) return null
   let acts = 0
   try {
     acts =
       Number(
         db()
-          .prepare(`SELECT COUNT(*) AS n FROM activity WHERE organization_id=? AND status='on'`)
+          .prepare(
+            `SELECT COUNT(*) AS n FROM activity WHERE organization_id=? AND status='on'
+             AND (IFNULL(audit_status,'')='' OR audit_status='approved')`
+          )
           .get(org.id).n
       ) || 0
-  } catch (_) {}
+  } catch (_) {
+    try {
+      acts =
+        Number(
+          db()
+            .prepare(`SELECT COUNT(*) AS n FROM activity WHERE organization_id=? AND status='on'`)
+            .get(org.id).n
+        ) || 0
+    } catch (_) {}
+  }
   return {
     id: org.id,
     name: org.name,
@@ -544,8 +582,107 @@ function getOrganizationPublic(id) {
     contactWechat: org.contactWechat || '',
     fans: org.fans || 0,
     acts,
-    verified: true,
+    verified: org.auditStatus === 'approved',
+    auditStatus: org.auditStatus,
   }
+}
+
+/** C 端用户创建/更新主办方公司（对齐 B 端公司资料字段，需运营审核） */
+function upsertOrganizationByOwner(userId, body = {}) {
+  ensureSchema()
+  const uid = Number(userId) || 0
+  if (!uid) throw new Error('未登录')
+  const id = Number(body.id || 0)
+  const now = nowIso()
+  const name = String(body.name || '').trim()
+  if (!name) throw new Error('请填写主办方名称')
+  if (name === OPS_ORG_NAME) throw new Error('该名称不可用')
+  const logo = String(body.logo || '').trim()
+  const intro = String(body.intro || '')
+  const contactName = String(body.contactName || body.contact_name || '').trim()
+  const contactPhone = String(body.contactPhone || body.contact_phone || '').trim()
+  const contactWechat = String(body.contactWechat || body.contact_wechat || '').trim()
+
+  if (id) {
+    const row = db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(id)
+    if (!row) throw new Error('主办方不存在')
+    if (Number(row.owner_user_id) !== uid) {
+      const e = new Error('无权编辑该主办方')
+      e.status = 403
+      throw e
+    }
+    const prevAudit = orgAuditOf(row)
+    const auditStatus = prevAudit === 'approved' ? 'approved' : 'pending'
+    db()
+      .prepare(
+        `UPDATE cms_organization SET name=?, logo=?, intro=?, contact_name=?, contact_phone=?, contact_wechat=?, audit_status=?, updated_at=? WHERE id=?`
+      )
+      .run(name, logo, intro, contactName, contactPhone, contactWechat, auditStatus, now, id)
+    return getOrganizationById(id)
+  }
+
+  const exists = db()
+    .prepare(`SELECT * FROM cms_organization WHERE owner_user_id=? AND name=?`)
+    .get(uid, name)
+  if (exists) {
+    db()
+      .prepare(
+        `UPDATE cms_organization SET logo=?, intro=?, contact_name=?, contact_phone=?, contact_wechat=?, audit_status='pending', updated_at=? WHERE id=?`
+      )
+      .run(logo, intro, contactName, contactPhone, contactWechat, now, exists.id)
+    return getOrganizationById(exists.id)
+  }
+
+  let code = `uorg_${uid}_${Date.now().toString(36)}`
+  const clash = db().prepare(`SELECT id FROM cms_organization WHERE code=?`).get(code)
+  if (clash) code = `${code}_${Math.random().toString(36).slice(2, 5)}`
+  const info = db()
+    .prepare(
+      `INSERT INTO cms_organization (code, name, is_ops, status, logo, intro, contact_name, contact_phone, contact_wechat, fans, owner_user_id, audit_status, created_at, updated_at)
+       VALUES (?,?,0,'active',?,?,?,?,?,0,?,'pending',?,?)`
+    )
+    .run(code, name, logo, intro, contactName, contactPhone, contactWechat, uid, now, now)
+  return getOrganizationById(Number(info.lastInsertRowid))
+}
+
+function listOrganizationsByOwner(userId) {
+  ensureSchema()
+  const uid = Number(userId) || 0
+  if (!uid) return []
+  return db()
+    .prepare(
+      `SELECT * FROM cms_organization WHERE owner_user_id=? AND IFNULL(is_ops,0)=0 ORDER BY id DESC`
+    )
+    .all(uid)
+    .map(mapOrganization)
+}
+
+function getOwnedOrganization(userId, id) {
+  ensureSchema()
+  const uid = Number(userId) || 0
+  const oid = Number(id) || 0
+  if (!uid || !oid) return null
+  const row = db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(oid)
+  if (!row || Number(row.owner_user_id) !== uid) return null
+  return mapOrganization(row)
+}
+
+function setOrganizationAuditAdmin(id, auditStatus, actor = null) {
+  ensureSchema()
+  if (actor) assertStaffActor(actor)
+  if (actor && !isOpsAdmin(actor)) {
+    const e = new Error('仅运营可审核公司')
+    e.status = 403
+    throw e
+  }
+  const st = String(auditStatus || '').trim()
+  if (!['pending', 'approved', 'rejected'].includes(st)) throw new Error('审核状态无效')
+  const row = db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(Number(id))
+  if (!row) throw new Error('组织不存在')
+  db()
+    .prepare(`UPDATE cms_organization SET audit_status=?, updated_at=? WHERE id=?`)
+    .run(st, nowIso(), Number(id))
+  return getOrganizationById(Number(id))
 }
 
 function actorPermissions(admin) {
@@ -1099,8 +1236,8 @@ function createOrganization(body = {}, actor = null) {
   if (clash) code = `${code}_${Math.random().toString(36).slice(2, 6)}`
   const info = db()
     .prepare(
-      `INSERT INTO cms_organization (code, name, is_ops, status, created_at, updated_at)
-       VALUES (?,?,0,'active',?,?)`
+      `INSERT INTO cms_organization (code, name, is_ops, status, owner_user_id, audit_status, created_at, updated_at)
+       VALUES (?,?,0,'active',0,'approved',?,?)`
     )
     .run(code, name, now, now)
   return mapOrganization(db().prepare(`SELECT * FROM cms_organization WHERE id=?`).get(Number(info.lastInsertRowid)))
@@ -1496,6 +1633,12 @@ module.exports = {
   updateOrganization,
   deleteOrganization,
   getOrganizationPublic,
+  upsertOrganizationByOwner,
+  listOrganizationsByOwner,
+  getOwnedOrganization,
+  setOrganizationAuditAdmin,
+  orgAuditOf,
+  isOrganizationPublic,
   listBendUsers,
   createBendUser,
   createAdmin,

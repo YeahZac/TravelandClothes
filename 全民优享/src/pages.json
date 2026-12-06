@@ -97,7 +97,41 @@
       "style": {
         "navigationBarTitleText": "我报名的活动",
         "navigationBarBackgroundColor": "#F7F8FA",
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/activity/create",
+      "style": {
+        "navigationBarTitleText": "创建活动",
+        "navigationBarBackgroundColor": "#FFFFFF",
         "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/activity/ticket-edit",
+      "style": {
+        "navigationBarTitleText": "添加票种",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/activity/org-edit",
+      "style": {
+        "navigationBarTitleText": "创建主办方",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/activity/my-created",
+      "style": {
+        "navigationBarTitleText": "我创建的活动",
+        "navigationBarBackgroundColor": "#F7F8FA",
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true
       }
     },
     {
@@ -113,7 +147,8 @@
       "style": {
         "navigationBarTitleText": "投票",
         "navigationBarBackgroundColor": "#FFFFFF",
-        "navigationBarTextStyle": "black"
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true
       }
     },
     {
@@ -121,7 +156,8 @@
       "style": {
         "navigationBarTitleText": "排名",
         "navigationBarBackgroundColor": "#FFFFFF",
-        "navigationBarTextStyle": "black"
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true
       }
     },
     {
@@ -145,7 +181,8 @@
       "style": {
         "navigationBarTitleText": "我创建的投票",
         "navigationBarBackgroundColor": "#F7F8FA",
-        "navigationBarTextStyle": "black"
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true
       }
     },
     {

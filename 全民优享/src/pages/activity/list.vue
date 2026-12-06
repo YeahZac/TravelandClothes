@@ -101,6 +101,12 @@
       </swiper-item>
     </swiper>
 
+    <view v-if="subIndex === 0" class="vote-fab act-fab" @click="goCreateAct">
+      <view class="vote-fab-ico">
+        <text class="vote-fab-plus">+</text>
+      </view>
+      <view class="vote-fab-lab">发布活动</view>
+    </view>
     <view v-if="subIndex === 1" class="vote-fab" @click="goCreate">
       <view class="vote-fab-ico">
         <text class="vote-fab-plus">+</text>
@@ -295,6 +301,11 @@ function goCreate() {
   uni.navigateTo({ url: '/pages/vote/create' })
 }
 
+function goCreateAct() {
+  if (!requireAuth('/pages/activity/create', '发布活动需要先登录')) return
+  uni.navigateTo({ url: '/pages/activity/create' })
+}
+
 function onBanner(item) {
   if (item && item.linkKey) openLink(item.linkKey)
 }
@@ -434,5 +445,9 @@ bindPullRefresh(() => {
   font-weight: 600;
   box-shadow: 0 8rpx 20rpx rgba(43, 37, 32, 0.12);
   white-space: nowrap;
+}
+.act-fab .vote-fab-ico {
+  background: #12b886;
+  box-shadow: 0 12rpx 28rpx rgba(18, 184, 134, 0.32);
 }
 </style>
