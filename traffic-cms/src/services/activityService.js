@@ -3156,6 +3156,7 @@ function listTradeOrdersAdmin({
               r.id AS order_id, r.status AS order_status, r.pay_status AS order_pay_status,
               r.pay_cash_cent AS order_pay_cash_cent, r.refund_status, r.refund_cent,
               r.wx_transaction_id, r.paid_at, r.created_at AS order_created_at, r.updated_at AS order_updated_at,
+              r.wx_shipping_status, r.wx_shipping_msg, r.wx_shipping_at,
               u.nick_name
        FROM activity_registration ar
        JOIN activity a ON a.id=ar.activity_id
@@ -3186,6 +3187,7 @@ function listTradeOrdersAdmin({
     const organizationId = Number(row.organization_id) || 0
     return {
       id: row.order_id || row.registration_id,
+      orderId: row.order_id || null,
       registrationId: row.registration_id,
       activityId: row.activity_id,
       activityTitle: row.activity_title || '',
@@ -3206,6 +3208,9 @@ function listTradeOrdersAdmin({
       refundStatus: row.refund_status || 'none',
       refundCent: Number(row.refund_cent) || 0,
       wxTransactionId: row.wx_transaction_id || '',
+      wx_shipping_status: row.wx_shipping_status || 'none',
+      wx_shipping_msg: row.wx_shipping_msg || '',
+      wx_shipping_at: row.wx_shipping_at || '',
       paidAt: row.paid_at || '',
       createdAt: row.order_created_at || row.reg_created_at || '',
       updatedAt: row.order_updated_at || '',

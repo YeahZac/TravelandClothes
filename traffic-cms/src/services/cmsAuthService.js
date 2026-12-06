@@ -974,6 +974,7 @@ function moduleForAdminPath(pathname) {
   }
   if (rel.startsWith('activities') || rel.startsWith('activity-registrations')) return 'activities'
   if (rel.startsWith('trade-orders')) return 'tradeOrders'
+  // trade-orders/wx-shipping/resync 等同交易订单模块
   if (rel.startsWith('votes') || rel.startsWith('vote-entries')) return 'votes'
   if (
     rel.startsWith('activity-verify-staff') ||

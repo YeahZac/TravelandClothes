@@ -2240,6 +2240,30 @@ const REDEEM_LIST_SELECT = `SELECT r.*, u.nick_name, u.platform,
        LEFT JOIN lottery_win_claim c ON c.order_no=r.order_no
        LEFT JOIN lottery_draw d ON d.id=c.draw_id`
 
+/** 兑换履约只看商城/兑礼/抽奖等；活动/汉服节归「交易订单」 */
+const REDEEM_EXCLUDE_ACTIVITY_SQL = `(
+  IFNULL(r.order_type,'') NOT IN ('activity','festival')
+  AND SUBSTR(IFNULL(r.product_id,''), 1, 4) <> 'act_'
+  AND SUBSTR(IFNULL(r.product_id,''), 1, 5) <> 'fest_'
+)`
+
+function buildRedeemListWhere({ status = '', orderType = '' } = {}) {
+  const where = [REDEEM_EXCLUDE_ACTIVITY_SQL]
+  const args = []
+  if (status === 'refunded') {
+    where.push(`(r.status='refunded' OR r.refund_status='success')`)
+  } else if (status) {
+    where.push('r.status=?')
+    args.push(status)
+  }
+  const ot = String(orderType || '').trim()
+  if (ot && ot !== 'activity' && ot !== 'festival') {
+    where.push('r.order_type=?')
+    args.push(ot)
+  }
+  return { where, args, w: `WHERE ${where.join(' AND ')}` }
+}
+
 function listRedeems({ status = '', orderType = '', page = 1, pageSize = 30 } = {}) {
   seedIfEmpty()
   try {
@@ -2249,19 +2273,7 @@ function listRedeems({ status = '', orderType = '', page = 1, pageSize = 30 } = 
     require('./commerceService').backfillLotteryWinPendingOrders()
   } catch (_) {}
   const d = db()
-  const where = []
-  const args = []
-  if (status === 'refunded') {
-    where.push(`(r.status='refunded' OR r.refund_status='success')`)
-  } else if (status) {
-    where.push('r.status=?')
-    args.push(status)
-  }
-  if (orderType) {
-    where.push('r.order_type=?')
-    args.push(orderType)
-  }
-  const w = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const { args, w } = buildRedeemListWhere({ status, orderType })
   const total = d.prepare(`SELECT COUNT(*) AS n FROM redeem_order r ${w}`).get(...args).n
   const offset = (Math.max(1, page) - 1) * pageSize
   const list = d
@@ -2279,19 +2291,7 @@ async function listRedeemsAsync({ status = '', orderType = '', page = 1, pageSiz
   try {
     await dbMod.runSync(() => require('./commerceService').backfillLotteryWinPendingOrders())
   } catch (_) {}
-  const where = []
-  const args = []
-  if (status === 'refunded') {
-    where.push(`(r.status='refunded' OR r.refund_status='success')`)
-  } else if (status) {
-    where.push('r.status=?')
-    args.push(status)
-  }
-  if (orderType) {
-    where.push('r.order_type=?')
-    args.push(orderType)
-  }
-  const w = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const { args, w } = buildRedeemListWhere({ status, orderType })
   const ps = clampPageSize(pageSize, 30, 100)
   const pg = Math.max(1, Number(page) || 1)
   const offset = (pg - 1) * ps

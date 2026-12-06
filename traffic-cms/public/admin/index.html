@@ -1555,7 +1555,7 @@
         <div class="subview active" data-sub="list">
           <div class="card">
             <h2>交易订单</h2>
-            <p class="hint">活动报名产生的支付/免费订单。B 端账号仅可见本公司创建的活动相关订单；运营组织可见全部。</p>
+            <p class="hint">活动报名支付/免费订单（含自动虚拟发货与微信发货状态）。B 端账号仅可见本公司创建的活动相关订单；运营组织可见全部。支付成功后会自动按官方 <code>logistics_type=3</code> 录入；若显示「支付单不存在」可点「重推微信」先查单回填再同步。</p>
             <div class="toolbar">
               <input id="tradeOrderQ" placeholder="单号 / 活动 / 用户" style="min-width:200px" />
               <div class="org-ms" id="tradeOrderOrgMs" data-placeholder="组织名称"></div>
@@ -1577,6 +1577,7 @@
               </select>
               <button type="button" id="btnTradeOrderSearch">查询</button>
               <button type="button" class="ghost" id="btnTradeOrderReload">刷新</button>
+              <button type="button" class="ghost" id="btnTradeWxShippingResync" title="已支付活动单批量查微信单号并补录发货信息">补同步微信发货</button>
             </div>
             <div id="tradeOrderTable" class="muted" style="margin-top:10px">进入本页后自动加载</div>
             <div class="toolbar" id="tradeOrderListPager" style="margin-top:10px;display:none;gap:8px;align-items:center;flex-wrap:wrap">
@@ -2593,9 +2594,9 @@
                 <option value="lottery">抽奖</option>
               </select>
               <button type="button" id="btnRedeemRefresh">刷新</button>
-              <button type="button" class="ghost" id="btnWxShippingResync" title="实物：已发货有运单；虚拟：已支付活动/汉服节单。批量推到微信发货信息录入">补同步微信发货</button>
+              <button type="button" class="ghost" id="btnWxShippingResync" title="实物：已发货有运单。批量推到微信发货信息录入">补同步微信发货</button>
             </div>
-            <p class="hint">实物：确认发货后自动同步快递信息。活动/汉服节等虚拟单：支付成功后自动按官方 <code>logistics_type=3</code> 录入。列表「微信发货」列可看结果；历史漏单点「补同步微信发货」。</p>
+            <p class="hint">本页仅商城 / 兑礼 / 抽奖等实物履约。活动报名订单请到「交易订单」查看自动发货与微信发货状态。实物确认发货后会自动同步快递信息；漏单点「补同步微信发货」。</p>
             <div id="redeemTable"></div>
             <div class="toolbar" id="redeemListPager" style="margin-top:10px;display:none;gap:8px;align-items:center;flex-wrap:wrap">
               <label class="muted" for="redeemPageSize">每页</label>
@@ -7591,8 +7592,20 @@
       if (!box) return
       box.innerHTML = `
         <div style="overflow:auto"><table>
-          <thead><tr><th>单号</th><th>活动</th><th>创建组织</th><th>创建账号名称</th><th>用户</th><th>票种</th><th>金额</th><th>支付</th><th>订单状态</th><th>审核</th><th>下单时间</th></tr></thead>
-          <tbody>${(data.list || []).map((r) => `
+          <thead><tr><th>单号</th><th>活动</th><th>创建组织</th><th>创建账号名称</th><th>用户</th><th>票种</th><th>金额</th><th>支付</th><th>订单状态</th><th>微信发货</th><th>审核</th><th>下单时间</th><th>操作</th></tr></thead>
+          <tbody>${(data.list || []).map((r) => {
+            const shipRow = {
+              wx_shipping_status: r.wx_shipping_status || 'none',
+              wx_shipping_msg: r.wx_shipping_msg || '',
+              pay_cash_cent: r.payCashCent || 0,
+              status: r.orderStatus || '',
+            }
+            const canResync =
+              r.orderId &&
+              Number(r.payCashCent || 0) > 0 &&
+              String(r.payStatus || '') === 'paid' &&
+              String(r.wx_shipping_status || '') !== 'ok'
+            return `
             <tr>
               <td>${esc(r.orderNo || '—')}<div class="muted">报名#${esc(r.registrationId || '')}</div></td>
               <td><b>${esc(r.activityTitle || '')}</b><div class="muted">活动#${esc(r.activityId || '')}</div></td>
@@ -7601,11 +7614,14 @@
               <td>${esc(r.nickName || r.userId || '—')}</td>
               <td>${esc(r.ticketNames || '—')} ×${esc(r.qty || 1)}</td>
               <td>${yuan(r.payCashCent || 0)}</td>
-              <td>${esc(PAY_LAB[r.payStatus] || r.payStatus || '—')}${r.refundStatus && r.refundStatus !== 'none' ? `<div class="muted">退:${esc(r.refundStatus)}</div>` : ''}</td>
+              <td>${esc(PAY_LAB[r.payStatus] || r.payStatus || '—')}${r.refundStatus && r.refundStatus !== 'none' ? `<div class="muted">退:${esc(r.refundStatus)}</div>` : ''}${r.wxTransactionId ? `<div class="muted" title="${esc(r.wxTransactionId)}">微信单号已回填</div>` : ''}</td>
               <td>${esc(ORDER_LAB[r.orderStatus] || r.orderStatus || '—')}</td>
+              <td>${wxShippingBadge(shipRow)}</td>
               <td class="muted">${esc(r.auditStatus || '—')}</td>
               <td class="muted">${esc((r.createdAt || '').replace('T', ' ').slice(0, 19))}</td>
-            </tr>`).join('') || '<tr><td colspan="11">暂无交易订单</td></tr>'}
+              <td>${canResync ? `<button class="ghost" data-trade-wx-resync="${esc(r.orderId)}">重推微信</button>` : '<span class="muted">—</span>'}</td>
+            </tr>`
+          }).join('') || '<tr><td colspan="13">暂无交易订单</td></tr>'}
           </tbody>
         </table></div>
         <p class="muted">本页 ${(data.list || []).length} 单</p>`
@@ -7637,6 +7653,30 @@
           loadTradeOrders().catch((e) => toast(e.message))
         }
       }
+      box.querySelectorAll('[data-trade-wx-resync]').forEach((b) => {
+        b.onclick = async () => {
+          b.disabled = true
+          try {
+            const r = await api(`/api/traffic/v1/admin/redeems/${b.dataset.tradeWxResync}/wx-shipping/resync`, {
+              method: 'POST',
+              body: '{}',
+            })
+            const wx = r && r.wxShipping
+            if (wx && wx.ok === false && !wx.skipped) {
+              toast(`重推失败：${wx.msg || '请查日志'}`, true)
+            } else if (wx && wx.skipped) {
+              toast('无需同步微信（无现金单）')
+            } else {
+              toast('已重推微信发货信息')
+            }
+            await loadTradeOrders()
+          } catch (e) {
+            toast(e.message || '重推失败')
+          } finally {
+            b.disabled = false
+          }
+        }
+      })
     }
 
     document.getElementById('btnTradeOrderSearch') &&
@@ -7648,6 +7688,29 @@
       (document.getElementById('btnTradeOrderReload').onclick = () => {
         loadTradeOrders().catch((e) => toast(e.message))
       })
+    const btnTradeWxShippingResync = document.getElementById('btnTradeWxShippingResync')
+    if (btnTradeWxShippingResync) {
+      btnTradeWxShippingResync.onclick = async () => {
+        if (!confirm('将已支付但未同步成功的活动订单批量查微信单号并补录发货信息。继续？')) return
+        btnTradeWxShippingResync.disabled = true
+        btnTradeWxShippingResync.textContent = '补同步中…'
+        try {
+          const r = await api('/api/traffic/v1/admin/trade-orders/wx-shipping/resync', {
+            method: 'POST',
+            body: JSON.stringify({ limit: 50 }),
+          })
+          toast(
+            `补同步完成：成功 ${Number(r.ok || 0)} · 跳过 ${Number(r.skip || 0)} · 失败 ${Number(r.fail || 0)}（本批 ${Number(r.total || 0)}）`
+          )
+          await loadTradeOrders()
+        } catch (e) {
+          toast(e.message || '补同步失败')
+        } finally {
+          btnTradeWxShippingResync.disabled = false
+          btnTradeWxShippingResync.textContent = '补同步微信发货'
+        }
+      }
+    }
 
     async function loadActivities() {
       await ensureBendOrgFilters()
@@ -10433,8 +10496,11 @@
       const msg = String(r.wx_shipping_msg || '')
       if (st === 'ok') return `<span class="badge on" title="${esc(msg)}">已同步</span>`
       if (st === 'skip') return `<span class="badge" title="${esc(msg)}">无需同步</span>`
-      if (st === 'fail') return `<span class="badge off" title="${esc(msg)}">失败</span>${msg ? `<div class="muted">${esc(msg.slice(0, 36))}</div>` : ''}`
-      if (Number(r.pay_cash_cent || 0) > 0 && (r.status === 'shipped' || r.status === 'done')) {
+      if (st === 'fail') return `<span class="badge off" title="${esc(msg)}">失败</span>${msg ? `<div class="muted">${esc(msg.slice(0, 48))}</div>` : ''}`
+      if (
+        Number(r.pay_cash_cent || 0) > 0 &&
+        ['shipped', 'done', 'pending'].includes(String(r.status || ''))
+      ) {
         return `<span class="badge off">未同步</span>`
       }
       return `<span class="muted">—</span>`
@@ -10618,7 +10684,7 @@
     const btnWxShippingResync = document.getElementById('btnWxShippingResync')
     if (btnWxShippingResync) {
       btnWxShippingResync.onclick = async () => {
-        if (!confirm('将未同步成功的现金单批量推送到微信「发货信息录入」（含：已发货有运单的实物单、已支付的活动/汉服节虚拟单）。继续？')) return
+        if (!confirm('将未同步成功的实物现金单（已发货有运单）批量推送到微信「发货信息录入」。活动单请到「交易订单」补同步。继续？')) return
         btnWxShippingResync.disabled = true
         btnWxShippingResync.textContent = '补同步中…'
         try {

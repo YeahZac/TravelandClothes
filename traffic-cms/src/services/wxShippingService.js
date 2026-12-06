@@ -318,27 +318,29 @@ async function resyncOrderById(orderId) {
 }
 
 /**
- * 批量补同步：
- * - 实物：已发货 + 有运单
- * - 虚拟：已支付的 activity/festival（含仍待履约的 pending）
+ * 批量补同步（兑换履约）：仅实物已发货+有运单。活动/汉服节在「交易订单」补同步。
  */
-async function resyncPending({ limit = 50 } = {}) {
+async function resyncPending({ limit = 50, virtualOnly = false } = {}) {
   ensureShippingStatusColumns()
   const lim = Math.min(100, Math.max(1, Number(limit) || 50))
+  const virtualSql = `(
+    order_type IN ('activity','festival')
+    OR SUBSTR(IFNULL(product_id,''), 1, 4) = 'act_'
+    OR SUBSTR(IFNULL(product_id,''), 1, 5) = 'fest_'
+  )`
+  const physicalSql = `(
+    status IN ('shipped','done') AND TRIM(IFNULL(tracking_no,'')) <> ''
+    AND IFNULL(order_type,'') NOT IN ('activity','festival')
+    AND SUBSTR(IFNULL(product_id,''), 1, 4) <> 'act_'
+    AND SUBSTR(IFNULL(product_id,''), 1, 5) <> 'fest_'
+  )`
   const rows = db()
     .prepare(
       `SELECT * FROM redeem_order
        WHERE IFNULL(pay_cash_cent,0) > 0
          AND IFNULL(pay_status,'') = 'paid'
          AND IFNULL(wx_shipping_status,'none') NOT IN ('ok','skip')
-         AND (
-           (status IN ('shipped','done') AND TRIM(IFNULL(tracking_no,'')) <> '')
-           OR (
-             order_type IN ('activity','festival')
-             OR product_id LIKE 'act_%'
-             OR product_id LIKE 'fest_%'
-           )
-         )
+         AND (${virtualOnly ? virtualSql : physicalSql})
        ORDER BY id DESC
        LIMIT ?`
     )
@@ -371,6 +373,68 @@ function resolveLogisticsType(order, track) {
 }
 
 /**
+ * 发货录入前向微信支付查单，补齐/校正 transaction_id。
+ * 「支付单不存在」常见于本地标 paid 但缺有效微信单号，或仅用 out_trade_no 对不上。
+ */
+async function ensureWxPayKey(order) {
+  if (!order || !order.id) return { order, synced: false }
+  const wxPay = require('./wxPayService')
+  if (!wxPay.isConfigured()) return { order, synced: false }
+  let fresh = order
+  try {
+    const q = await wxPay.queryByOutTradeNo(String(order.order_no || ''))
+    const state = String((q && q.trade_state) || '').toUpperCase()
+    if (state !== 'SUCCESS') {
+      return {
+        order: fresh,
+        synced: false,
+        tradeState: state || 'UNKNOWN',
+        msg:
+          state === 'NOTPAY' || state === 'CLOSED'
+            ? `微信侧未成功收款（${state}），本地却显示已支付，请核对`
+            : `微信查单状态 ${state || '未知'}`,
+      }
+    }
+    const txId = String((q && q.transaction_id) || '').trim()
+    if (!txId) return { order: fresh, synced: false, tradeState: state, msg: '微信查单无 transaction_id' }
+    const localTx = String(order.wx_transaction_id || '').trim()
+    if (localTx === txId && String(order.pay_status || '') === 'paid') {
+      return { order: fresh, synced: false, tradeState: state }
+    }
+    const now = dbMod.nowIso()
+    db()
+      .prepare(
+        `UPDATE redeem_order
+         SET pay_status='paid',
+             wx_transaction_id=?,
+             paid_at=CASE WHEN IFNULL(paid_at,'')='' THEN ? ELSE paid_at END,
+             status=CASE WHEN status IN ('unpaid','cancelled') THEN 'pending' ELSE status END,
+             updated_at=?
+         WHERE id=?`
+      )
+      .run(txId, now, now, order.id)
+    fresh = db().prepare(`SELECT * FROM redeem_order WHERE id=?`).get(order.id) || {
+      ...order,
+      pay_status: 'paid',
+      wx_transaction_id: txId,
+    }
+    try {
+      require('./activityService').fulfillPaidOrder(fresh)
+    } catch (_) {}
+    try {
+      require('./festivalTicketService').issueTicketsForOrder(fresh)
+    } catch (_) {}
+    return { order: fresh, synced: true, tradeState: state }
+  } catch (e) {
+    return {
+      order: fresh,
+      synced: false,
+      msg: (e && e.message) || '查单失败',
+    }
+  }
+}
+
+/**
  * 运营台发货后 / 支付后自动同步微信发货信息（仅现金已支付单需要）。
  * @param {object} order redeem_order 行
  */
@@ -381,7 +445,16 @@ async function uploadShippingForOrder(order) {
   if (String(order.pay_status || '') !== 'paid' && !order.wx_transaction_id) {
     return { ok: true, skipped: true, reason: 'unpaid' }
   }
-  const openid = getUserOpenid(order.user_id)
+
+  // 优先用微信查单结果，避免缺 transaction_id / 假 paid
+  let working = order
+  const ensured = await ensureWxPayKey(order)
+  if (ensured && ensured.order) working = ensured.order
+  if (ensured && ensured.msg && !String(working.wx_transaction_id || '').trim()) {
+    return { ok: false, msg: ensured.msg, tradeState: ensured.tradeState }
+  }
+
+  const openid = getUserOpenid(working.user_id)
   if (!openid || openid.startsWith('demo_')) {
     return { ok: false, msg: '用户无有效 openid，无法同步微信发货' }
   }
@@ -390,15 +463,18 @@ async function uploadShippingForOrder(order) {
 
   let addr = {}
   try {
-    addr = typeof order.address_json === 'string' ? JSON.parse(order.address_json || '{}') : order.address_json || {}
+    addr =
+      typeof working.address_json === 'string'
+        ? JSON.parse(working.address_json || '{}')
+        : working.address_json || {}
   } catch (_) {}
   const phoneMask = maskPhone(addr.phone)
-  const track = String(order.tracking_no || '').trim()
-  const logisticsType = resolveLogisticsType(order, track)
+  const track = String(working.tracking_no || '').trim()
+  const logisticsType = resolveLogisticsType(working, track)
   if (!logisticsType) {
     return { ok: false, msg: '实物订单请先填写运单号再同步微信发货' }
   }
-  const itemDesc = `${order.product_name || (logisticsType === 3 ? '活动报名' : '商品')}*${Math.max(1, Number(order.qty) || 1)}`.slice(
+  const itemDesc = `${working.product_name || (logisticsType === 3 ? '活动报名' : '商品')}*${Math.max(1, Number(working.qty) || 1)}`.slice(
     0,
     120
   )
@@ -407,16 +483,17 @@ async function uploadShippingForOrder(order) {
   }
   if (track && logisticsType === 1) {
     shippingItem.tracking_no = track
-    shippingItem.express_company = resolveExpressCompany(order.carrier)
+    shippingItem.express_company = resolveExpressCompany(working.carrier)
     if (phoneMask) shippingItem.contact = { receiver_contact: phoneMask }
   }
 
-  const orderKey = order.wx_transaction_id
-    ? { order_number_type: 2, transaction_id: order.wx_transaction_id }
+  const txId = String(working.wx_transaction_id || '').trim()
+  const orderKey = txId
+    ? { order_number_type: 2, transaction_id: txId }
     : {
         order_number_type: 1,
         mchid: process.env.WX_MCH_ID || '',
-        out_trade_no: order.order_no,
+        out_trade_no: working.order_no,
       }
 
   const body = {
@@ -428,11 +505,31 @@ async function uploadShippingForOrder(order) {
     payer: { openid },
   }
 
-  const data = await openApiJson('/wxa/sec/order/upload_shipping_info', body)
+  let data = await openApiJson('/wxa/sec/order/upload_shipping_info', body)
   if (data.errcode && Number(data.errcode) !== 0) {
-    // 已录入过视为成功
     if (/已发货|已经录入|已上传/i.test(String(data.errmsg || ''))) {
       return { ok: true, duplicate: true, wx: data, logisticsType }
+    }
+    // 缺单号或过期：再查一次微信支付后用 transaction_id 重试
+    if (/支付单不存在|ORDER_NOT_EXIST|不存在/i.test(String(data.errmsg || ''))) {
+      const again = await ensureWxPayKey(working)
+      const retryOrder = (again && again.order) || working
+      const retryTx = String(retryOrder.wx_transaction_id || '').trim()
+      if (retryTx && retryTx !== txId) {
+        body.order_key = { order_number_type: 2, transaction_id: retryTx }
+        data = await openApiJson('/wxa/sec/order/upload_shipping_info', body)
+        if (!data.errcode || Number(data.errcode) === 0) {
+          return { ok: true, wx: data, logisticsType, retried: true }
+        }
+        if (/已发货|已经录入|已上传/i.test(String(data.errmsg || ''))) {
+          return { ok: true, duplicate: true, wx: data, logisticsType, retried: true }
+        }
+      }
+      const tip =
+        (again && again.msg) ||
+        data.errmsg ||
+        '支付单不存在：请确认该单在微信支付侧已成功，或点「重推」前先等查单回填'
+      return { ok: false, msg: tip, wx: data, logisticsType }
     }
     return { ok: false, msg: data.errmsg || `errcode ${data.errcode}`, wx: data, logisticsType }
   }

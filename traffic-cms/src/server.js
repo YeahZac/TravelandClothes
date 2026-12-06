@@ -4268,14 +4268,26 @@ app.post('/api/traffic/v1/admin/redeems/:id/wx-shipping/resync', async (req, res
   }
 })
 
-/** 批量补同步：已发货现金单漏推微信发货信息 */
+/** 批量补同步：兑换履约实物已发货漏推 */
 app.post('/api/traffic/v1/admin/redeems/wx-shipping/resync', async (req, res) => {
   try {
     const limit = Number((req.body && req.body.limit) || req.query.limit || 50)
-    const r = await require('./services/wxShippingService').resyncPending({ limit })
+    const r = await require('./services/wxShippingService').resyncPending({ limit, virtualOnly: false })
     ok(res, r)
   } catch (e) {
     console.error('[admin wx-shipping resync batch]', e && e.message)
+    fail(res, 400, (e && e.message) || '补同步失败')
+  }
+})
+
+/** 交易订单：活动/汉服节虚拟单批量补同步微信发货（先查微信支付单号再录入） */
+app.post('/api/traffic/v1/admin/trade-orders/wx-shipping/resync', async (req, res) => {
+  try {
+    const limit = Number((req.body && req.body.limit) || req.query.limit || 50)
+    const r = await require('./services/wxShippingService').resyncPending({ limit, virtualOnly: true })
+    ok(res, r)
+  } catch (e) {
+    console.error('[admin trade-orders wx-shipping resync]', e && e.message)
     fail(res, 400, (e && e.message) || '补同步失败')
   }
 })
