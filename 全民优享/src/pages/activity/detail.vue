@@ -146,11 +146,11 @@ const hasDetail = computed(() => {
   return !!(String(a.detailHtml || '').trim() || (a.detailImages && a.detailImages.length))
 })
 const hasNotice = computed(() => !!(activity.value && String(activity.value.noticeHtml || '').trim()))
-/** 详情价区：各票种单价最低–最高（团购也按单价，不乘起购张数） */
+/** 详情价区：优先运营台自定义展示区间，否则票种单价最低–最高 */
 const priceRangeText = computed(() => {
   const a = activity.value
   if (!a) return ''
-  return a.priceText || a.priceDisplay || ''
+  return a.priceDisplay || a.priceText || ''
 })
 const organizerLogo = computed(() => {
   const org = activity.value && activity.value.organizer

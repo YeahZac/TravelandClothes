@@ -617,9 +617,43 @@ function computePriceDisplay(row, tickets) {
   return formatPriceRangeText(min, max)
 }
 
+/** 列表与详情同口径：有自定义展示价则用自定义，否则票种单价最低–最高 */
 function listPriceLabel(row, tickets) {
-  const { min, max } = priceBoundsFromTickets(row, tickets)
+  return computePriceDisplay(row, tickets)
+}
+
+/** 运营台填写的展示区间 → 写入 price_display；两端留空表示跟票种自动 */
+function resolveCustomPriceDisplay(body = {}) {
+  if (body.priceDisplay != null || body.price_display != null) {
+    const raw = String(body.priceDisplay != null ? body.priceDisplay : body.price_display || '').trim()
+    // 显式传空串 = 清除自定义，回到自动
+    if (body.priceDisplay === '' || body.price_display === '') return ''
+    if (raw) return raw.slice(0, 64)
+  }
+  const minRaw = body.displayPriceMin ?? body.display_price_min
+  const maxRaw = body.displayPriceMax ?? body.display_price_max
+  const minEmpty = minRaw == null || minRaw === ''
+  const maxEmpty = maxRaw == null || maxRaw === ''
+  if (minEmpty && maxEmpty) return ''
+  // 只填一端时两端同价；两端都填则取区间
+  const min = Math.max(0, Number(minEmpty ? maxRaw : minRaw) || 0)
+  const max = Math.max(0, Number(maxEmpty ? minRaw : maxRaw) || 0)
   return formatPriceRangeText(min, max)
+}
+
+function parsePriceDisplayRange(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return null
+  const m = s.match(/¥?\s*([\d.]+)\s*[-~～—–到至]\s*¥?\s*([\d.]+)/)
+  if (m) {
+    return { min: Math.max(0, Number(m[1]) || 0), max: Math.max(0, Number(m[2]) || 0) }
+  }
+  const m2 = s.match(/¥?\s*([\d.]+)/)
+  if (m2) {
+    const n = Math.max(0, Number(m2[1]) || 0)
+    return { min: n, max: n }
+  }
+  return null
 }
 
 function normalizeTicketKind(raw) {
@@ -856,7 +890,12 @@ function mapActivityDetail(row, { userId = 0, forAdmin = false } = {}) {
     priceMinYuan: Number(row.price_min_yuan) || 0,
     priceMaxYuan: Number(row.price_max_yuan) || 0,
     priceDisplay: computePriceDisplay(row, tickets),
+    priceDisplayRaw: String(row.price_display || '').trim(),
     priceText: listPriceLabel(row, tickets),
+    priceAuto: (() => {
+      const b = priceBoundsFromTickets(row, tickets)
+      return { min: b.min, max: b.max, text: formatPriceRangeText(b.min, b.max) }
+    })(),
     services: parseJson(row.services_json, []),
     organizer: (() => {
       const oid = Number(row.organization_id) || 0
@@ -1136,7 +1175,8 @@ function upsertActivity(body = {}, actor = null) {
     address: String(body.address || '').trim(),
     price_min_yuan: Number(body.priceMinYuan ?? body.price_min_yuan) || 0,
     price_max_yuan: Number(body.priceMaxYuan ?? body.price_max_yuan) || 0,
-    price_display: '',
+    // 展示价可自定义；空则小程序按票种单价自动取最低–最高
+    price_display: resolveCustomPriceDisplay(body),
     services_json: JSON.stringify(Array.isArray(body.services) ? body.services : parseJson(body.services_json, [])),
     organizer_name: '',
     organizer_logo: '',
@@ -2129,7 +2169,18 @@ function upsertActivityByOwner(userId, body = {}) {
     address,
     price_min_yuan: 0,
     price_max_yuan: 0,
-    price_display: '',
+    // C 端暂无展示价编辑：显式传则写；更新未传则保留运营台已设自定义
+    price_display:
+      body.displayPriceMin != null ||
+      body.displayPriceMax != null ||
+      body.display_price_min != null ||
+      body.display_price_max != null ||
+      body.priceDisplay != null ||
+      body.price_display != null
+        ? resolveCustomPriceDisplay(body)
+        : exist
+          ? String(exist.price_display || '')
+          : '',
     services_json: JSON.stringify(Array.isArray(body.services) ? body.services : []),
     organizer_name: orgRow.name || '',
     organizer_logo: orgRow.logo || '',

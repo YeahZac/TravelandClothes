@@ -1031,7 +1031,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-04-bend-scope-gap-v1</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-08-act-display-price-range</div>
   </aside>
 
   <div class="workspace">
@@ -1679,11 +1679,29 @@
               </div>
               <div class="full act-ticket-block">
                 <h3>票种与价格</h3>
-                <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。多票种时列表价按最低价展示。团购票按「最小~最大张数」购买，一单一码可分次核验。</p>
+                <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。团购票填<strong>单价</strong>，总价=单价×数量。支付金额始终按票种单价计算。</p>
                 <div id="actTicketEditor"></div>
                 <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">
                   <button type="button" class="ghost" id="btnActAddTicket">+ 添加票种</button>
                   <button type="button" class="ghost" id="btnActAddGroupTicket">+ 添加团购票</button>
+                </div>
+                <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line,#e8e4dc)">
+                  <h3 style="margin:0 0 6px;font-size:14px">详情页展示价区间</h3>
+                  <p class="hint" style="margin:0 0 8px">默认按票种单价自动取最低–最高；在此填写可覆盖小程序详情/列表展示文案（不影响实际收款）。两端留空=自动。</p>
+                  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+                    <div>
+                      <label>最低价(元)</label>
+                      <input id="actDisplayPriceMin" type="number" min="0" step="0.01" placeholder="自动" style="width:140px" />
+                    </div>
+                    <div style="padding-bottom:10px;color:#999">—</div>
+                    <div>
+                      <label>最高价(元)</label>
+                      <input id="actDisplayPriceMax" type="number" min="0" step="0.01" placeholder="自动" style="width:140px" />
+                    </div>
+                    <button type="button" class="ghost" id="btnActPriceAutoFill">按票种回填</button>
+                    <button type="button" class="ghost" id="btnActPriceAutoClear">恢复自动</button>
+                  </div>
+                  <p class="muted" id="actPriceAutoHint" style="margin:8px 0 0;font-size:12px"></p>
                 </div>
               </div>
               <div class="full"><label>服务能力（逗号分隔）</label><input id="actServices" placeholder="代售,有条件退,主办方开票" /></div>
@@ -7226,9 +7244,62 @@
       })
     }
 
+    function actTicketAutoPriceBounds() {
+      const prices = (actDraftTickets || [])
+        .filter((t) => t && String(t.name || '').trim())
+        .map((t) => Number(t.priceYuan) || 0)
+        .filter((n) => n > 0)
+      if (!prices.length) return { min: 0, max: 0 }
+      return { min: Math.min(...prices), max: Math.max(...prices) }
+    }
+
+    function refreshActPriceAutoHint() {
+      const hint = document.getElementById('actPriceAutoHint')
+      if (!hint) return
+      const b = actTicketAutoPriceBounds()
+      if (!(b.min > 0) && !(b.max > 0)) {
+        hint.textContent = '当前票种均为免费或未定价 → 自动展示「免费」'
+        return
+      }
+      const text =
+        b.min === b.max ? `¥${b.min}` : `¥${b.min} - ¥${b.max}`
+      hint.textContent = `票种自动区间：${text}（留空展示价则用此区间）`
+    }
+
+    function fillActDisplayPriceFromTickets() {
+      const b = actTicketAutoPriceBounds()
+      const minEl = document.getElementById('actDisplayPriceMin')
+      const maxEl = document.getElementById('actDisplayPriceMax')
+      if (minEl) minEl.value = b.min > 0 ? String(b.min) : ''
+      if (maxEl) maxEl.value = b.max > 0 ? String(b.max) : ''
+      refreshActPriceAutoHint()
+    }
+
+    function clearActDisplayPrice() {
+      const minEl = document.getElementById('actDisplayPriceMin')
+      const maxEl = document.getElementById('actDisplayPriceMax')
+      if (minEl) minEl.value = ''
+      if (maxEl) maxEl.value = ''
+      refreshActPriceAutoHint()
+    }
+
+    function parseActDisplayPriceRaw(raw) {
+      const s = String(raw || '').trim()
+      if (!s) return null
+      const m = s.match(/¥?\s*([\d.]+)\s*[-~～—–到至]\s*¥?\s*([\d.]+)/)
+      if (m) return { min: Number(m[1]) || 0, max: Number(m[2]) || 0 }
+      const m2 = s.match(/¥?\s*([\d.]+)/)
+      if (m2) {
+        const n = Number(m2[1]) || 0
+        return { min: n, max: n }
+      }
+      return null
+    }
+
     function renderActTickets() {
       const box = document.getElementById('actTicketEditor')
       if (!box) return
+      refreshActPriceAutoHint()
       box.innerHTML = actDraftTickets.map((t, i) => {
         const isGroup = String(t.ticketKind || '') === 'group' || !!t.isGroup
         if (isGroup) {
@@ -7290,6 +7361,7 @@
             }
           } else actDraftTickets[i][k] = el.value
           if (k === 'name') renderActFields()
+          if (k === 'priceYuan') refreshActPriceAutoHint()
         }
       })
       box.querySelectorAll('[data-del-at]').forEach((b) => {
@@ -7977,6 +8049,7 @@
         document.getElementById('actStatus').value = 'on'
         document.getElementById('actOrgFans').value = '0'
         document.getElementById('actServices').value = '代售,有条件退,主办方开票'
+        clearActDisplayPrice()
         actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999, ticketKind: 'normal', groupMinQty: 1, groupMaxQty: 1 }]
         actDraftFields = [
           {
@@ -8044,6 +8117,18 @@
           : [],
         sortOrder: Number.isFinite(Number(f.sortOrder)) ? Number(f.sortOrder) : i * 10,
       }))
+      {
+        const parsed = parseActDisplayPriceRaw(a.priceDisplayRaw)
+        const minEl = document.getElementById('actDisplayPriceMin')
+        const maxEl = document.getElementById('actDisplayPriceMax')
+        if (parsed && (parsed.min > 0 || parsed.max > 0)) {
+          if (minEl) minEl.value = String(parsed.min)
+          if (maxEl) maxEl.value = String(parsed.max)
+        } else {
+          if (minEl) minEl.value = ''
+          if (maxEl) maxEl.value = ''
+        }
+      }
       renderActTickets()
       renderActFields()
       document.querySelectorAll('#view-activities [data-img-input]').forEach((el) => el._sync && el._sync())
@@ -8735,6 +8820,10 @@
           toast((e && e.message) || '保存失败')
         }
       })
+    document.getElementById('btnActPriceAutoFill') &&
+      (document.getElementById('btnActPriceAutoFill').onclick = () => fillActDisplayPriceFromTickets())
+    document.getElementById('btnActPriceAutoClear') &&
+      (document.getElementById('btnActPriceAutoClear').onclick = () => clearActDisplayPrice())
     document.getElementById('btnActAddTicket') && (document.getElementById('btnActAddTicket').onclick = () => {
       actDraftTickets.push({
         name: '',
@@ -8848,6 +8937,8 @@
           contactHint: document.getElementById('actContactHint').value.trim(),
           tickets: actDraftTickets,
           formFields: actDraftFields,
+          displayPriceMin: (document.getElementById('actDisplayPriceMin') || {}).value,
+          displayPriceMax: (document.getElementById('actDisplayPriceMax') || {}).value,
         }
         await (id
           ? api(`/api/traffic/v1/admin/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) })
