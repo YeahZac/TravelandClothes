@@ -137,6 +137,11 @@ app.use('/qmyx', express.static(path.join(ROOT, 'public/admin')))
 /** 年会抽奖：主办方后台 + PC 大屏 */
 app.use('/gala-admin', express.static(path.join(ROOT, 'public/gala-admin')))
 app.use('/gala-screen', express.static(path.join(ROOT, 'public/gala-screen')))
+/** SOQI 神气能量氧身馆高保真原型 */
+app.use('/soqi', express.static(path.join(ROOT, 'public/soqi')))
+app.get('/soqi', (_req, res) => {
+  res.redirect(301, '/soqi/')
+})
 app.get(['/admin', '/admin/'], (_req, res) => {
   res.redirect(301, '/qmyx/')
 })

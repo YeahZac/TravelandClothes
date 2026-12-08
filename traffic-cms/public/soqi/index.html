@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOQI 神气能量氧身馆 · 小程序高保真原型</title>
+<style>
+:root{
+  --navy:#0B1E5B; --navy2:#122C7C; --blue:#1B5BC4; --blue-l:#3B82E8;
+  --cyan:#18C6F0; --cyan-l:#7DE6FA; --gold:#E7C36B; --gold-d:#B8892F;
+  --bg:#F2F6FD; --card:#FFFFFF; --ink:#16264A; --sub:#5C6C8E; --line:#E4EAF5;
+  --red:#E4544C; --green:#21A179; --orange:#F0932B;
+  --shadow:0 8px 28px rgba(18,44,124,.10);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;background:linear-gradient(135deg,#E8EFFB 0%,#F7FAFF 45%,#EAF2FC 100%);color:var(--ink);min-height:100vh}
+button,input,select,textarea{font-family:inherit;outline:none}
+button{cursor:pointer;border:0;background:none;color:inherit}
+a{text-decoration:none;color:inherit}
+img{display:block;max-width:100%}
+
+/* ============ 顶部工具栏 ============ */
+.topbar{height:64px;background:rgba(255,255,255,.92);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 26px;gap:18px;position:sticky;top:0;z-index:100}
+.brand{display:flex;align-items:center;gap:12px;min-width:310px}
+.brand-mark{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--navy),var(--blue) 60%,var(--cyan));color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;letter-spacing:-1px;box-shadow:0 4px 12px rgba(27,91,196,.3)}
+.brand-txt strong{display:block;font-size:15px;letter-spacing:.5px}
+.brand-txt span{font-size:11px;color:var(--sub);letter-spacing:1.5px}
+.seg{display:flex;background:#EDF2FA;border-radius:10px;padding:4px;gap:3px;margin-left:auto}
+.seg button{padding:8px 18px;border-radius:8px;font-size:13px;font-weight:600;color:var(--sub);transition:.2s}
+.seg button.on{background:#fff;color:var(--blue);box-shadow:0 2px 8px rgba(18,44,124,.12)}
+.version{font-size:11px;color:var(--sub);background:#fff;border:1px solid var(--line);padding:6px 12px;border-radius:20px;white-space:nowrap}
+
+/* ============ 主舞台 ============ */
+.stage{display:flex;gap:28px;padding:28px;max-width:1600px;margin:0 auto;align-items:flex-start}
+.stage.single-phone{justify-content:center}
+.stage.single-admin .phone-wrap{display:none}
+.stage.single-admin .admin-wrap{width:100%;max-width:1400px}
+.stage.single-phone .admin-wrap{display:none}
+
+/* ============ 手机 ============ */
+.phone-wrap{flex:0 0 420px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.phone-label{font-size:12px;color:var(--sub);letter-spacing:1px;display:flex;align-items:center;gap:8px}
+.phone-label b{color:var(--blue)}
+.phone{width:390px;height:800px;background:#0A1030;border-radius:48px;padding:11px;box-shadow:0 26px 70px rgba(10,30,91,.32),0 0 0 2px #32406a inset;position:relative;flex-shrink:0}
+.phone-notch{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:150px;height:26px;background:#0A1030;border-radius:0 0 18px 18px;z-index:30}
+.screen{width:100%;height:100%;background:var(--bg);border-radius:38px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.statusbar{height:42px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font-size:12px;font-weight:700;color:#fff;background:linear-gradient(120deg,#0B1E5B,#1B5BC4);z-index:20}
+.statusbar.dark{color:var(--ink)}
+.statusbar .sb-r{display:flex;gap:5px;align-items:center;font-size:11px}
+.navbar{height:42px;flex-shrink:0;display:flex;align-items:center;padding:0 16px;gap:10px;z-index:15}
+.navbar .back{font-size:20px;width:28px;text-align:center}
+.navbar .title{font-size:15px;font-weight:700;flex:1;text-align:center}
+.navbar .right{width:28px;text-align:right;font-size:17px}
+.navbar.light{background:linear-gradient(120deg,var(--navy),var(--blue));color:#fff}
+.screen-body{flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.screen-body::-webkit-scrollbar{display:none}
+.tabbar{height:60px;flex-shrink:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:20}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--sub);font-weight:600}
+.tabbar button.on{color:var(--blue)}
+.tabbar .ti{width:22px;height:22px;display:block}
+.tabbar .ti svg{width:22px;height:22px;display:block;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* 通用手机组件 */
+.mpage{display:none;flex:1;min-height:0;flex-direction:column;padding-bottom:14px}
+.mpage.on{display:flex}
+.mhero{position:relative;height:212px;overflow:hidden;background:var(--navy)}
+.mhero img{width:100%;height:100%;object-fit:cover;opacity:.92}
+.mhero .overlay{position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,25,80,.15) 0%,rgba(8,25,80,.15) 45%,rgba(8,25,80,.88) 100%)}
+.mhero .hero-copy{position:absolute;left:18px;right:18px;bottom:18px;color:#fff}
+.mhero .hc-tag{display:inline-block;font-size:9px;letter-spacing:2px;border:1px solid rgba(255,255,255,.55);border-radius:20px;padding:3px 9px;margin-bottom:8px}
+.mhero h1{font-size:21px;font-weight:800;letter-spacing:2px;text-shadow:0 2px 10px rgba(0,0,0,.3)}
+.mhero p{font-size:10px;opacity:.85;margin-top:5px;letter-spacing:1px}
+.m-search{position:absolute;top:48px;left:16px;right:16px;height:32px;background:rgba(255,255,255,.94);border-radius:18px;display:flex;align-items:center;padding:0 12px;gap:7px;color:#9AA8C2;font-size:11px;z-index:10}
+.m-sec{padding:16px 14px 0}
+.m-sec-h{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:11px}
+.m-sec-h h3{font-size:15px;font-weight:800;display:flex;align-items:center;gap:7px}
+.m-sec-h h3::before{content:"";width:3px;height:14px;border-radius:2px;background:linear-gradient(var(--cyan),var(--blue))}
+.m-sec-h small{font-size:10px;color:var(--sub)}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.quick a{background:#fff;border-radius:14px;padding:12px 4px 10px;text-align:center;box-shadow:0 3px 14px rgba(20,50,120,.06);font-size:10px;font-weight:600;color:var(--ink)}
+.q-ic{width:38px;height:38px;border-radius:12px;margin:0 auto 7px;display:flex;align-items:center;justify-content:center;font-size:18px;color:#fff}
+.q1{background:linear-gradient(135deg,#1B5BC4,#3B82E8)} .q2{background:linear-gradient(135deg,#B8892F,#E7C36B)}
+.q3{background:linear-gradient(135deg,#0E8C9E,#18C6F0)} .q4{background:linear-gradient(135deg,#5C4BC4,#9B7AE8)}
+.notice{display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:10px 12px;margin-top:12px;font-size:10px;color:var(--sub);box-shadow:0 3px 14px rgba(20,50,120,.05)}
+.notice b{color:var(--red);font-size:9px;border:1px solid var(--red);border-radius:3px;padding:1px 4px;white-space:nowrap}
+.prod-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.prod{background:#fff;border-radius:13px;overflow:hidden;box-shadow:0 3px 14px rgba(20,50,120,.06)}
+.prod img{width:100%;height:118px;object-fit:cover}
+.prod .pi{padding:9px 10px 11px}
+.prod .pn{font-size:11px;font-weight:700;line-height:1.4;height:30px;overflow:hidden}
+.prod .pt{font-size:9px;color:var(--sub);margin:3px 0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prod .pp{color:var(--red);font-weight:800;font-size:14px}
+.prod .pp small{font-size:10px;font-weight:600}
+.prod .pb{font-size:9px;color:var(--sub);float:right;margin-top:4px}
+.svc-card{background:#fff;border-radius:13px;display:flex;gap:11px;padding:10px;margin-bottom:9px;box-shadow:0 3px 14px rgba(20,50,120,.05)}
+.svc-card img{width:88px;height:82px;border-radius:9px;object-fit:cover;flex-shrink:0}
+.svc-card .si{flex:1;min-width:0}
+.svc-card h4{font-size:12px;font-weight:800;margin-bottom:4px}
+.svc-card p{font-size:9px;color:var(--sub);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.svc-card .sb{display:flex;align-items:center;justify-content:space-between;margin-top:7px}
+.svc-card .price{color:var(--red);font-size:13px;font-weight:800}
+.svc-card .btn-xs{background:var(--blue);color:#fff;font-size:9px;padding:4px 10px;border-radius:10px;font-weight:700}
+.chip-row{display:flex;gap:7px;overflow-x:auto;padding:12px 14px 2px;scrollbar-width:none}
+.chip-row::-webkit-scrollbar{display:none}
+.chip{white-space:nowrap;font-size:10px;padding:6px 13px;border-radius:14px;background:#fff;color:var(--sub);font-weight:600;border:1px solid transparent}
+.chip.on{background:linear-gradient(135deg,var(--blue),var(--blue-l));color:#fff;box-shadow:0 3px 10px rgba(27,91,196,.25)}
+.banner-mini{margin:12px 14px 0;border-radius:13px;overflow:hidden;position:relative;height:96px}
+.banner-mini img{width:100%;height:100%;object-fit:cover}
+.banner-mini .bm-c{position:absolute;inset:0;background:linear-gradient(90deg,rgba(9,27,87,.88),rgba(9,27,87,.15));color:#fff;padding:14px 16px;display:flex;flex-direction:column;justify-content:center}
+.banner-mini .bm-c strong{font-size:14px;letter-spacing:1px}
+.banner-mini .bm-c span{font-size:9px;opacity:.85;margin-top:4px}
+.banner-mini .bm-c em{font-style:normal;font-size:9px;margin-top:8px;background:var(--gold);color:var(--navy);padding:3px 9px;border-radius:10px;width:max-content;font-weight:700}
+.list-row{background:#fff;border-radius:12px;padding:11px 12px;margin-bottom:8px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 10px rgba(20,50,120,.04)}
+.list-row .lr-ic{width:34px;height:34px;border-radius:9px;background:#EAF1FF;color:var(--blue);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
+.list-row .lr-t{flex:1;min-width:0}
+.list-row .lr-t h4{font-size:11px;font-weight:700}
+.list-row .lr-t p{font-size:9px;color:var(--sub);margin-top:2px}
+.list-row .lr-v{font-size:10px;color:var(--sub)}
+.list-row .lr-v b{color:var(--ink);font-size:12px}
+.ar{color:#C3CEE1;font-size:13px}
+
+/* 会员卡 */
+.member-card{margin:14px;border-radius:16px;background:linear-gradient(125deg,#0B1E5B,#1B5BC4 55%,#18C6F0);color:#fff;padding:17px;position:relative;overflow:hidden;box-shadow:0 12px 26px rgba(18,50,140,.28)}
+.member-card::after{content:"";position:absolute;width:160px;height:160px;border:1px solid rgba(255,255,255,.14);border-radius:50%;right:-40px;top:-60px;box-shadow:0 0 0 24px rgba(255,255,255,.04),0 0 0 48px rgba(255,255,255,.03)}
+.mc-top{display:flex;justify-content:space-between;align-items:flex-start;position:relative;z-index:1}
+.mc-top .lv{font-size:9px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);padding:3px 9px;border-radius:20px}
+.mc-top h2{font-size:17px;margin-top:9px;letter-spacing:1px}
+.mc-top p{font-size:9px;opacity:.75;margin-top:3px}
+.mc-num{font-size:11px;letter-spacing:2px;opacity:.85;position:relative;z-index:1}
+.mc-stats{display:flex;margin-top:18px;position:relative;z-index:1}
+.mc-stats div{flex:1;text-align:center;border-right:1px solid rgba(255,255,255,.2)}
+.mc-stats div:last-child{border:0}
+.mc-stats b{display:block;font-size:15px}
+.mc-stats span{font-size:9px;opacity:.75}
+.card-tier{display:flex;gap:8px;overflow-x:auto;padding:0 14px 4px;scrollbar-width:none}
+.card-tier::-webkit-scrollbar{display:none}
+.tier{min-width:118px;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:11px;text-align:center}
+.tier.on{border-color:var(--gold);background:linear-gradient(180deg,#FFF9EA,#fff);box-shadow:0 4px 14px rgba(232,195,107,.25)}
+.tier .tn{font-size:11px;font-weight:800}
+.tier .tp{font-size:15px;color:var(--gold-d);font-weight:800;margin:5px 0 2px}
+.tier .tt{font-size:9px;color:var(--sub)}
+
+/* 分销 */
+.dist-hero{margin:14px;border-radius:15px;background:linear-gradient(125deg,#15104E,#3B2E9E 60%,#6D55D8);color:#fff;padding:16px;display:flex;gap:14px;align-items:center;position:relative;overflow:hidden}
+.dist-hero::after{content:"";position:absolute;right:-30px;top:-40px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.06)}
+.qr-box{width:88px;height:88px;background:#fff;border-radius:9px;padding:6px;flex-shrink:0;position:relative;z-index:1}
+.qr-box svg{width:100%;height:100%}
+.dist-hero .dh-t{flex:1;position:relative;z-index:1}
+.dist-hero .dh-t small{font-size:9px;opacity:.75}
+.dist-hero .dh-t h3{font-size:14px;margin:4px 0}
+.dist-hero .dh-t p{font-size:9px;opacity:.8;line-height:1.5}
+.dist-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 14px}
+.dist-stats div{background:#fff;border-radius:12px;padding:11px 4px;text-align:center;box-shadow:0 3px 12px rgba(20,50,120,.05)}
+.dist-stats b{display:block;font-size:16px;color:var(--blue)}
+.dist-stats span{font-size:9px;color:var(--sub)}
+.rank-row{display:flex;align-items:center;gap:9px;background:#fff;border-radius:11px;padding:9px 11px;margin-bottom:7px}
+.rank-row .rk{font-size:11px;font-weight:800;color:var(--gold-d);width:18px}
+.rank-row .av{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#3B82E8,#18C6F0);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.rank-row .rn{flex:1;font-size:10px;font-weight:600}
+.rank-row .rv{font-size:10px;color:var(--red);font-weight:700}
+
+/* 表单 / 弹层 */
+.form-card{background:#fff;border-radius:13px;margin:12px 14px;padding:14px;box-shadow:0 3px 14px rgba(20,50,120,.06)}
+.fld{margin-bottom:12px}
+.fld label{display:block;font-size:10px;font-weight:700;margin-bottom:5px;color:var(--sub)}
+.fld input,.fld select,.fld textarea{width:100%;border:1px solid var(--line);background:#F8FAFE;border-radius:9px;padding:9px 11px;font-size:11px;color:var(--ink)}
+.fld input:focus,.fld select:focus{border-color:var(--blue)}
+.btn-primary{width:100%;background:linear-gradient(135deg,var(--blue),var(--blue-l));color:#fff;border-radius:10px;padding:11px;font-size:12px;font-weight:800;box-shadow:0 5px 14px rgba(27,91,196,.28)}
+.btn-gold{width:100%;background:linear-gradient(135deg,var(--gold-d),var(--gold));color:#fff;border-radius:10px;padding:11px;font-size:12px;font-weight:800}
+.overlay{position:absolute;inset:0;background:rgba(8,18,50,.5);z-index:50;display:none;align-items:flex-end}
+.overlay.on{display:flex}
+.sheet{width:100%;background:#fff;border-radius:20px 20px 0 0;max-height:88%;overflow-y:auto;padding-bottom:16px;animation:up .25s ease}
+@keyframes up{from{transform:translateY(30px);opacity:.4}to{transform:translateY(0);opacity:1}}
+.sheet-h{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 8px;font-size:13px;font-weight:800}
+.sheet-h span{color:var(--sub);font-size:18px}
+.sheet-img{width:100%;height:190px;object-fit:cover}
+.sheet-body{padding:14px 16px}
+.sheet-body h3{font-size:15px;font-weight:800}
+.sheet-body .sp{color:var(--red);font-size:18px;font-weight:800;margin:6px 0}
+.sheet-body p{font-size:10px;color:var(--sub);line-height:1.7}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0}
+.tags span{font-size:9px;background:#EAF1FF;color:var(--blue);padding:3px 8px;border-radius:10px}
+.qty{display:flex;align-items:center;gap:14px;margin:12px 0;font-size:12px}
+.qty button{width:24px;height:24px;border:1px solid var(--line);border-radius:6px;font-size:14px}
+.toast{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:rgba(10,20,55,.9);color:#fff;font-size:11px;padding:11px 18px;border-radius:10px;z-index:200;display:none;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.toast.on{display:block;animation:fade .2s}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+
+/* ============ 管理后台 ============ */
+.admin-wrap{flex:1;min-width:0;background:#fff;border-radius:18px;box-shadow:var(--shadow);overflow:hidden;min-height:800px}
+.admin-top{height:58px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 22px;gap:14px}
+.admin-top h2{font-size:15px;font-weight:800}
+.admin-top .at-r{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:11px;color:var(--sub)}
+.admin-top .avatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--cyan));color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.admin-body{display:flex;min-height:742px}
+.side{width:190px;flex-shrink:0;background:linear-gradient(180deg,#0B1E5B,#142E7A);color:#C7D5F2;padding:16px 0}
+.side .sg{font-size:9px;letter-spacing:1.5px;padding:8px 20px;opacity:.5}
+.side button{display:flex;align-items:center;gap:10px;width:100%;padding:11px 20px;font-size:12px;text-align:left;color:#C7D5F2;border-left:3px solid transparent}
+.side button .si{font-size:15px;width:18px;text-align:center}
+.side button:hover{background:rgba(255,255,255,.06)}
+.side button.on{background:rgba(255,255,255,.13);color:#fff;border-left-color:var(--cyan);font-weight:700}
+.admin-main{flex:1;min-width:0;padding:20px 22px;background:#F7F9FE;overflow-y:auto;max-height:742px}
+.apage{display:none}
+.apage.on{display:block}
+.ap-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.ap-head h3{font-size:17px;font-weight:800}
+.ap-head p{font-size:10px;color:var(--sub);margin-top:3px}
+.ap-btn{background:var(--blue);color:#fff;font-size:11px;padding:8px 15px;border-radius:8px;font-weight:700}
+.ap-btn.ghost{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border-radius:12px;padding:15px;border:1px solid var(--line);position:relative;overflow:hidden}
+.kpi::after{content:"";position:absolute;right:-12px;top:-12px;width:60px;height:60px;border-radius:50%;background:rgba(27,91,196,.05)}
+.kpi .kl{font-size:10px;color:var(--sub)}
+.kpi .kv{font-size:23px;font-weight:800;margin:6px 0 3px}
+.kpi .kd{font-size:9px;color:var(--green)}
+.kpi .kd.down{color:var(--red)}
+.kpi .ki{position:absolute;right:14px;top:14px;font-size:18px;opacity:.85}
+.kpi.c1 .ki{color:var(--blue)} .kpi.c2 .ki{color:var(--cyan)} .kpi.c3 .ki{color:var(--orange)} .kpi.c4 .ki{color:var(--green)}
+.panel{background:#fff;border-radius:12px;border:1px solid var(--line);padding:16px;margin-bottom:14px}
+.panel h4{font-size:12px;font-weight:800;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center}
+.panel h4 small{font-size:9px;color:var(--sub);font-weight:500}
+.chart-wrap{display:flex;align-items:flex-end;gap:12px;height:150px;padding-top:10px}
+.bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;height:100%;justify-content:flex-end}
+.bar{width:60%;max-width:34px;border-radius:5px 5px 0 0;background:linear-gradient(180deg,var(--cyan),var(--blue));min-height:8px;position:relative}
+.bar span{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--sub);white-space:nowrap}
+.bar-col label{font-size:9px;color:var(--sub)}
+.dash-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.donut-row{display:flex;align-items:center;gap:18px}
+.donut{width:110px;height:110px;border-radius:50%;background:conic-gradient(var(--blue) 0 42%,var(--cyan) 42% 68%,var(--gold) 68% 86%,#D8E2F4 86% 100%);position:relative;flex-shrink:0}
+.donut::after{content:"";position:absolute;inset:22px;background:#fff;border-radius:50%}
+.donut b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:1;font-size:15px}
+.lg li{list-style:none;font-size:10px;color:var(--sub);margin-bottom:9px;display:flex;align-items:center;gap:7px}
+.lg i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.todo li{list-style:none;font-size:10px;padding:8px 0;border-bottom:1px dashed var(--line);display:flex;justify-content:space-between;align-items:center}
+.todo li:last-child{border:0}
+.todo b{color:var(--red)}
+.tbl-tools{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.tbl-tools input,.tbl-tools select{border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:10px;background:#fff;color:var(--ink)}
+.tbl-tools input{width:180px}
+table{width:100%;border-collapse:collapse;font-size:10px}
+th{background:#F2F6FD;color:var(--sub);font-weight:700;text-align:left;padding:9px 10px;white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink);white-space:nowrap}
+tr:hover td{background:#FAFCFF}
+.tag{display:inline-block;font-size:9px;padding:3px 8px;border-radius:10px;font-weight:700}
+.t-blue{background:#EAF1FF;color:var(--blue)} .t-gold{background:#FFF5DB;color:var(--gold-d)}
+.t-green{background:#E4F7F0;color:var(--green)} .t-red{background:#FDECEB;color:var(--red)}
+.t-purple{background:#F0EBFF;color:#6D55D8} .t-gray{background:#EEF1F6;color:var(--sub)}
+.act{color:var(--blue);font-weight:700;margin-right:8px}
+.act.red{color:var(--red)}
+.pager{display:flex;justify-content:space-between;align-items:center;margin-top:13px;font-size:10px;color:var(--sub)}
+.pager .pg{display:flex;gap:4px}
+.pager .pg button{border:1px solid var(--line);border-radius:6px;padding:4px 9px;font-size:10px;background:#fff}
+.pager .pg button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.prod-thumb{width:36px;height:36px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-right:7px}
+.mini-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.mini-stats div{background:linear-gradient(135deg,#F0F5FF,#fff);border:1px solid var(--line);border-radius:10px;padding:12px}
+.mini-stats b{display:block;font-size:17px;color:var(--blue)}
+.mini-stats span{font-size:9px;color:var(--sub)}
+.subtabs{display:flex;gap:6px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.subtabs button{padding:8px 14px;font-size:11px;color:var(--sub);border-bottom:2px solid transparent;font-weight:600}
+.subtabs button.on{color:var(--blue);border-color:var(--blue)}
+.switch{width:30px;height:17px;border-radius:10px;background:#D5DEEE;position:relative;display:inline-block;vertical-align:middle}
+.switch::after{content:"";position:absolute;width:13px;height:13px;border-radius:50%;background:#fff;left:2px;top:2px;transition:.2s}
+.switch.on{background:var(--green)}
+.switch.on::after{left:15px}
+
+/* 弹窗 */
+.modal-mask{position:fixed;inset:0;background:rgba(8,18,50,.45);z-index:300;display:none;align-items:center;justify-content:center}
+.modal-mask.on{display:flex}
+.modal{background:#fff;border-radius:16px;width:600px;max-width:92vw;max-height:86vh;overflow-y:auto;box-shadow:0 30px 80px rgba(0,0,0,.25)}
+.modal-h{padding:17px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:800}
+.modal-h span{font-size:20px;color:var(--sub);cursor:pointer}
+.modal-b{padding:20px}
+.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.detail-grid div{background:#F7F9FE;border-radius:9px;padding:11px}
+.detail-grid label{font-size:9px;color:var(--sub);display:block}
+.detail-grid b{font-size:13px}
+.modal-sec-t{font-size:11px;font-weight:800;margin:16px 0 9px;padding-left:8px;border-left:3px solid var(--blue)}
+.foot-note{text-align:center;font-size:10px;color:var(--sub);padding:6px 0 20px}
+/* ===== 扩展后台样式 ===== */
+.side{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3B4F8A transparent}
+.tbl-scroll{overflow-x:auto}
+.tbl-scroll table{min-width:840px}
+.progress{height:6px;background:#EEF2F8;border-radius:4px;overflow:hidden;min-width:70px}
+.progress i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--blue),var(--cyan))}
+.progress.gold i{background:linear-gradient(90deg,var(--gold-d),var(--gold))}
+.progress.green i{background:linear-gradient(90deg,#128A63,var(--green))}
+.timeline{position:relative;padding-left:18px}
+.timeline::before{content:"";position:absolute;left:5px;top:5px;bottom:5px;width:1px;background:var(--line)}
+.tl-item{position:relative;padding:0 0 15px 2px}
+.tl-item::before{content:"";position:absolute;left:-16px;top:3px;width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 3px #EAF1FF}
+.tl-item .tl-h{display:flex;justify-content:space-between;font-size:10px;margin-bottom:4px}
+.tl-item .tl-h b{font-size:11px}
+.tl-item .tl-c{font-size:10px;color:var(--sub);line-height:1.6}
+.fin-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.fin-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;position:relative;overflow:hidden}
+.fin-card::after{content:"";position:absolute;right:-15px;bottom:-20px;width:70px;height:70px;border-radius:50%;background:rgba(27,91,196,.05)}
+.fin-card label{font-size:10px;color:var(--sub)}
+.fin-card b{display:block;font-size:20px;margin:6px 0 4px}
+.fin-card span{font-size:9px;color:var(--green)}
+.fin-card span.down{color:var(--red)}
+.fin-card.cost b{color:var(--orange)}
+.fin-card.profit b{color:var(--green)}
+.split-row{display:flex;align-items:center;gap:10px;margin-bottom:11px;font-size:10px}
+.split-row .sl{width:76px;color:var(--sub)}
+.split-row .sb{flex:1;height:9px;background:#EEF2F8;border-radius:5px;overflow:hidden}
+.split-row .sb i{display:block;height:100%;border-radius:5px}
+.split-row .sv{width:112px;text-align:right;font-weight:700}
+.rank-num{display:inline-flex;width:18px;height:18px;border-radius:5px;background:#EEF2F8;color:var(--sub);align-items:center;justify-content:center;font-size:9px;font-weight:800;margin-right:6px}
+.rank-num.top{background:var(--gold);color:#fff}
+.hint-line{font-size:9px;color:var(--sub);background:#F7F9FE;border-radius:7px;padding:7px 10px;margin-top:10px}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="brand-mark">SOQI</div>
+    <div class="brand-txt"><strong>神气能量氧身馆 · 小程序原型</strong><span>SCIENTIFIC WELLNESS · 高保真交互稿 V1.0</span></div>
+  </div>
+  <div class="seg" id="modeSeg">
+    <button data-mode="both" class="on">双栏对照</button>
+    <button data-mode="phone">小程序端</button>
+    <button data-mode="admin">管理后台</button>
+  </div>
+  <div class="version">原型版本 v1.0 · 2026.12</div>
+</div>
+
+<div class="stage" id="stage">
+
+  <!-- ==================== 小程序手机端 ==================== -->
+  <div class="phone-wrap">
+    <div class="phone-label"><b>●</b> 小程序端 · 390 × 844</div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="screen">
+        <div class="statusbar" id="mStatus"><span>9:41</span><span class="sb-r">●●● ▰ ◕</span></div>
+
+        <!-- 首页 -->
+        <div class="mpage on" id="m-home">
+          <div class="screen-body">
+            <div class="mhero" style="background:radial-gradient(circle at 82% 22%,rgba(24,198,240,.45),transparent 42%),linear-gradient(125deg,#0B1E5B 0%,#1646A8 58%,#1268B8 100%)">
+              <div class="m-search">🔍 &nbsp;搜索产品 / 服务 / 课程</div>
+              <div class="hero-copy">
+                <span class="hc-tag">SOQI 神气能量氧身馆</span>
+                <h1>能量医学 · 科学养生</h1>
+                <p>美容美体 ｜ 健康减重 ｜ 全国加盟连锁</p>
+              </div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-h"><h3>快捷入口</h3><small>一站式健康服务</small></div>
+              <div class="quick">
+                <a data-go="mall"><div class="q-ic q1">🛍</div>线上商城</a>
+                <a data-go="franchise"><div class="q-ic q2">🤝</div>创业加盟</a>
+                <a data-go="service"><div class="q-ic q3">💆</div>上门服务</a>
+                <a data-go="distribution"><div class="q-ic q4">📲</div>渠道分销</a>
+              </div>
+              <div class="notice"><b>公告</b> 11/18 14:00 投资说明会 · 深圳分公司总经理李勇 <span style="margin-left:auto;color:var(--blue)">详情 ›</span></div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-h"><h3>热销产品</h3><small data-go="mall">查看全部 ›</small></div>
+              <div class="prod-grid">
+                <div class="prod" data-prod="eye"><img src="assets/shop/eye-cream-box.jpg" alt=""><div class="pi"><div class="pn">舒缓紧致眼部精华乳</div><div class="pt">东方植萃 × 现代护肤科技</div><div class="pp">¥ 298 <small>起</small></div><span class="pb">已售 1.2万+</span></div></div>
+                <div class="prod" data-prod="fir"><img src="assets/shop/fir-pad-gift.jpg" alt=""><div class="pi"><div class="pn">Grande FIR Pad 热能毯</div><div class="pt">聚光凝热 · 照护生命</div><div class="pp">¥ 1,980 <small>起</small></div><span class="pb">已售 3,600+</span></div></div>
+                <div class="prod" data-prod="sleep"><img src="assets/shop/sleep-device.jpg" alt=""><div class="pi"><div class="pn">神气能量睡眠仪</div><div class="pt">放松身心 · 睡个好觉</div><div class="pp">¥ 3,680 <small>起</small></div><span class="pb">已售 8,900+</span></div></div>
+                <div class="prod" data-prod="infra"><img src="assets/shop/far-infrared-device.jpg" alt=""><div class="pi"><div class="pn">远红外线保健仪</div><div class="pt">热能理疗 · 居家养护</div><div class="pp">¥ 2,480 <small>起</small></div><span class="pb">已售 5,400+</span></div></div>
+              </div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-h"><h3>推荐服务</h3><small data-go="service">预约上门 ›</small></div>
+              <div class="svc-card" data-svc="vision"><img src="assets/service/eye-massage.jpg" alt=""><div class="si"><h4>眼部舒缓护理（到店/上门）</h4><p>针对眼周疲劳的舒缓护理，配合眼部精华与仪器，放松眼周。</p><div class="sb"><span class="price">¥ 168 <small style="font-size:9px;color:var(--sub);font-weight:400">/次</small></span><span class="btn-xs">立即预约</span></div></div></div>
+              <div class="svc-card" data-svc="body"><img src="assets/service/sauna-care.jpg" alt=""><div class="si"><h4>远红外温养理疗</h4><p>热能养护，暖透全身；适合畏寒、循环不佳人群的日常调理。</p><div class="sb"><span class="price">¥ 298 <small style="font-size:9px;color:var(--sub);font-weight:400">/次</small></span><span class="btn-xs">立即预约</span></div></div></div>
+            </div>
+            <div class="banner-mini" data-go="franchise">
+              <img src="assets/franchise/storefront.jpg" alt="">
+              <div class="bm-c"><strong>全国加盟连锁 · 诚邀合伙人</strong><span>37年品牌 · 13000+ 门店 · 整店输出</span><em>了解加盟政策 ›</em></div>
+            </div>
+            <div style="height:14px"></div>
+          </div>
+        </div>
+
+        <!-- 商城 -->
+        <div class="mpage" id="m-mall">
+          <div class="screen-body">
+            <div class="m-search" style="position:relative;top:auto;left:auto;right:auto;margin:12px 14px;width:auto">🔍 &nbsp;搜索商品 / 品牌</div>
+            <div class="chip-row">
+              <button class="chip on" data-cat="all">全部</button>
+              <button class="chip" data-cat="eye">眼部护理</button>
+              <button class="chip" data-cat="heat">热能理疗</button>
+              <button class="chip" data-cat="sleep">睡眠养护</button>
+              <button class="chip" data-cat="gift">健康礼盒</button>
+            </div>
+            <div class="m-sec" style="padding-top:10px">
+              <div class="prod-grid" id="mallGrid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 上门服务 -->
+        <div class="mpage" id="m-service">
+          <div class="screen-body">
+            <div class="mhero" style="height:168px">
+              <img src="assets/service/eye-massage.jpg" alt="">
+              <div class="overlay" style="background:linear-gradient(180deg,rgba(8,25,80,.1),rgba(8,25,80,.85))"></div>
+              <div class="hero-copy"><h1>上门理疗 · 到家养护</h1><p>专业技师 · 正规资质 · 预约上门</p></div>
+            </div>
+            <div class="chip-row">
+              <button class="chip on">全部服务</button><button class="chip">理疗调理</button><button class="chip">视力保健</button><button class="chip">眼部护理</button><button class="chip">睡眠养护</button>
+            </div>
+            <div class="m-sec" style="padding-top:10px">
+              <div class="svc-card" data-svc="vision"><img src="assets/service/eye-massage.jpg" alt=""><div class="si"><h4>青少年视力保健护理</h4><p>正规视力保健机构，专业护理流程，缓解视疲劳（非医疗行为）。</p><div class="sb"><span class="price">¥ 238 <small style="font-size:9px;color:var(--sub);font-weight:400">/次</small></span><span class="btn-xs">立即预约</span></div></div></div>
+              <div class="svc-card" data-svc="eyecare"><img src="assets/service/body-free.jpg" alt=""><div class="si"><h4>肩颈舒缓 · 全身理疗</h4><p>针对关节卡顿、身体畏寒的中医理疗式舒缓护理。</p><div class="sb"><span class="price">¥ 198 <small style="font-size:9px;color:var(--sub);font-weight:400">/次</small></span><span class="btn-xs">立即预约</span></div></div></div>
+              <div class="svc-card" data-svc="body"><img src="assets/service/sauna-care.jpg" alt=""><div class="si"><h4>远红外温养理疗</h4><p>热能养护，由内而外暖透全身，改善手脚冰凉。</p><div class="sb"><span class="price">¥ 298 <small style="font-size:9px;color:var(--sub);font-weight:400">/次</small></span><span class="btn-xs">立即预约</span></div></div></div>
+              <div class="svc-card" data-svc="sleep"><img src="assets/shop/sleep-device.jpg" alt=""><div class="si"><h4>深度睡眠能量调理</h4><p>能量仪器辅助放松，配合睡眠仪使用，改善睡眠质量。</p><div class="sb"><span class="price">¥ 368 <small style="font-size:9px;color:var(--sub);font-weight:400">/次</small></span><span class="btn-xs">立即预约</span></div></div></div>
+              <div class="notice" style="margin-top:12px">🛡 所有服务均由持证技师提供，视力保健为正规保健护理，不做医疗诊断与治疗。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 招商加盟 -->
+        <div class="mpage" id="m-franchise">
+          <div class="screen-body">
+            <div class="mhero" style="height:180px">
+              <img src="assets/franchise/storefront.jpg" alt="">
+              <div class="overlay" style="background:linear-gradient(180deg,rgba(8,25,80,.1),rgba(8,25,80,.88))"></div>
+              <div class="hero-copy"><span class="hc-tag">全国加盟连锁</span><h1>科学养生 · 美容美体</h1><p>37年品牌沉淀 · 13000+ 门店 · 整店输出</p></div>
+            </div>
+            <div class="banner-mini" data-sheet="seminar" style="margin-top:12px">
+              <img src="assets/franchise/seminar.jpg" alt="">
+              <div class="bm-c"><strong>投资说明会 · 邀您共鉴</strong><span>11月18日 14:00 · 深圳分公司总经理李勇</span><em>立即报名 ›</em></div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-h"><h3>创业课程</h3><small>从0到1开店</small></div>
+              <div class="list-row"><div class="lr-ic">📹</div><div class="lr-t"><h4>5分钟看懂轻配加盟</h4><p>红利速递 · 加盟模式全解析</p></div><div class="lr-v"><b>免费</b><br>1.2万人学过</div><span class="ar">›</span></div>
+              <div class="list-row"><div class="lr-ic">🎓</div><div class="lr-t"><h4>60分钟拆解复合式能量</h4><p>深度解码 · 门店盈利底层逻辑</p></div><div class="lr-v"><b>¥ 99</b><br>4,800人在学</div><span class="ar">›</span></div>
+              <div class="list-row"><div class="lr-ic">📈</div><div class="lr-t"><h4>门店持续盈利实务课</h4><p>选址 / 拓客 / 会员运营 全流程</p></div><div class="lr-v"><b>¥ 299</b><br>2,100人在学</div><span class="ar">›</span></div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-h"><h3>加盟优势</h3></div>
+              <div class="quick" style="grid-template-columns:repeat(2,1fr);gap:9px">
+                <a style="text-align:left;padding:12px"><div style="font-size:18px">🏬</div><b style="font-size:11px">整店输出</b><p style="font-size:9px;color:var(--sub);margin-top:3px">选址装修一站式支持</p></a>
+                <a style="text-align:left;padding:12px"><div style="font-size:18px">🎯</div><b style="font-size:11px">培训赋能</b><p style="font-size:9px;color:var(--sub);margin-top:3px">商学院系统培训课程</p></a>
+                <a style="text-align:left;padding:12px"><div style="font-size:18px">📦</div><b style="font-size:11px">供应链支持</b><p style="font-size:9px;color:var(--sub);margin-top:3px">原厂直供稳定货源</p></a>
+                <a style="text-align:left;padding:12px"><div style="font-size:18px">📣</div><b style="font-size:11px">引流获客</b><p style="font-size:9px;color:var(--sub);margin-top:3px">线上平台联合推广</p></a>
+              </div>
+              <button class="btn-gold" style="margin-top:12px" data-sheet="signup">提交加盟/课程报名</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 分销 -->
+        <div class="mpage" id="m-distribution">
+          <div class="screen-body">
+            <div class="dist-hero">
+              <div class="qr-box">
+                <svg viewBox="0 0 100 100" shape-rendering="crispEdges">
+                  <rect width="100" height="100" fill="#fff"/>
+                  <g fill="#0B1E5B">
+                    <path d="M6 6h28v28H6zM10 10h20v20H10zM14 14h12v12H14z"/>
+                    <path d="M66 6h28v28H66zM70 10h20v20H70zM74 14h12v12H74z"/>
+                    <path d="M6 66h28v28H6zM10 70h20v20H10zM14 74h12v12H14z"/>
+                    <path d="M44 6h5v5h-5zM54 6h5v5h-5zM44 16h5v5h-5zM59 16h5v5h-5zM49 26h5v5h-5z"/>
+                    <path d="M6 44h5v5H6zM16 44h5v5h-5zM6 54h5v5H6zM26 54h5v5h-5zM16 64h5v5h-5z"/>
+                    <path d="M44 44h7v7h-7zM56 44h5v5h-5zM66 46h5v5h-5zM76 44h7v7h-7zM44 60h5v5h-5z"/>
+                    <path d="M52 58h6v6h-6zM62 60h5v5h-5zM70 58h5v5h-5zM80 62h5v5h-5zM88 56h6v6h-6z"/>
+                    <path d="M44 72h5v5h-5zM54 76h5v5h-5zM44 86h5v5h-5zM60 84h5v5h-5zM70 72h6v6h-6zM82 80h6v6h-6zM90 70h5v5h-5z"/>
+                  </g>
+                </svg>
+              </div>
+              <div class="dh-t"><small>我的专属分享二维码</small><h3>分享赚取佣金</h3><p>好友扫码注册即绑定关系<br>订单成交自动结算佣金</p></div>
+            </div>
+            <div class="dist-stats">
+              <div><b>36</b><span>累计邀请人数</span></div>
+              <div><b>¥48,600</b><span>累计业绩</span></div>
+              <div><b>¥6,820</b><span>待结算佣金</span></div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-h"><h3>分销商招募</h3><small>已招募 36 / 目标 50 人</small></div>
+              <div class="list-row"><div class="lr-ic" style="background:#F0EBFF;color:#6D55D8">👥</div><div class="lr-t"><h4>邀请好友成为分销商</h4><p>每邀请 1 人奖励 ¥20 · 团队业绩享分润</p></div><span class="ar">›</span></div>
+              <button class="btn-primary" data-sheet="apply">申请成为分销商 / 查看进度</button>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-h"><h3>分销排行榜</h3><small>本月</small></div>
+              <div class="rank-row"><span class="rk">1</span><div class="av">陈</div><span class="rn">陈静 · 金牌分销商</span><span class="rv">¥ 28,600</span></div>
+              <div class="rank-row"><span class="rk">2</span><div class="av" style="background:linear-gradient(135deg,#B8892F,#E7C36B)">李</div><span class="rn">李姐 · 高级分销商</span><span class="rv">¥ 19,800</span></div>
+              <div class="rank-row"><span class="rk">3</span><div class="av" style="background:linear-gradient(135deg,#0E8C9E,#18C6F0)">王</div><span class="rn">王芳 · 高级分销商</span><span class="rv">¥ 15,200</span></div>
+              <div class="rank-row"><span class="rk">8</span><div class="av">我</div><span class="rn">我 · 分销商</span><span class="rv">¥ 6,820</span></div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-h"><h3>佣金明细</h3><small>近30天</small></div>
+              <div class="list-row"><div class="lr-ic">🛒</div><div class="lr-t"><h4>李梅 购买 眼部精华乳 ×2</h4><p>12-06 14:22 · 一级分销</p></div><div class="lr-v" style="color:var(--red);font-weight:700">+¥ 59.6</div></div>
+              <div class="list-row"><div class="lr-ic">🎫</div><div class="lr-t"><h4>张伟 报名 投资说明会</h4><p>12-05 09:41 · 二级分销</p></div><div class="lr-v" style="color:var(--red);font-weight:700">+¥ 30.0</div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 我的 -->
+        <div class="mpage" id="m-me">
+          <div class="screen-body">
+            <div style="background:linear-gradient(135deg,#0B1E5B,#1B5BC4);height:118px;position:relative">
+              <div style="display:flex;align-items:center;padding:18px 16px;color:#fff;gap:11px">
+                <div style="width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:20px">👤</div>
+                <div><b style="font-size:14px">林晓雯</b><p style="font-size:9px;opacity:.8;margin-top:3px">手机 138****6628 · 深圳</p></div>
+                <span style="margin-left:auto;font-size:9px;background:rgba(255,255,255,.18);padding:4px 8px;border-radius:12px">分销商</span>
+              </div>
+            </div>
+            <div class="member-card">
+              <div class="mc-top"><div><span class="lv">金卡会员</span><h2>SOQI 能量年卡</h2><p>有效期至 2027-08-15 · 剩余 216 天</p></div><div class="mc-num">NO. 2024 0831</div></div>
+              <div class="mc-stats"><div><b>¥ 12,860</b><span>累计付费</span></div><div><b>28 次</b><span>到店消费</span></div><div><b>12 次</b><span>年卡剩余</span></div></div>
+            </div>
+            <div class="m-sec-h" style="padding:2px 14px 0"><h3>年卡级别</h3><small>点击查看权益</small></div>
+            <div class="card-tier">
+              <div class="tier"><div class="tn">体验卡</div><div class="tp">¥680</div><div class="tt">6 次到店</div></div>
+              <div class="tier"><div class="tn">银卡</div><div class="tp">¥1,980</div><div class="tt">18 次到店</div></div>
+              <div class="tier on"><div class="tn">金卡</div><div class="tp">¥3,980</div><div class="tt">48 次到店</div></div>
+              <div class="tier"><div class="tn">钻石卡</div><div class="tp">¥6,980</div><div class="tt">不限次</div></div>
+            </div>
+            <div class="m-sec">
+              <div class="list-row" data-go="mall"><div class="lr-ic">🛍</div><div class="lr-t"><h4>我的订单</h4><p>待收货 1 · 已完成 12</p></div><span class="ar">›</span></div>
+              <div class="list-row" data-go="service"><div class="lr-ic">📅</div><div class="lr-t"><h4>我的预约</h4><p>待服务 1 · 已完成 8</p></div><span class="ar">›</span></div>
+              <div class="list-row" data-go="distribution"><div class="lr-ic">📲</div><div class="lr-t"><h4>我的分销</h4><p>邀请 36 人 · 佣金 ¥6,820</p></div><span class="ar">›</span></div>
+              <div class="list-row"><div class="lr-ic">🎟</div><div class="lr-t"><h4>优惠券</h4><p>3 张可用</p></div><span class="ar">›</span></div>
+              <div class="list-row"><div class="lr-ic">📍</div><div class="lr-t"><h4>收货地址</h4><p>2 个地址</p></div><span class="ar">›</span></div>
+              <div class="list-row"><div class="lr-ic">☎️</div><div class="lr-t"><h4>联系客服</h4><p>0755-8888 6688</p></div><span class="ar">›</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部 Tab -->
+        <div class="tabbar" id="mTabbar">
+          <button class="on" data-go="home"><span class="ti"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/></svg></span>首页</button>
+          <button data-go="mall"><span class="ti"><svg viewBox="0 0 24 24"><path d="M4 8h16l-1.2 12H5.2L4 8Z"/><path d="M8.5 10V6a3.5 3.5 0 0 1 7 0v4"/></svg></span>商城</button>
+          <button data-go="service"><span class="ti"><svg viewBox="0 0 24 24"><path d="M5 13v-1a7 7 0 0 1 14 0v1"/><rect x="3" y="13" width="4" height="7" rx="1.6"/><rect x="17" y="13" width="4" height="7" rx="1.6"/><path d="M19 20v.5a2.5 2.5 0 0 1-2.5 2.5H13"/></svg></span>服务</button>
+          <button data-go="franchise"><span class="ti"><svg viewBox="0 0 24 24"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3L16 10"/><path d="m13 6 2.5-2.5a1 1 0 1 1 3 3L14 11"/><path d="m10.5 8.5-2-2a1 1 0 0 0-3 3L9 13"/><path d="m20 16-2-2"/><path d="m4 12 4-4"/><path d="m16 8 4 4"/><path d="m12 20-2-2"/></svg></span>创业加盟</button>
+          <button data-go="me"><span class="ti"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 21v-1.2A5.3 5.3 0 0 1 9.8 14.5h4.4a5.3 5.3 0 0 1 5.3 5.3V21"/></svg></span>我的</button>
+        </div>
+
+        <!-- 弹层 -->
+        <div class="overlay" id="mOverlay">
+          <div class="sheet" id="mSheet"></div>
+        </div>
+        <div class="toast" id="mToast">操作成功</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 管理后台 ==================== -->
+  <div class="admin-wrap">
+    <div class="admin-top">
+      <h2>SOQI 运营管理中心</h2>
+      <span style="font-size:10px;background:#EAF1FF;color:var(--blue);padding:4px 9px;border-radius:10px">深圳分公司 · 江湾中路店</span>
+      <div class="at-r"><span>2026-12-08 星期二</span><span class="avatar">管</span></div>
+    </div>
+    <div class="admin-body">
+      <div class="side" id="adminSide">
+        <div class="sg">工作台</div>
+        <button class="on" data-apage="dashboard"><span class="si">📊</span>数据概览</button>
+        <div class="sg">CRM 客户管理</div>
+        <button data-apage="customers"><span class="si">👥</span>客户档案</button>
+        <button data-apage="leads"><span class="si">🎯</span>销售线索</button>
+        <button data-apage="followups"><span class="si">📞</span>跟进记录</button>
+        <div class="sg">交易与履约</div>
+        <button data-apage="orders"><span class="si">🛒</span>订单管理</button>
+        <button data-apage="shipping"><span class="si">🚚</span>发货管理</button>
+        <button data-apage="bookings"><span class="si">📅</span>预约管理</button>
+        <button data-apage="distribution"><span class="si">📲</span>分销管理</button>
+        <div class="sg">门店运营</div>
+        <button data-apage="stores"><span class="si">🏬</span>门店管理</button>
+        <button data-apage="staff"><span class="si">👩‍⚕️</span>员工管理</button>
+        <div class="sg">财务与统计</div>
+        <button data-apage="finance"><span class="si">💹</span>财务统计</button>
+        <div class="sg">商品与内容</div>
+        <button data-apage="products"><span class="si">📦</span>商品管理</button>
+        <button data-apage="cards"><span class="si">💳</span>年卡管理</button>
+        <button data-apage="courses"><span class="si">🎓</span>课程/活动</button>
+      </div>
+      <div class="admin-main" id="adminMain">
+
+        <!-- 数据概览 -->
+        <div class="apage on" id="a-dashboard">
+          <div class="ap-head"><div><h3>数据概览</h3><p>今日经营数据实时更新 · 2026-12-08</p></div><button class="ap-btn">导出报表</button></div>
+          <div class="kpis">
+            <div class="kpi c1"><span class="ki">👥</span><div class="kl">客户总数</div><div class="kv">2,846</div><div class="kd">↑ 12.5% 较上月</div></div>
+            <div class="kpi c2"><span class="ki">💰</span><div class="kl">本月业绩</div><div class="kv">¥286,400</div><div class="kd">↑ 8.2% 较上月</div></div>
+            <div class="kpi c3"><span class="ki">🛒</span><div class="kl">本月订单</div><div class="kv">528</div><div class="kd">↑ 15.3% 较上月</div></div>
+            <div class="kpi c4"><span class="ki">📅</span><div class="kl">待处理预约</div><div class="kv">24</div><div class="kd down">8 单即将超时</div></div>
+          </div>
+          <div class="dash-2">
+            <div class="panel"><h4>近7日业绩趋势 <small>单位：元</small></h4>
+              <div class="chart-wrap">
+                <div class="bar-col"><div class="bar" style="height:52%"><span>28k</span></div><label>12/02</label></div>
+                <div class="bar-col"><div class="bar" style="height:68%"><span>36k</span></div><label>12/03</label></div>
+                <div class="bar-col"><div class="bar" style="height:45%"><span>24k</span></div><label>12/04</label></div>
+                <div class="bar-col"><div class="bar" style="height:82%"><span>44k</span></div><label>12/05</label></div>
+                <div class="bar-col"><div class="bar" style="height:64%"><span>34k</span></div><label>12/06</label></div>
+                <div class="bar-col"><div class="bar" style="height:96%"><span>52k</span></div><label>12/07</label></div>
+                <div class="bar-col"><div class="bar" style="height:74%"><span>40k</span></div><label>12/08</label></div>
+              </div>
+            </div>
+            <div class="panel"><h4>年卡会员分布</h4>
+              <div class="donut-row">
+                <div class="donut"><b>846</b></div>
+                <ul class="lg">
+                  <li><i style="background:var(--blue)"></i>金卡会员 42% · 355人</li>
+                  <li><i style="background:var(--cyan)"></i>银卡会员 26% · 220人</li>
+                  <li><i style="background:var(--gold)"></i>钻石卡 18% · 152人</li>
+                  <li><i style="background:#D8E2F4"></i>体验卡 14% · 119人</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="panel"><h4>待办事项 <small>需要今日处理</small></h4>
+            <ul class="todo">
+              <li><span>🔴 分销商申请待审核</span><b>5 人</b></li>
+              <li><span>🟠 预约上门服务待确认</span><b>24 单</b></li>
+              <li><span>🔵 投资说明会报名待联系</span><b>38 人</b></li>
+              <li><span>🟢 年卡即将到期客户</span><b>17 人</b></li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 客户档案 -->
+        <div class="apage" id="a-customers">
+          <div class="ap-head"><div><h3>客户档案（CRM）</h3><p>共 2,846 位客户 · 付费/年卡/到店/标签/归属顾问全生命周期管理</p></div><div style="display:flex;gap:8px"><button class="ap-btn ghost">导入客户</button><button class="ap-btn" onclick="adminToast('新增客户表单已打开')">+ 新增客户</button></div></div>
+          <div class="mini-stats">
+            <div><b>2,846</b><span>客户总数</span></div>
+            <div><b>¥ 1,286,400</b><span>累计客户付费</span></div>
+            <div><b>846</b><span>年卡会员</span></div>
+          </div>
+          <div class="panel">
+            <div class="subtabs"><button class="on" data-subtab="cu1">客户列表</button><button data-subtab="cu2">客户标签</button><button data-subtab="cu3">客户旅程</button></div>
+            <div id="sub-cu1">
+              <div class="tbl-tools">
+                <input placeholder="搜索姓名 / 手机号 / 编号" oninput="filterTable('custTable',this.value)">
+                <select onchange="filterTag(this.value,'custTable','tier')"><option value="">全部年卡级别</option><option>金卡</option><option>银卡</option><option>钻石卡</option><option>体验卡</option></select>
+                <select><option>全部来源</option><option>小程序</option><option>门店到店</option><option>朋友介绍</option><option>短视频</option></select>
+                <select><option>全部标签</option><option>高价值</option><option>潜力客户</option><option>流失预警</option></select>
+                <button class="ap-btn ghost">筛选</button>
+              </div>
+              <div class="tbl-scroll"><table id="custTable">
+                <thead><tr><th>客户</th><th>手机号</th><th>来源</th><th>归属顾问</th><th>年卡级别</th><th>年卡价格</th><th>累计付费</th><th>到店次数</th><th>标签</th><th>最近到店</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr data-tier="金卡"><td><b>林晓雯</b><br><span style="color:var(--sub);font-size:9px">NO.20240831</span></td><td>138****6628</td><td>小程序</td><td>刘敏</td><td><span class="tag t-gold">金卡</span></td><td>¥3,980</td><td><b>¥12,860</b></td><td>28 次</td><td><span class="tag t-red">高价值</span></td><td>12-06</td><td><span class="tag t-green">正常</span></td><td><span class="act" onclick="openCustomer()">详情</span><span class="act">跟进</span></td></tr>
+                  <tr data-tier="钻石卡"><td><b>陈静</b><br><span style="color:var(--sub);font-size:9px">NO.20230112</span></td><td>139****3321</td><td>朋友介绍</td><td>何芳</td><td><span class="tag t-purple">钻石卡</span></td><td>¥6,980</td><td><b>¥28,600</b></td><td>86 次</td><td><span class="tag t-purple">VIP</span></td><td>12-07</td><td><span class="tag t-green">正常</span></td><td><span class="act" onclick="openCustomer()">详情</span><span class="act">跟进</span></td></tr>
+                  <tr data-tier="银卡"><td><b>李梅</b><br><span style="color:var(--sub);font-size:9px">NO.20250918</span></td><td>137****8890</td><td>短视频</td><td>刘敏</td><td><span class="tag t-blue">银卡</span></td><td>¥1,980</td><td><b>¥5,420</b></td><td>16 次</td><td><span class="tag t-blue">潜力</span></td><td>12-05</td><td><span class="tag t-green">正常</span></td><td><span class="act" onclick="openCustomer()">详情</span><span class="act">跟进</span></td></tr>
+                  <tr data-tier="金卡"><td><b>张伟</b><br><span style="color:var(--sub);font-size:9px">NO.20240627</span></td><td>136****1178</td><td>门店到店</td><td>周萍</td><td><span class="tag t-gold">金卡</span></td><td>¥3,980</td><td><b>¥9,680</b></td><td>42 次</td><td><span class="tag t-red">流失预警</span></td><td>11-28</td><td><span class="tag t-red">即将到期</span></td><td><span class="act" onclick="openCustomer()">详情</span><span class="act">跟进</span></td></tr>
+                  <tr data-tier="体验卡"><td><b>王芳</b><br><span style="color:var(--sub);font-size:9px">NO.20261103</span></td><td>135****4472</td><td>小程序</td><td>何芳</td><td><span class="tag t-gray">体验卡</span></td><td>¥680</td><td><b>¥1,260</b></td><td>5 次</td><td><span class="tag t-blue">新客</span></td><td>12-08</td><td><span class="tag t-green">正常</span></td><td><span class="act" onclick="openCustomer()">详情</span><span class="act">跟进</span></td></tr>
+                  <tr data-tier="银卡"><td><b>赵敏</b><br><span style="color:var(--sub);font-size:9px">NO.20250822</span></td><td>188****9013</td><td>朋友介绍</td><td>周萍</td><td><span class="tag t-blue">银卡</span></td><td>¥1,980</td><td><b>¥4,180</b></td><td>19 次</td><td><span class="tag t-blue">潜力</span></td><td>12-04</td><td><span class="tag t-green">正常</span></td><td><span class="act" onclick="openCustomer()">详情</span><span class="act">跟进</span></td></tr>
+                  <tr data-tier="金卡"><td><b>周涛</b><br><span style="color:var(--sub);font-size:9px">NO.20240416</span></td><td>186****2255</td><td>门店到店</td><td>刘敏</td><td><span class="tag t-gold">金卡</span></td><td>¥3,980</td><td><b>¥7,860</b></td><td>33 次</td><td><span class="tag t-red">流失预警</span></td><td>11-20</td><td><span class="tag t-red">已过期</span></td><td><span class="act" onclick="openCustomer()">详情</span><span class="act">跟进</span></td></tr>
+                </tbody>
+              </table></div>
+              <div class="pager"><span>显示 1-7 条，共 2,846 条</span><div class="pg"><button>‹</button><button class="on">1</button><button>2</button><button>3</button><button>›</button></div></div>
+            </div>
+            <div id="sub-cu2" style="display:none">
+              <div class="tbl-tools"><input placeholder="搜索标签名称"><button class="ap-btn">+ 新建标签</button></div>
+              <table><thead><tr><th>标签</th><th>客户数</th><th>占比</th><th>累计消费</th><th>自动规则</th><th>创建时间</th><th>操作</th></tr></thead><tbody>
+                <tr><td><span class="tag t-red">高价值客户</span></td><td>186 人</td><td><div class="progress"><i style="width:65%"></i></div> 6.5%</td><td>¥ 486,200</td><td>累计付费 ≥ ¥10,000</td><td>2025-03-12</td><td><span class="act">编辑</span><span class="act red">删除</span></td></tr>
+                <tr><td><span class="tag t-purple">VIP 钻石</span></td><td>152 人</td><td><div class="progress"><i style="width:42%"></i></div> 5.3%</td><td>¥ 326,800</td><td>钻石卡会员</td><td>2025-01-08</td><td><span class="act">编辑</span><span class="act red">删除</span></td></tr>
+                <tr><td><span class="tag t-blue">潜力客户</span></td><td>642 人</td><td><div class="progress"><i style="width:88%"></i></div> 22.6%</td><td>¥ 198,400</td><td>到店 5-20 次</td><td>2025-04-20</td><td><span class="act">编辑</span><span class="act red">删除</span></td></tr>
+                <tr><td><span class="tag t-gold">眼部护理偏好</span></td><td>328 人</td><td><div class="progress gold"><i style="width:55%"></i></div> 11.5%</td><td>¥ 86,400</td><td>购买眼部产品 ≥ 2 次</td><td>2025-06-15</td><td><span class="act">编辑</span><span class="act red">删除</span></td></tr>
+                <tr><td><span class="tag t-red">流失预警</span></td><td>97 人</td><td><div class="progress"><i style="width:30%"></i></div> 3.4%</td><td>¥ 42,600</td><td>90 天未到店</td><td>2025-08-02</td><td><span class="act">编辑</span><span class="act red">删除</span></td></tr>
+              </tbody></table>
+            </div>
+            <div id="sub-cu3" style="display:none">
+              <div class="ap-head" style="margin-bottom:8px"><div><h4 style="font-size:12px">客户生命周期旅程</h4><p style="font-size:9px;color:var(--sub)">从线索到复购的完整触达记录</p></div></div>
+              <div class="timeline">
+                <div class="tl-item"><div class="tl-h"><b>👤 线索建档 · 李梅</b><span>2025-09-18 10:22</span></div><div class="tl-c">来源：抖音短视频 → 填写表单领取优惠券，分配至顾问 刘敏</div></div>
+                <div class="tl-item"><div class="tl-h"><b>📞 首次电话跟进</b><span>2025-09-18 15:40</span></div><div class="tl-c">沟通了解到有眼部疲劳问题，邀约到店体验，意向等级：中</div></div>
+                <div class="tl-item"><div class="tl-h"><b>🏬 到店体验 · 购买银卡</b><span>2025-09-25 16:30</span></div><div class="tl-c">体验眼部舒缓护理，成交银卡 ¥1,980（18 次到店），付款方式：微信</div></div>
+                <div class="tl-item"><div class="tl-h"><b>🛍 商城复购 · 眼部精华乳 ×2</b><span>2025-12-04 11:08</span></div><div class="tl-c">小程序下单 ¥596，参与满减活动，累计消费升级为「潜力客户」标签</div></div>
+                <div class="tl-item"><div class="tl-h"><b>📲 成为分销商</b><span>2026-01-10 09:15</span></div><div class="tl-c">申请成为分销商并通过审核，当前邀请 52 人，团队业绩 ¥68,400</div></div>
+                <div class="tl-item"><div class="tl-h"><b>🔔 年卡即将到期提醒</b><span>2026-12-08 08:00</span></div><div class="tl-c">系统自动触发：银卡剩余 3 次，已推送续费优惠券，待顾问回访</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 销售线索 -->
+        <div class="apage" id="a-leads">
+          <div class="ap-head"><div><h3>销售线索</h3><p>加盟意向 / 课程报名 / 体验预约线索统一跟进</p></div><button class="ap-btn">+ 新建线索</button></div>
+          <div class="mini-stats">
+            <div><b>386</b><span>本月新增线索</span></div><div><b>¥ 186,400</b><span>线索预估价值</span></div><div><b>32.8%</b><span>转化率</span></div>
+          </div>
+          <div class="panel">
+            <div class="tbl-tools"><input placeholder="搜索姓名 / 手机号" oninput="filterTable('leadTable',this.value)"><select><option>全部来源</option><option>投资说明会</option><option>小程序表单</option><option>短视频</option></select><select><option>全部阶段</option><option>新线索</option><option>跟进中</option><option>已成交</option><option>已流失</option></select><button class="ap-btn ghost">查询</button></div>
+            <div class="tbl-scroll"><table id="leadTable">
+              <thead><tr><th>线索编号</th><th>姓名</th><th>手机号</th><th>来源</th><th>意向项目</th><th>意向等级</th><th>归属销售</th><th>阶段</th><th>创建时间</th><th>下次跟进</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr><td>L2026120801</td><td>孙丽</td><td>136****7788</td><td>投资说明会</td><td>门店加盟</td><td><span class="tag t-red">高</span></td><td>李勇</td><td><span class="tag t-blue">新线索</span></td><td>12-08 11:20</td><td>12-09 10:00</td><td><span class="act" onclick="adminToast('已开启跟进')">跟进</span><span class="act">转化</span></td></tr>
+                <tr><td>L2026120708</td><td>黄玲</td><td>189****1122</td><td>小程序表单</td><td>投资说明会</td><td><span class="tag t-red">高</span></td><td>李勇</td><td><span class="tag t-gold">跟进中</span></td><td>12-07 10:05</td><td>12-09 14:00</td><td><span class="act" onclick="adminToast('已开启跟进')">跟进</span><span class="act">转化</span></td></tr>
+                <tr><td>L2026120702</td><td>吴强</td><td>135****6699</td><td>短视频</td><td>创业课程</td><td><span class="tag t-blue">中</span></td><td>张慧</td><td><span class="tag t-gold">跟进中</span></td><td>12-07 09:12</td><td>12-10 11:00</td><td><span class="act" onclick="adminToast('已开启跟进')">跟进</span><span class="act">转化</span></td></tr>
+                <tr><td>L2026120605</td><td>郑娟</td><td>137****2200</td><td>小程序表单</td><td>门店加盟</td><td><span class="tag t-red">高</span></td><td>李勇</td><td><span class="tag t-green">已成交</span></td><td>12-06 14:18</td><td>—</td><td><span class="act">查看</span></td></tr>
+                <tr><td>L2026120503</td><td>何平</td><td>188****3344</td><td>朋友介绍</td><td>投资说明会</td><td><span class="tag t-gray">低</span></td><td>张慧</td><td><span class="tag t-gray">已流失</span></td><td>12-05 16:30</td><td>—</td><td><span class="act">查看</span></td></tr>
+              </tbody>
+            </table></div>
+          </div>
+        </div>
+
+        <!-- 跟进记录 -->
+        <div class="apage" id="a-followups">
+          <div class="ap-head"><div><h3>跟进记录</h3><p>电话 / 微信 / 到店拜访记录，按客户追溯沟通历史</p></div><button class="ap-btn" onclick="adminToast('新增跟进记录表单已打开')">+ 记录跟进</button></div>
+          <div class="mini-stats">
+            <div><b>128</b><span>今日跟进</span></div><div><b>642</b><span>本周跟进</span></div><div><b>41.2%</b><span>跟进转化率</span></div>
+          </div>
+          <div class="panel">
+            <div class="tbl-tools"><input placeholder="搜索客户 / 跟进人" oninput="filterTable('followTable',this.value)"><select><option>全部方式</option><option>电话</option><option>微信</option><option>到店拜访</option><option>上门服务</option></select><button class="ap-btn ghost">查询</button></div>
+            <div class="tbl-scroll"><table id="followTable">
+              <thead><tr><th>跟进时间</th><th>客户</th><th>跟进方式</th><th>跟进内容</th><th>跟进人</th><th>结果</th><th>下次跟进</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr><td>12-08 11:20</td><td>孙丽</td><td>📞 电话</td><td>介绍加盟政策与扶持，客户关注回本周期</td><td>李勇</td><td><span class="tag t-blue">有意向</span></td><td>12-09 10:00</td><td><span class="act">详情</span></td></tr>
+                <tr><td>12-08 10:05</td><td>林晓雯</td><td>💬 微信</td><td>推送眼部精华乳复购优惠，客户已下单</td><td>刘敏</td><td><span class="tag t-green">已成交</span></td><td>12-15</td><td><span class="act">详情</span></td></tr>
+                <tr><td>12-07 16:40</td><td>张伟</td><td>📞 电话</td><td>年卡即将到期回访，客户表示考虑升级钻石卡</td><td>周萍</td><td><span class="tag t-blue">有意向</span></td><td>12-09</td><td><span class="act">详情</span></td></tr>
+                <tr><td>12-07 14:20</td><td>黄玲</td><td>🏬 到店拜访</td><td>参观门店并体验理疗，对整店输出模式认可</td><td>李勇</td><td><span class="tag t-gold">待决策</span></td><td>12-09 14:00</td><td><span class="act">详情</span></td></tr>
+                <tr><td>12-06 09:30</td><td>王芳</td><td>💬 微信</td><td>新客使用指导，提醒剩余体验次数</td><td>何芳</td><td><span class="tag t-green">已联系</span></td><td>12-11</td><td><span class="act">详情</span></td></tr>
+              </tbody>
+            </table></div>
+          </div>
+        </div>
+
+        <!-- 门店管理 -->
+        <div class="apage" id="a-stores">
+          <div class="ap-head"><div><h3>门店管理</h3><p>直营 + 加盟门店档案、经营状态与业绩排名</p></div><div style="display:flex;gap:8px"><button class="ap-btn ghost">门店地图</button><button class="ap-btn">+ 新增门店</button></div></div>
+          <div class="mini-stats">
+            <div><b>18</b><span>门店总数</span></div><div><b>12</b><span>直营店</span></div><div><b>6</b><span>加盟店</span></div>
+          </div>
+          <div class="panel">
+            <div class="subtabs"><button class="on" data-subtab="st1">门店列表</button><button data-subtab="st2">业绩排名</button></div>
+            <div id="sub-st1">
+              <div class="tbl-tools"><input placeholder="搜索门店 / 店长 / 城市" oninput="filterTable('storeTable',this.value)"><select><option>全部类型</option><option>直营店</option><option>加盟店</option></select><button class="ap-btn ghost">查询</button></div>
+              <div class="tbl-scroll"><table id="storeTable">
+                <thead><tr><th>门店编号</th><th>门店名称</th><th>类型</th><th>店长</th><th>所在城市</th><th>地址</th><th>联系电话</th><th>员工数</th><th>本月业绩</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td>S001</td><td><b>深圳江湾中路店</b></td><td><span class="tag t-blue">直营</span></td><td>刘敏</td><td>深圳·南山</td><td>江湾中路 88 号</td><td>0755-8888 6688</td><td>12 人</td><td><b>¥ 86,400</b></td><td><span class="tag t-green">营业中</span></td><td><span class="act" onclick="adminToast('门店详情已打开')">详情</span><span class="act">编辑</span></td></tr>
+                  <tr><td>S002</td><td><b>深圳香蜜湖店</b></td><td><span class="tag t-blue">直营</span></td><td>何芳</td><td>深圳·福田</td><td>香蜜湖路 126 号</td><td>0755-8899 2211</td><td>9 人</td><td><b>¥ 72,800</b></td><td><span class="tag t-green">营业中</span></td><td><span class="act" onclick="adminToast('门店详情已打开')">详情</span><span class="act">编辑</span></td></tr>
+                  <tr><td>S003</td><td><b>深圳万象城店</b></td><td><span class="tag t-gold">加盟</span></td><td>陈静</td><td>深圳·罗湖</td><td>万象城二期 L3</td><td>0755-8866 5522</td><td>15 人</td><td><b>¥ 68,200</b></td><td><span class="tag t-green">营业中</span></td><td><span class="act" onclick="adminToast('门店详情已打开')">详情</span><span class="act">编辑</span></td></tr>
+                  <tr><td>S004</td><td><b>广州天河店</b></td><td><span class="tag t-blue">直营</span></td><td>周萍</td><td>广州·天河</td><td>天河路 208 号</td><td>020-3888 6622</td><td>11 人</td><td><b>¥ 58,600</b></td><td><span class="tag t-green">营业中</span></td><td><span class="act" onclick="adminToast('门店详情已打开')">详情</span><span class="act">编辑</span></td></tr>
+                  <tr><td>S005</td><td><b>东莞南城店</b></td><td><span class="tag t-gold">加盟</span></td><td>李梅</td><td>东莞·南城</td><td>鸿福路 66 号</td><td>0769-2288 3311</td><td>8 人</td><td><b>¥ 42,300</b></td><td><span class="tag t-green">营业中</span></td><td><span class="act" onclick="adminToast('门店详情已打开')">详情</span><span class="act">编辑</span></td></tr>
+                  <tr><td>S006</td><td><b>深圳壹方城店</b></td><td><span class="tag t-blue">直营</span></td><td>王芳</td><td>深圳·宝安</td><td>壹方城 B2</td><td>0755-8333 7788</td><td>10 人</td><td><b>¥ 38,900</b></td><td><span class="tag t-gold">筹备中</span></td><td><span class="act" onclick="adminToast('门店详情已打开')">详情</span><span class="act">编辑</span></td></tr>
+                </tbody>
+              </table></div>
+              <div class="pager"><span>显示 1-6 条，共 18 家门店</span><div class="pg"><button>‹</button><button class="on">1</button><button>2</button><button>3</button><button>›</button></div></div>
+            </div>
+            <div id="sub-st2" style="display:none">
+              <table><thead><tr><th>排名</th><th>门店</th><th>本月目标</th><th>实际业绩</th><th>完成率</th><th>年卡销售</th><th>商品销售</th><th>服务收入</th><th>同比增长</th></tr></thead><tbody>
+                <tr><td><span class="rank-num top">1</span></td><td><b>深圳江湾中路店</b></td><td>¥80,000</td><td><b>¥86,400</b></td><td><div class="progress green"><i style="width:108%"></i></div> 108%</td><td>¥42,000</td><td>¥24,400</td><td>¥20,000</td><td><span style="color:var(--green)">↑ 18.2%</span></td></tr>
+                <tr><td><span class="rank-num top">2</span></td><td><b>深圳香蜜湖店</b></td><td>¥75,000</td><td><b>¥72,800</b></td><td><div class="progress"><i style="width:97%"></i></div> 97%</td><td>¥38,000</td><td>¥20,800</td><td>¥14,000</td><td><span style="color:var(--green)">↑ 12.5%</span></td></tr>
+                <tr><td><span class="rank-num top">3</span></td><td><b>深圳万象城店</b></td><td>¥70,000</td><td><b>¥68,200</b></td><td><div class="progress"><i style="width:97%"></i></div> 97%</td><td>¥32,000</td><td>¥22,200</td><td>¥14,000</td><td><span style="color:var(--green)">↑ 8.6%</span></td></tr>
+                <tr><td><span class="rank-num">4</span></td><td><b>广州天河店</b></td><td>¥65,000</td><td><b>¥58,600</b></td><td><div class="progress gold"><i style="width:90%"></i></div> 90%</td><td>¥28,000</td><td>¥18,600</td><td>¥12,000</td><td><span style="color:var(--green)">↑ 5.4%</span></td></tr>
+                <tr><td><span class="rank-num">5</span></td><td><b>东莞南城店</b></td><td>¥50,000</td><td><b>¥42,300</b></td><td><div class="progress gold"><i style="width:85%"></i></div> 85%</td><td>¥20,000</td><td>¥13,300</td><td>¥9,000</td><td><span style="color:var(--red)">↓ 2.1%</span></td></tr>
+              </tbody></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 员工管理 -->
+        <div class="apage" id="a-staff">
+          <div class="ap-head"><div><h3>员工管理</h3><p>技师 / 顾问 / 店长档案、排班与业绩提成</p></div><button class="ap-btn" onclick="adminToast('新增员工表单已打开')">+ 新增员工</button></div>
+          <div class="mini-stats">
+            <div><b>86</b><span>在职员工</span></div><div><b>42</b><span>持证技师</span></div><div><b>¥ 286,400</b><span>本月团队业绩</span></div>
+          </div>
+          <div class="panel">
+            <div class="tbl-tools"><input placeholder="搜索姓名 / 工号 / 门店" oninput="filterTable('staffTable',this.value)"><select><option>全部岗位</option><option>理疗师</option><option>美容顾问</option><option>店长</option></select><button class="ap-btn ghost">查询</button></div>
+            <div class="tbl-scroll"><table id="staffTable">
+              <thead><tr><th>工号</th><th>姓名</th><th>岗位</th><th>所属门店</th><th>资质证书</th><th>手机号</th><th>服务客户</th><th>本月业绩</th><th>提成比例</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr><td>E001</td><td><b>刘敏</b></td><td>理疗师</td><td>江湾中路店</td><td><span class="tag t-green">中医理疗师</span></td><td>138****2201</td><td>186 人</td><td><b>¥ 18,600</b></td><td>12%</td><td><span class="tag t-green">在职</span></td><td><span class="act">排班</span><span class="act">业绩</span></td></tr>
+                <tr><td>E002</td><td><b>何芳</b></td><td>理疗师</td><td>香蜜湖店</td><td><span class="tag t-green">视力保健师</span></td><td>139****3302</td><td>152 人</td><td><b>¥ 16,200</b></td><td>12%</td><td><span class="tag t-green">在职</span></td><td><span class="act">排班</span><span class="act">业绩</span></td></tr>
+                <tr><td>E003</td><td><b>周萍</b></td><td>美容顾问</td><td>广州天河店</td><td><span class="tag t-blue">健康管理师</span></td><td>137****4403</td><td>98 人</td><td><b>¥ 14,800</b></td><td>10%</td><td><span class="tag t-green">在职</span></td><td><span class="act">排班</span><span class="act">业绩</span></td></tr>
+                <tr><td>E004</td><td><b>张慧</b></td><td>店长</td><td>万象城店</td><td><span class="tag t-purple">门店管理师</span></td><td>136****5504</td><td>210 人</td><td><b>¥ 12,400</b></td><td>门店分红</td><td><span class="tag t-green">在职</span></td><td><span class="act">排班</span><span class="act">业绩</span></td></tr>
+                <tr><td>E005</td><td><b>陈静</b></td><td>美容顾问</td><td>江湾中路店</td><td><span class="tag t-blue">营养师</span></td><td>135****6605</td><td>76 人</td><td><b>¥ 9,800</b></td><td>10%</td><td><span class="tag t-green">在职</span></td><td><span class="act">排班</span><span class="act">业绩</span></td></tr>
+              </tbody>
+            </table></div>
+            <div class="hint-line">🛡 上门服务均由持证技师提供，系统记录资质证书编号与有效期，过期自动提醒停派。</div>
+          </div>
+        </div>
+
+        <!-- 订单管理 -->
+        <div class="apage" id="a-orders">
+          <div class="ap-head"><div><h3>订单管理</h3><p>商城 / 课程 / 服务订单统一视图 · 含支付、发货、售后全流程</p></div><div style="display:flex;gap:8px"><button class="ap-btn ghost">导出订单</button><button class="ap-btn" onclick="goPage('shipping')">前往发货 →</button></div></div>
+          <div class="mini-stats">
+            <div><b>528</b><span>本月订单</span></div><div><b>¥ 186,420</b><span>本月订单金额</span></div><div><b>23</b><span>待发货</span></div>
+          </div>
+          <div class="panel">
+            <div class="subtabs"><button class="on" data-subtab="od1">全部订单</button><button data-subtab="od2">待付款</button><button data-subtab="od3">售后/退款</button></div>
+            <div id="sub-od1">
+              <div class="tbl-tools"><input placeholder="搜索订单号 / 客户 / 商品" oninput="filterTable('orderTable',this.value)"><select><option>全部状态</option><option>待发货</option><option>已完成</option><option>已退款</option></select><button class="ap-btn ghost">查询</button></div>
+              <div class="tbl-scroll"><table id="orderTable">
+                <thead><tr><th>订单号</th><th>客户</th><th>商品/服务</th><th>数量</th><th>订单金额</th><th>实付金额</th><th>支付方式</th><th>来源</th><th>发货状态</th><th>订单状态</th><th>下单时间</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td>SO20261208001</td><td>林晓雯</td><td>舒缓紧致眼部精华乳</td><td>×2</td><td>¥596</td><td><b>¥596</b></td><td>微信支付</td><td><span class="tag t-blue">小程序</span></td><td><span class="tag t-red">待发货</span></td><td><span class="tag t-gold">待收货</span></td><td>12-08 10:22</td><td><span class="act" onclick="goPage('shipping')">发货</span><span class="act">详情</span></td></tr>
+                  <tr><td>SO20261207036</td><td>陈静</td><td>Grande FIR Pad 热能毯</td><td>×1</td><td>¥1,980</td><td><b>¥1,980</b></td><td>微信支付</td><td><span class="tag t-blue">小程序</span></td><td><span class="tag t-green">已签收</span></td><td><span class="tag t-green">已完成</span></td><td>12-07 16:41</td><td><span class="act">详情</span></td></tr>
+                  <tr><td>SO20261207018</td><td>李梅</td><td>投资说明会报名</td><td>×2</td><td>¥0</td><td><b>¥0</b></td><td>免费</td><td><span class="tag t-purple">创业加盟</span></td><td><span class="tag t-gray">无需发货</span></td><td><span class="tag t-green">已完成</span></td><td>12-07 11:08</td><td><span class="act">联系</span></td></tr>
+                  <tr><td>SO20261206042</td><td>张伟</td><td>神气能量睡眠仪</td><td>×1</td><td>¥3,680</td><td><b>¥3,480</b></td><td>支付宝</td><td><span class="tag t-blue">小程序</span></td><td><span class="tag t-green">已签收</span></td><td><span class="tag t-green">已完成</span></td><td>12-06 15:30</td><td><span class="act">详情</span></td></tr>
+                  <tr><td>SO20261206011</td><td>王芳</td><td>门店持续盈利实务课</td><td>×1</td><td>¥299</td><td><b>¥299</b></td><td>微信支付</td><td><span class="tag t-purple">课程</span></td><td><span class="tag t-gray">虚拟商品</span></td><td><span class="tag t-green">已完成</span></td><td>12-06 09:12</td><td><span class="act">详情</span></td></tr>
+                  <tr><td>SO20261205027</td><td>赵敏</td><td>远红外线保健仪</td><td>×1</td><td>¥2,480</td><td><b>¥0</b></td><td>微信支付</td><td><span class="tag t-blue">小程序</span></td><td><span class="tag t-gray">已退回</span></td><td><span class="tag t-gray">已退款</span></td><td>12-05 14:55</td><td><span class="act">详情</span></td></tr>
+                </tbody>
+              </table></div>
+              <div class="pager"><span>显示 1-6 条，共 528 条</span><div class="pg"><button>‹</button><button class="on">1</button><button>2</button><button>3</button><button>›</button></div></div>
+            </div>
+            <div id="sub-od2" style="display:none">
+              <table><thead><tr><th>订单号</th><th>客户</th><th>商品</th><th>订单金额</th><th>下单时间</th><th>超时倒计时</th><th>操作</th></tr></thead><tbody>
+                <tr><td>SO20261208102</td><td>孙丽</td><td>舒缓紧致眼部精华乳 ×1</td><td>¥298</td><td>12-08 13:42</td><td><span style="color:var(--red)">剩余 26 分钟</span></td><td><span class="act" onclick="adminToast('已提醒客户付款')">催付</span></td></tr>
+                <tr><td>SO20261208098</td><td>黄玲</td><td>秋冬暖养热能礼盒 ×1</td><td>¥2,280</td><td>12-08 11:15</td><td>剩余 2 小时</td><td><span class="act" onclick="adminToast('已提醒客户付款')">催付</span></td></tr>
+              </tbody></table>
+            </div>
+            <div id="sub-od3" style="display:none">
+              <table><thead><tr><th>售后单号</th><th>原订单号</th><th>客户</th><th>类型</th><th>原因</th><th>退款金额</th><th>状态</th><th>操作</th></tr></thead><tbody>
+                <tr><td>R2026120501</td><td>SO20261205027</td><td>赵敏</td><td>退货退款</td><td>产品包装破损</td><td>¥2,480</td><td><span class="tag t-green">已退款</span></td><td><span class="act">详情</span></td></tr>
+                <tr><td>R2026120302</td><td>SO20261203018</td><td>周涛</td><td>仅退款</td><td>重复下单</td><td>¥680</td><td><span class="tag t-gold">审核中</span></td><td><span class="act">审核</span></td></tr>
+              </tbody></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 发货管理 -->
+        <div class="apage" id="a-shipping">
+          <div class="ap-head"><div><h3>发货管理</h3><p>待发货订单、物流单号录入、批量发货与签收跟踪</p></div><div style="display:flex;gap:8px"><button class="ap-btn ghost">打印面单</button><button class="ap-btn" onclick="batchShip()">批量发货</button></div></div>
+          <div class="mini-stats">
+            <div><b>23</b><span>待发货</span></div><div><b>186</b><span>运输中</span></div><div><b>1,204</b><span>本月已签收</span></div>
+          </div>
+          <div class="panel">
+            <div class="subtabs"><button class="on" data-subtab="sh1">待发货（23）</button><button data-subtab="sh2">运输中</button><button data-subtab="sh3">已完成</button></div>
+            <div id="sub-sh1">
+              <div class="tbl-tools"><input placeholder="搜索订单号 / 收货人" oninput="filterTable('shipTable',this.value)"><select><option>全部仓库</option><option>深圳仓</option><option>广州仓</option></select><button class="ap-btn ghost">查询</button></div>
+              <div class="tbl-scroll"><table id="shipTable">
+                <thead><tr><th><input type="checkbox" onchange="toggleAll(this,'shipTable')"></th><th>订单号</th><th>商品</th><th>收货人</th><th>手机号</th><th>收货地址</th><th>下单时间</th><th>仓库</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td><input type="checkbox" class="rowchk"></td><td>SO20261208001</td><td>眼部精华乳 ×2</td><td>林晓雯</td><td>138****6628</td><td>深圳南山区海岸城 A座</td><td>12-08 10:22</td><td>深圳仓</td><td><span class="act" onclick="openShip(this)">发货</span></td></tr>
+                  <tr><td><input type="checkbox" class="rowchk"></td><td>SO20261208007</td><td>Grande FIR Pad ×1</td><td>孙丽</td><td>136****7788</td><td>广州天河区天河路 208 号</td><td>12-08 09:41</td><td>广州仓</td><td><span class="act" onclick="openShip(this)">发货</span></td></tr>
+                  <tr><td><input type="checkbox" class="rowchk"></td><td>SO20261207105</td><td>神气能量睡眠仪 ×1</td><td>黄玲</td><td>189****1122</td><td>东莞南城区鸿福路 66 号</td><td>12-07 18:20</td><td>深圳仓</td><td><span class="act" onclick="openShip(this)">发货</span></td></tr>
+                  <tr><td><input type="checkbox" class="rowchk"></td><td>SO20261207088</td><td>远红外保健仪 ×1</td><td>吴强</td><td>135****6699</td><td>深圳福田区香蜜湖路 126 号</td><td>12-07 15:33</td><td>深圳仓</td><td><span class="act" onclick="openShip(this)">发货</span></td></tr>
+                  <tr><td><input type="checkbox" class="rowchk"></td><td>SO20261207042</td><td>秋冬暖养礼盒 ×2</td><td>郑娟</td><td>137****2200</td><td>深圳罗湖区万象城二期</td><td>12-07 11:08</td><td>广州仓</td><td><span class="act" onclick="openShip(this)">发货</span></td></tr>
+                </tbody>
+              </table></div>
+            </div>
+            <div id="sub-sh2" style="display:none">
+              <table><thead><tr><th>订单号</th><th>商品</th><th>收货人</th><th>物流公司</th><th>运单号</th><th>发货时间</th><th>当前状态</th><th>操作</th></tr></thead><tbody>
+                <tr><td>SO20261206102</td><td>眼部精华乳 ×1</td><td>李梅</td><td>顺丰速运</td><td>SF1234567890</td><td>12-06 14:20</td><td><span class="tag t-blue">运输中</span></td><td><span class="act" onclick="adminToast('物流轨迹：已到达深圳转运中心')">跟踪</span></td></tr>
+                <tr><td>SO20261205088</td><td>热能毯 ×1</td><td>陈静</td><td>京东物流</td><td>JD9876543210</td><td>12-05 10:15</td><td><span class="tag t-gold">派送中</span></td><td><span class="act" onclick="adminToast('物流轨迹：快递员正在派送')">跟踪</span></td></tr>
+                <tr><td>SO20261204033</td><td>睡眠仪 ×1</td><td>张伟</td><td>顺丰速运</td><td>SF1122334455</td><td>12-04 16:40</td><td><span class="tag t-red">物流异常</span></td><td><span class="act" onclick="adminToast('已联系物流公司核实')">处理</span></td></tr>
+              </tbody></table>
+            </div>
+            <div id="sub-sh3" style="display:none">
+              <table><thead><tr><th>订单号</th><th>商品</th><th>收货人</th><th>物流公司</th><th>运单号</th><th>签收时间</th><th>状态</th><th>操作</th></tr></thead><tbody>
+                <tr><td>SO20261207036</td><td>Grande FIR Pad ×1</td><td>陈静</td><td>顺丰速运</td><td>SF5566778899</td><td>12-08 09:12</td><td><span class="tag t-green">已签收</span></td><td><span class="act">详情</span></td></tr>
+                <tr><td>SO20261206042</td><td>睡眠仪 ×1</td><td>张伟</td><td>京东物流</td><td>JD4433221100</td><td>12-07 17:30</td><td><span class="tag t-green">已签收</span></td><td><span class="act">详情</span></td></tr>
+              </tbody></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 预约管理 -->
+        <div class="apage" id="a-bookings">
+          <div class="ap-head"><div><h3>预约管理</h3><p>上门理疗与视力保健预约 · 今日 24 单待处理</p></div><button class="ap-btn">排班设置</button></div>
+          <div class="panel">
+            <div class="tbl-tools"><input placeholder="搜索客户 / 服务 / 技师" oninput="filterTable('bookTable',this.value)"><select><option>全部状态</option><option>待确认</option><option>已确认</option><option>已完成</option></select><button class="ap-btn ghost">查询</button></div>
+            <table id="bookTable">
+              <thead><tr><th>预约单号</th><th>客户</th><th>服务项目</th><th>预约时间</th><th>服务地址</th><th>指派技师</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr><td>Y20261208001</td><td>林晓雯</td><td>眼部舒缓护理</td><td>12-08 15:00</td><td>南山区 · 海岸城</td><td>技师 刘敏</td><td><span class="tag t-red">待确认</span></td><td><span class="act" onclick="toast('已确认预约并指派技师')">确认</span><span class="act">改期</span></td></tr>
+                <tr><td>Y20261208002</td><td>陈静</td><td>青少年视力保健护理</td><td>12-08 16:30</td><td>福田区 · 香蜜湖</td><td>技师 何芳</td><td><span class="tag t-blue">已确认</span></td><td><span class="act">详情</span></td></tr>
+                <tr><td>Y20261208003</td><td>李梅</td><td>远红外温养理疗</td><td>12-09 10:00</td><td>罗湖区 · 万象城</td><td>—</td><td><span class="tag t-red">待确认</span></td><td><span class="act" onclick="toast('已确认预约并指派技师')">确认</span><span class="act">改期</span></td></tr>
+                <tr><td>Y20261208004</td><td>张伟</td><td>肩颈舒缓 · 全身理疗</td><td>12-09 14:00</td><td>宝安区 · 壹方城</td><td>技师 周萍</td><td><span class="tag t-blue">已确认</span></td><td><span class="act">详情</span></td></tr>
+                <tr><td>Y20261207015</td><td>王芳</td><td>深度睡眠能量调理</td><td>12-07 19:00</td><td>南山区 · 科技园</td><td>技师 刘敏</td><td><span class="tag t-green">已完成</span></td><td><span class="act">评价</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 分销管理 -->
+        <div class="apage" id="a-distribution">
+          <div class="ap-head"><div><h3>分销管理</h3><p>分销商招募 · 人数与业绩 · 申请审核</p></div><button class="ap-btn">佣金结算</button></div>
+          <div class="mini-stats">
+            <div><b>168</b><span>分销商总数</span></div><div><b>¥ 286,400</b><span>本月分销业绩</span></div><div><b>¥ 42,960</b><span>待结算佣金</span></div>
+          </div>
+          <div class="panel">
+            <div class="subtabs"><button class="on" data-subtab="d1">分销商列表</button><button data-subtab="d2">申请审核 <span class="tag t-red">5</span></button><button data-subtab="d3">分销商品</button></div>
+            <div id="sub-d1">
+              <div class="tbl-tools"><input placeholder="搜索分销商 / 手机号" oninput="filterTable('distTable',this.value)"><select><option>全部等级</option><option>金牌分销商</option><option>高级分销商</option><option>分销商</option></select></div>
+              <table id="distTable">
+                <thead><tr><th>分销商</th><th>等级</th><th>邀请人数</th><th>个人业绩</th><th>团队业绩</th><th>待结算佣金</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td><b>陈静</b><br><span style="font-size:9px;color:var(--sub)">139****3321</span></td><td><span class="tag t-gold">金牌</span></td><td>86 人</td><td>¥28,600</td><td>¥126,000</td><td>¥8,420</td><td><span class="tag t-green">正常</span></td><td><span class="act">查看</span></td></tr>
+                  <tr><td><b>李梅</b><br><span style="font-size:9px;color:var(--sub)">137****8890</span></td><td><span class="tag t-blue">高级</span></td><td>52 人</td><td>¥19,800</td><td>¥68,400</td><td>¥5,120</td><td><span class="tag t-green">正常</span></td><td><span class="act">查看</span></td></tr>
+                  <tr><td><b>王芳</b><br><span style="font-size:9px;color:var(--sub)">135****4472</span></td><td><span class="tag t-blue">高级</span></td><td>41 人</td><td>¥15,200</td><td>¥45,600</td><td>¥3,860</td><td><span class="tag t-green">正常</span></td><td><span class="act">查看</span></td></tr>
+                  <tr><td><b>林晓雯</b><br><span style="font-size:9px;color:var(--sub)">138****6628</span></td><td><span class="tag t-gray">分销商</span></td><td>36 人</td><td>¥6,820</td><td>¥18,400</td><td>¥1,280</td><td><span class="tag t-green">正常</span></td><td><span class="act">查看</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="sub-d2" style="display:none">
+              <table>
+                <thead><tr><th>申请人</th><th>手机号</th><th>申请时间</th><th>来源</th><th>推荐人</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td>孙丽</td><td>136****7788</td><td>12-08 11:20</td><td>小程序申请</td><td>陈静</td><td><span class="tag t-red">待审核</span></td><td><span class="act" onclick="approve(this)">通过</span><span class="act red" onclick="reject(this)">拒绝</span></td></tr>
+                  <tr><td>黄玲</td><td>189****1122</td><td>12-08 10:05</td><td>小程序申请</td><td>李梅</td><td><span class="tag t-red">待审核</span></td><td><span class="act" onclick="approve(this)">通过</span><span class="act red" onclick="reject(this)">拒绝</span></td></tr>
+                  <tr><td>吴强</td><td>135****6699</td><td>12-07 17:42</td><td>门店推荐</td><td>王芳</td><td><span class="tag t-red">待审核</span></td><td><span class="act" onclick="approve(this)">通过</span><span class="act red" onclick="reject(this)">拒绝</span></td></tr>
+                  <tr><td>郑娟</td><td>137****2200</td><td>12-07 14:18</td><td>小程序申请</td><td>—</td><td><span class="tag t-red">待审核</span></td><td><span class="act" onclick="approve(this)">通过</span><span class="act red" onclick="reject(this)">拒绝</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="sub-d3" style="display:none">
+              <table>
+                <thead><tr><th>商品</th><th>售价</th><th>一级佣金</th><th>二级佣金</th><th>分销状态</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td><img class="prod-thumb" src="assets/shop/eye-cream-box.jpg" alt="">舒缓紧致眼部精华乳</td><td>¥298</td><td>10% (¥29.8)</td><td>5% (¥14.9)</td><td><span class="switch on"></span></td><td><span class="act">设置</span></td></tr>
+                  <tr><td><img class="prod-thumb" src="assets/shop/fir-pad-gift.jpg" alt="">Grande FIR Pad 热能毯</td><td>¥1,980</td><td>8% (¥158.4)</td><td>4% (¥79.2)</td><td><span class="switch on"></span></td><td><span class="act">设置</span></td></tr>
+                  <tr><td><img class="prod-thumb" src="assets/shop/sleep-device.jpg" alt="">神气能量睡眠仪</td><td>¥3,680</td><td>6% (¥220.8)</td><td>3% (¥110.4)</td><td><span class="switch on"></span></td><td><span class="act">设置</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 商品管理 -->
+        <div class="apage" id="a-products">
+          <div class="ap-head"><div><h3>商品管理</h3><p>共 42 个在售商品 · 6 个服务商品</p></div><button class="ap-btn" onclick="toast('新增商品表单已打开')">+ 新增商品</button></div>
+          <div class="panel">
+            <div class="tbl-tools"><input placeholder="搜索商品名称" oninput="filterTable('prodTable',this.value)"><select><option>全部分类</option><option>眼部护理</option><option>热能理疗</option><option>睡眠养护</option><option>健康礼盒</option></select><button class="ap-btn ghost">查询</button></div>
+            <table id="prodTable">
+              <thead><tr><th>商品</th><th>分类</th><th>售价</th><th>库存</th><th>销量</th><th>分销</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr><td><img class="prod-thumb" src="assets/shop/eye-cream-box.jpg" alt="">舒缓紧致眼部精华乳</td><td>眼部护理</td><td>¥298</td><td>1,286</td><td>12,400</td><td><span class="tag t-blue">已开启</span></td><td><span class="tag t-green">在售</span></td><td><span class="act">编辑</span><span class="act">下架</span></td></tr>
+                <tr><td><img class="prod-thumb" src="assets/shop/fir-pad-gift.jpg" alt="">Grande FIR Pad 热能毯</td><td>健康礼盒</td><td>¥1,980</td><td>328</td><td>3,600</td><td><span class="tag t-blue">已开启</span></td><td><span class="tag t-green">在售</span></td><td><span class="act">编辑</span><span class="act">下架</span></td></tr>
+                <tr><td><img class="prod-thumb" src="assets/shop/sleep-device.jpg" alt="">神气能量睡眠仪</td><td>睡眠养护</td><td>¥3,680</td><td>196</td><td>8,900</td><td><span class="tag t-blue">已开启</span></td><td><span class="tag t-green">在售</span></td><td><span class="act">编辑</span><span class="act">下架</span></td></tr>
+                <tr><td><img class="prod-thumb" src="assets/shop/far-infrared-device.jpg" alt="">远红外线保健仪</td><td>热能理疗</td><td>¥2,480</td><td>242</td><td>5,400</td><td><span class="tag t-blue">已开启</span></td><td><span class="tag t-green">在售</span></td><td><span class="act">编辑</span><span class="act">下架</span></td></tr>
+                <tr><td><img class="prod-thumb" src="assets/shop/eye-cream-poster.jpg" alt="">眼部精华乳 宣传物料</td><td>物料</td><td>—</td><td>不限</td><td>—</td><td><span class="tag t-gray">未开启</span></td><td><span class="tag t-gray">草稿</span></td><td><span class="act">编辑</span><span class="act">上架</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 年卡管理 -->
+        <div class="apage" id="a-cards">
+          <div class="ap-head"><div><h3>年卡管理</h3><p>会员卡级别、价格与到店权益配置</p></div><button class="ap-btn">+ 新增卡种</button></div>
+          <div class="panel">
+            <table>
+              <thead><tr><th>卡种</th><th>售价</th><th>到店次数</th><th>有效期</th><th>核心权益</th><th>已售</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr><td><span class="tag t-gray">体验卡</span></td><td>¥680</td><td>6 次</td><td>3 个月</td><td>基础理疗体验</td><td>119</td><td><span class="tag t-green">启用</span></td><td><span class="act">编辑</span></td></tr>
+                <tr><td><span class="tag t-blue">银卡</span></td><td>¥1,980</td><td>18 次</td><td>12 个月</td><td>理疗8折 · 生日礼</td><td>220</td><td><span class="tag t-green">启用</span></td><td><span class="act">编辑</span></td></tr>
+                <tr><td><span class="tag t-gold">金卡</span></td><td>¥3,980</td><td>48 次</td><td>12 个月</td><td>理疗7折 · 免费上门2次</td><td>355</td><td><span class="tag t-green">启用</span></td><td><span class="act">编辑</span></td></tr>
+                <tr><td><span class="tag t-purple">钻石卡</span></td><td>¥6,980</td><td>不限次</td><td>24 个月</td><td>全域权益 · 专属顾问</td><td>152</td><td><span class="tag t-green">启用</span></td><td><span class="act">编辑</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 课程活动 -->
+        <div class="apage" id="a-courses">
+          <div class="ap-head"><div><h3>课程 / 活动管理</h3><p>招商课程、投资说明会与培训活动</p></div><button class="ap-btn">+ 新建活动</button></div>
+          <div class="panel">
+            <table>
+              <thead><tr><th>课程/活动</th><th>类型</th><th>价格</th><th>时间</th><th>地点</th><th>报名人数</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr><td>5分钟看懂轻配加盟</td><td><span class="tag t-blue">线上课程</span></td><td>免费</td><td>长期</td><td>小程序</td><td>12,000+</td><td><span class="tag t-green">进行中</span></td><td><span class="act">编辑</span></td></tr>
+                <tr><td>60分钟拆解复合式能量</td><td><span class="tag t-blue">线上课程</span></td><td>¥99</td><td>长期</td><td>小程序</td><td>4,800</td><td><span class="tag t-green">进行中</span></td><td><span class="act">编辑</span></td></tr>
+                <tr><td>门店持续盈利实务课</td><td><span class="tag t-blue">线上课程</span></td><td>¥299</td><td>长期</td><td>小程序</td><td>2,100</td><td><span class="tag t-green">进行中</span></td><td><span class="act">编辑</span></td></tr>
+                <tr><td><img class="prod-thumb" src="assets/franchise/seminar.jpg" alt="">SOQI投资说明会（深圳站）</td><td><span class="tag t-purple">线下活动</span></td><td>免费</td><td>11-18 14:00</td><td>深圳分公司</td><td>38</td><td><span class="tag t-red">待开始</span></td><td><span class="act">编辑</span><span class="act">联系</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 财务统计 -->
+        <div class="apage" id="a-finance">
+          <div class="ap-head"><div><h3>财务统计</h3><p>营收 · 成本 · 毛利 · 利润 · 门店销售排行（2026年12月）</p></div><div style="display:flex;gap:8px"><button class="ap-btn ghost">选择月份 ▾</button><button class="ap-btn" onclick="adminToast('财务报表已导出')">导出报表</button></div></div>
+          <div class="fin-grid">
+            <div class="fin-card"><label>本月总营收</label><b>¥ 1,286,400</b><span>↑ 12.5% 较上月</span></div>
+            <div class="fin-card cost"><label>总运营成本</label><b>¥ 684,200</b><span class="down">↑ 5.8% 较上月</span></div>
+            <div class="fin-card"><label>毛利</label><b>¥ 602,200</b><span>↑ 21.3% 较上月</span></div>
+            <div class="fin-card profit"><label>净利润</label><b>¥ 428,600</b><span>净利率 33.3%</span></div>
+          </div>
+          <div class="dash-2">
+            <div class="panel"><h4>营收构成 <small>本月各业务线收入占比</small></h4>
+              <div class="split-row"><span class="sl">年卡销售</span><span class="sb"><i style="width:78%;background:linear-gradient(90deg,#0B1E5B,#1B5BC4)"></i></span><span class="sv">¥ 562,800 · 43.8%</span></div>
+              <div class="split-row"><span class="sl">商城商品</span><span class="sb"><i style="width:58%;background:linear-gradient(90deg,#1B5BC4,#3B82E8)"></i></span><span class="sv">¥ 386,400 · 30.0%</span></div>
+              <div class="split-row"><span class="sl">上门服务</span><span class="sb"><i style="width:34%;background:linear-gradient(90deg,#0E8C9E,#18C6F0)"></i></span><span class="sv">¥ 218,600 · 17.0%</span></div>
+              <div class="split-row"><span class="sl">课程/加盟</span><span class="sb"><i style="width:18%;background:linear-gradient(90deg,#B8892F,#E7C36B)"></i></span><span class="sv">¥ 118,600 · 9.2%</span></div>
+              <div class="hint-line">📊 年卡销售仍是核心收入来源；课程/加盟业务环比增长最快（+42%）。</div>
+            </div>
+            <div class="panel"><h4>成本结构 <small>本月支出明细</small></h4>
+              <div class="split-row"><span class="sl">货品采购</span><span class="sb"><i style="width:72%;background:linear-gradient(90deg,#F0932B,#F5B971)"></i></span><span class="sv">¥ 286,400 · 41.9%</span></div>
+              <div class="split-row"><span class="sl">门店租金</span><span class="sb"><i style="width:48%;background:linear-gradient(90deg,#F0932B,#F5B971)"></i></span><span class="sv">¥ 168,000 · 24.6%</span></div>
+              <div class="split-row"><span class="sl">人员薪酬</span><span class="sb"><i style="width:38%;background:linear-gradient(90deg,#E4544C,#F08A84)"></i></span><span class="sv">¥ 142,600 · 20.8%</span></div>
+              <div class="split-row"><span class="sl">营销推广</span><span class="sb"><i style="width:18%;background:linear-gradient(90deg,#9B7AE8,#C1AEF0)"></i></span><span class="sv">¥ 62,200 · 9.1%</span></div>
+              <div class="split-row"><span class="sl">其他费用</span><span class="sb"><i style="width:7%;background:linear-gradient(90deg,#8C9BB8,#B6C2D6)"></i></span><span class="sv">¥ 25,000 · 3.6%</span></div>
+            </div>
+          </div>
+          <div class="panel"><h4>门店销售业绩排行 <small>本月各门店实收金额</small></h4>
+            <div class="tbl-scroll"><table>
+              <thead><tr><th>排名</th><th>门店</th><th>类型</th><th>年卡收入</th><th>商品收入</th><th>服务收入</th><th>合计营收</th><th>目标完成率</th><th>利润率</th></tr></thead>
+              <tbody>
+                <tr><td><span class="rank-num top">1</span></td><td><b>深圳江湾中路店</b></td><td><span class="tag t-blue">直营</span></td><td>¥42,000</td><td>¥24,400</td><td>¥20,000</td><td><b>¥86,400</b></td><td><div class="progress green"><i style="width:108%"></i></div> 108%</td><td><span style="color:var(--green)">38.2%</span></td></tr>
+                <tr><td><span class="rank-num top">2</span></td><td><b>深圳香蜜湖店</b></td><td><span class="tag t-blue">直营</span></td><td>¥38,000</td><td>¥20,800</td><td>¥14,000</td><td><b>¥72,800</b></td><td><div class="progress"><i style="width:97%"></i></div> 97%</td><td><span style="color:var(--green)">35.6%</span></td></tr>
+                <tr><td><span class="rank-num top">3</span></td><td><b>深圳万象城店</b></td><td><span class="tag t-gold">加盟</span></td><td>¥32,000</td><td>¥22,200</td><td>¥14,000</td><td><b>¥68,200</b></td><td><div class="progress"><i style="width:97%"></i></div> 97%</td><td><span style="color:var(--green)">33.1%</span></td></tr>
+                <tr><td><span class="rank-num">4</span></td><td><b>广州天河店</b></td><td><span class="tag t-blue">直营</span></td><td>¥28,000</td><td>¥18,600</td><td>¥12,000</td><td><b>¥58,600</b></td><td><div class="progress gold"><i style="width:90%"></i></div> 90%</td><td>31.8%</td></tr>
+                <tr><td><span class="rank-num">5</span></td><td><b>东莞南城店</b></td><td><span class="tag t-gold">加盟</span></td><td>¥20,000</td><td>¥13,300</td><td>¥9,000</td><td><b>¥42,300</b></td><td><div class="progress gold"><i style="width:85%"></i></div> 85%</td><td><span style="color:var(--red)">27.4%</span></td></tr>
+              </tbody>
+            </table></div>
+          </div>
+          <div class="panel"><h4>近6个月营收与利润趋势 <small>单位：元</small></h4>
+            <div class="chart-wrap">
+              <div class="bar-col"><div class="bar" style="height:52%"><span>72万</span></div><label>7月</label></div>
+              <div class="bar-col"><div class="bar" style="height:58%"><span>80万</span></div><label>8月</label></div>
+              <div class="bar-col"><div class="bar" style="height:64%"><span>88万</span></div><label>9月</label></div>
+              <div class="bar-col"><div class="bar" style="height:70%"><span>96万</span></div><label>10月</label></div>
+              <div class="bar-col"><div class="bar" style="height:78%"><span>108万</span></div><label>11月</label></div>
+              <div class="bar-col"><div class="bar" style="height:92%"><span>128万</span></div><label>12月</label></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 发货弹窗 -->
+<div class="modal-mask" id="shipModal">
+  <div class="modal" style="width:520px">
+    <div class="modal-h">录入发货信息 <span onclick="closeShip()">×</span></div>
+    <div class="modal-b">
+      <div class="detail-grid">
+        <div><label>订单编号</label><b id="shipOrder">SO20261208001</b></div>
+        <div><label>商品/收货人</label><b id="shipGoods">眼部精华乳 ×2 · 林晓雯</b></div>
+      </div>
+      <div class="fld" style="margin-bottom:12px"><label style="display:block;font-size:10px;font-weight:700;margin-bottom:5px;color:var(--sub)">物流公司</label>
+        <select id="shipCompany" style="width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:11px;background:#F8FAFE"><option>顺丰速运</option><option>京东物流</option><option>中通快递</option><option>圆通速递</option><option>EMS</option></select>
+      </div>
+      <div class="fld" style="margin-bottom:12px"><label style="display:block;font-size:10px;font-weight:700;margin-bottom:5px;color:var(--sub)">物流运单号</label>
+        <input id="shipNo" placeholder="请输入或扫码录入运单号" style="width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:11px;background:#F8FAFE">
+      </div>
+      <div class="fld" style="margin-bottom:16px"><label style="display:block;font-size:10px;font-weight:700;margin-bottom:5px;color:var(--sub)">备注（选填）</label>
+        <input placeholder="如：易碎品请轻放" style="width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:11px;background:#F8FAFE">
+      </div>
+      <div style="display:flex;gap:9px"><button class="ap-btn ghost" style="flex:1" onclick="closeShip()">取消</button><button class="ap-btn" style="flex:1" onclick="confirmShip()">确认发货</button></div>
+      <div class="hint-line">📦 确认发货后系统自动更新订单状态并推送物流信息给客户</div>
+    </div>
+  </div>
+</div>
+
+<!-- 后台客户详情弹窗 -->
+<div class="modal-mask" id="custModal">
+  <div class="modal">
+    <div class="modal-h">客户详情 · 林晓雯 <span onclick="document.getElementById('custModal').classList.remove('on')">×</span></div>
+    <div class="modal-b">
+      <div class="detail-grid">
+        <div><label>会员编号</label><b>NO.20240831</b></div>
+        <div><label>手机号</label><b>138****6628</b></div>
+        <div><label>年卡级别</label><b><span class="tag t-gold">金卡会员</span></b></div>
+        <div><label>年卡价格</label><b>¥3,980 / 年</b></div>
+        <div><label>累计付费</label><b style="color:var(--red)">¥12,860</b></div>
+        <div><label>到店消费次数</label><b>28 次</b></div>
+        <div><label>年卡有效期</label><b>2026-08-16 ~ 2027-08-15</b></div>
+        <div><label>剩余次数 / 分销身份</label><b>12 次 / 分销商</b></div>
+      </div>
+      <div class="modal-sec-t">消费与到店记录</div>
+      <table>
+        <thead><tr><th>日期</th><th>类型</th><th>内容</th><th>金额</th><th>扣次</th></tr></thead>
+        <tbody>
+          <tr><td>12-06 15:20</td><td>到店消费</td><td>眼部舒缓护理</td><td>¥168</td><td>-1 次</td></tr>
+          <tr><td>12-04 11:08</td><td>商城订单</td><td>舒缓紧致眼部精华乳 ×2</td><td>¥596</td><td>—</td></tr>
+          <tr><td>11-28 17:40</td><td>到店消费</td><td>远红外温养理疗</td><td>¥298</td><td>-1 次</td></tr>
+          <tr><td>08-16 10:00</td><td>年卡续费</td><td>金卡会员年卡</td><td>¥3,980</td><td>+48 次</td></tr>
+        </tbody>
+      </table>
+      <div class="modal-sec-t">客户标签与备注</div>
+      <p style="font-size:10px;color:var(--sub)">标签：<span class="tag t-gold">高价值客户</span> <span class="tag t-blue">眼部护理偏好</span> <span class="tag t-purple">分销商</span>　备注：对眼部产品复购率高，可重点推荐精华乳套装。</p>
+    </div>
+  </div>
+</div>
+
+<div class="foot-note">SOQI 神气能量氧身馆 · 小程序高保真原型 V1.0 · 页面与数据均为演示用模拟内容</div>
+
+<script>
+/* ========= 数据 ========= */
+const products=[
+  {id:'eye',name:'舒缓紧致眼部精华乳',tag:'东方植萃 × 现代护肤科技',price:'298',img:'assets/shop/eye-cream-box.jpg',cat:'eye',sales:'1.2万+'},
+  {id:'eye2',name:'舒缓紧致眼部精华乳（海报款）',tag:'一涂一按 眼周轻松',price:'298',img:'assets/shop/eye-cream-poster.jpg',cat:'eye',sales:'8,600+'},
+  {id:'fir',name:'Grande FIR Pad 热能毯',tag:'聚光凝热 · 照护生命',price:'1,980',img:'assets/shop/fir-pad-gift.jpg',cat:'gift',sales:'3,600+'},
+  {id:'sleep',name:'神气能量睡眠仪',tag:'放松身心 · 睡个好觉',price:'3,680',img:'assets/shop/sleep-device.jpg',cat:'sleep',sales:'8,900+'},
+  {id:'infra',name:'远红外线保健仪',tag:'热能理疗 · 居家养护',price:'2,480',img:'assets/shop/far-infrared-device.jpg',cat:'heat',sales:'5,400+'},
+  {id:'relax',name:'神气能量调理仪',tag:'美容 · 养生 · 睡眠三合一',price:'2,980',img:'assets/shop/relax-device.jpg',cat:'heat',sales:'4,200+'},
+  {id:'warm',name:'秋冬暖养热能礼盒',tag:'由内而外 暖透全身',price:'2,280',img:'assets/franchise/warm-care.jpg',cat:'gift',sales:'2,800+'}
+];
+const productDetail={
+  eye:{img:'assets/shop/eye-cream-poster.jpg',name:'舒缓紧致眼部精华乳',price:'¥298',sub:'16ml（8ml×2支）',desc:'东方植萃 × 现代护肤科技，针对眼周疲劳的舒缓护理。5项国家发明专利，舒缓、紧致、抗皱、保湿。',tags:['舒缓','紧致','抗皱','保湿','专利配方']},
+  fir:{img:'assets/shop/fir-pad-gift.jpg',name:'Grande FIR Pad 热能毯',price:'¥1,980',sub:'SOQI 健康礼盒装',desc:'聚光凝热，照护生命。远红外热能养护，适合畏寒、循环不佳人群的日常调理。',tags:['远红外热能','居家养护','礼盒装']},
+  sleep:{img:'assets/shop/sleep-device.jpg',name:'神气能量睡眠仪',price:'¥3,680',sub:'家用能量调理设备',desc:'放松身心，睡个好觉。通过能量补充与释放，帮助改善睡眠质量。',tags:['睡眠养护','放松身心','家用']},
+  infra:{img:'assets/shop/far-infrared-device.jpg',name:'远红外线保健仪',price:'¥2,480',sub:'热能理疗设备',desc:'远红外适应人群：寒性体质、循环不良、手脚冰凉、术后伤口修复、各种痛症缓解。',tags:['远红外','热能理疗','居家']},
+  eye2:{img:'assets/shop/eye-cream-poster.jpg',name:'舒缓紧致眼部精华乳',price:'¥298',sub:'16ml（8ml×2支）',desc:'一涂一按，眼周轻松。随时随地的眼周充电站。',tags:['眼周护理','便携','专利']},
+  relax:{img:'assets/shop/relax-device.jpg',name:'神气能量调理仪',price:'¥2,980',sub:'美容/养生/睡眠',desc:'放松身心，模式可调，配合多场景使用。',tags:['美容','养生','睡眠']},
+  warm:{img:'assets/franchise/warm-care.jpg',name:'秋冬暖养热能礼盒',price:'¥2,280',sub:'暖养季限定',desc:'秋冬畏寒，由内而外暖透全身。',tags:['暖养','热能','限定']}
+};
+const services={
+  vision:{name:'青少年视力保健护理',img:'assets/service/eye-massage.jpg',price:'¥238',desc:'正规视力保健机构护理项目，通过专业眼部舒缓手法与仪器放松眼周，缓解视疲劳。非医疗行为，不做医疗诊断与治疗。',tags:['正规机构','持证技师','60分钟']},
+  eyecare:{name:'肩颈舒缓 · 全身理疗',img:'assets/service/body-free.jpg',price:'¥198',desc:'针对关节卡顿、身体畏寒的中医理疗式舒缓护理，放松身心。',tags:['上门服务','持证技师','45分钟']},
+  body:{name:'远红外温养理疗',img:'assets/service/sauna-care.jpg',price:'¥298',desc:'热能养护，由内而外暖透全身，改善手脚冰凉。',tags:['上门服务','热能理疗','90分钟']},
+  sleep:{name:'深度睡眠能量调理',img:'assets/shop/sleep-device.jpg',price:'¥368',desc:'能量仪器辅助放松，配合睡眠仪使用，改善睡眠质量。',tags:['上门服务','睡眠养护','60分钟']}
+};
+
+/* ========= 小程序导航 ========= */
+function go(page){
+  document.querySelectorAll('.mpage').forEach(p=>p.classList.toggle('on',p.id==='m-'+page));
+  document.querySelectorAll('#mTabbar button').forEach(b=>b.classList.toggle('on',b.dataset.go===page));
+  document.querySelector('.screen-body').scrollTop=0;
+  document.querySelectorAll('.screen-body').forEach(b=>b.scrollTop=0);
+}
+document.addEventListener('click',e=>{
+  const g=e.target.closest('[data-go]'); if(g){go(g.dataset.go);return;}
+  const p=e.target.closest('[data-prod]'); if(p){openProduct(p.dataset.prod);return;}
+  const s=e.target.closest('[data-svc]'); if(s){openService(s.dataset.svc);return;}
+  const sh=e.target.closest('[data-sheet]'); if(sh){openSheet(sh.dataset.sheet);return;}
+});
+
+/* 商城渲染 */
+function renderMall(cat){
+  const list=cat==='all'?products:products.filter(p=>p.cat===cat);
+  document.getElementById('mallGrid').innerHTML=list.map(p=>`
+    <div class="prod" data-prod="${p.id}"><img src="${p.img}" alt=""><div class="pi">
+      <div class="pn">${p.name}</div><div class="pt">${p.tag}</div>
+      <div class="pp">¥ ${p.price} <small>起</small></div><span class="pb">已售 ${p.sales}</span>
+    </div></div>`).join('');
+}
+renderMall('all');
+document.querySelectorAll('[data-cat]').forEach(c=>c.addEventListener('click',()=>{
+  document.querySelectorAll('[data-cat]').forEach(x=>x.classList.remove('on'));c.classList.add('on');renderMall(c.dataset.cat);
+}));
+document.querySelectorAll('.chip-row:not(:first-child) .chip').forEach(c=>c.addEventListener('click',()=>{
+  c.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));c.classList.add('on');
+}));
+
+/* 弹层 */
+const overlay=document.getElementById('mOverlay'),sheet=document.getElementById('mSheet');
+function showSheet(html){sheet.innerHTML=html;overlay.classList.add('on');sheet.scrollTop=0;}
+overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.classList.remove('on');});
+function toast(msg){const t=document.getElementById('mToast');t.textContent=msg;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1600);}
+function openProduct(id){
+  const d=productDetail[id];
+  showSheet(`<div class="sheet-h">商品详情 <span onclick="document.getElementById('mOverlay').classList.remove('on')">×</span></div>
+    <img class="sheet-img" src="${d.img}" alt=""><div class="sheet-body">
+    <h3>${d.name}</h3><div class="sp">${d.price} <small style="font-size:10px;color:var(--sub);font-weight:400">${d.sub}</small></div>
+    <p>${d.desc}</p><div class="tags">${d.tags.map(t=>`<span>${t}</span>`).join('')}</div>
+    <div class="qty">购买数量 <button onclick="this.nextElementSibling.innerText=Math.max(1,+this.nextElementSibling.innerText-1)">−</button><b id="qty">1</b><button onclick="this.previousElementSibling.innerText=+this.previousElementSibling.innerText+1">+</button></div>
+    <div style="display:flex;gap:9px"><button class="btn-primary" onclick="toast('已加入购物车')">加入购物车</button><button class="btn-gold" onclick="toast('订单已提交，跳转支付')">立即购买</button></div>
+    <p style="margin-top:10px;text-align:center;font-size:9px">📲 分享此商品给好友，成交后可得最高 10% 佣金</p></div>`);
+}
+function openService(id){
+  const d=services[id];
+  showSheet(`<div class="sheet-h">服务详情 <span onclick="document.getElementById('mOverlay').classList.remove('on')">×</span></div>
+    <img class="sheet-img" src="${d.img}" alt=""><div class="sheet-body">
+    <h3>${d.name}</h3><div class="sp">${d.price} <small style="font-size:10px;color:var(--sub);font-weight:400">/ 次</small></div>
+    <p>${d.desc}</p><div class="tags">${d.tags.map(t=>`<span>${t}</span>`).join('')}</div>
+    <div class="form-card" style="margin:10px 0">
+      <div class="fld"><label>选择服务日期</label><select><option>12-08（今天）</option><option>12-09（明天）</option><option>12-10（后天）</option></select></div>
+      <div class="fld"><label>选择时间段</label><select><option>10:00 - 11:00</option><option>14:00 - 15:00</option><option>16:30 - 17:30</option><option>19:00 - 20:00</option></select></div>
+      <div class="fld"><label>服务地址</label><input value="深圳市南山区 海岸城"></div>
+      <div class="fld"><label>联系电话</label><input value="138 6628 6688"></div>
+    </div>
+    <button class="btn-primary" onclick="toast('预约提交成功，客服将尽快与您确认')">确认预约 · 上门服务</button>
+    <p style="margin-top:9px;text-align:center;font-size:9px">🛡 正规资质技师上门 · 服务前向您出示执业证件</p></div>`);
+}
+function openSheet(kind){
+  if(kind==='seminar'){
+    showSheet(`<div class="sheet-h">投资说明会报名 <span onclick="document.getElementById('mOverlay').classList.remove('on')">×</span></div>
+      <img class="sheet-img" src="assets/franchise/seminar.jpg" alt=""><div class="sheet-body">
+      <h3>SOQI 神气能量氧身 · 投资说明会</h3>
+      <p>深圳分公司总经理 李勇先生 · 11月18日 14:00<br>揭秘门店持续盈利底层逻辑（37年品牌 · 13000+门店）</p>
+      <div class="tags"><span>红利速递</span><span>深度解码</span><span>免费参会</span></div>
+      <div class="form-card" style="margin:8px 0"><div class="fld"><label>姓名</label><input placeholder="请输入姓名"></div>
+      <div class="fld"><label>手机号</label><input placeholder="请输入手机号"></div>
+      <div class="fld"><label>所在城市</label><select><option>深圳</option><option>广州</option><option>东莞</option><option>其他城市</option></select></div></div>
+      <button class="btn-gold" onclick="toast('报名成功，工作人员将与您联系')">提交报名</button></div>`);
+  }
+  if(kind==='signup'){
+    showSheet(`<div class="sheet-h">加盟 / 课程报名 <span onclick="document.getElementById('mOverlay').classList.remove('on')">×</span></div>
+      <div class="sheet-body"><h3>创业项目报名表</h3><p>提交后招商顾问将在 24 小时内与您联系</p>
+      <div class="form-card" style="margin:12px 0"><div class="fld"><label>姓名</label><input placeholder="请输入姓名"></div>
+      <div class="fld"><label>手机号</label><input placeholder="请输入手机号"></div>
+      <div class="fld"><label>意向项目</label><select><option>门店加盟（整店输出）</option><option>投资说明会</option><option>创业课程培训</option></select></div>
+      <div class="fld"><label>所在城市</label><input placeholder="请输入城市"></div></div>
+      <button class="btn-gold" onclick="toast('报名提交成功，招商顾问将尽快联系您')">提交报名</button></div>`);
+  }
+  if(kind==='apply'){
+    showSheet(`<div class="sheet-h">分销商申请 <span onclick="document.getElementById('mOverlay').classList.remove('on')">×</span></div>
+      <div class="sheet-body"><h3>申请成为分销商</h3><p>当前等级：分销商 · 已邀请 36 人 / 目标 50 人<br>升级为高级分销商可享团队业绩分润</p>
+      <div class="form-card" style="margin:12px 0"><div class="fld"><label>姓名</label><input value="林晓雯"></div>
+      <div class="fld"><label>手机号</label><input value="138 6628 6628"></div>
+      <div class="fld"><label>申请等级</label><select><option>高级分销商</option><option>金牌分销商</option></select></div>
+      <div class="fld"><label>推荐人（选填）</label><input placeholder="推荐人手机号"></div></div>
+      <button class="btn-gold" onclick="toast('申请已提交，等待后台审核')">提交申请</button></div>`);
+  }
+}
+
+/* ========= 后台 ========= */
+document.querySelectorAll('#modeSeg button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  const m=b.dataset.mode;
+  document.getElementById('stage').className='stage'+(m==='phone'?' single-phone':m==='admin'?' single-admin':'');
+}));
+function goPage(page){
+  const btn=document.querySelector('#adminSide button[data-apage="'+page+'"]');
+  if(btn) btn.click();
+}
+document.querySelectorAll('#adminSide button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#adminSide button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  document.querySelectorAll('.apage').forEach(p=>p.classList.remove('on'));
+  document.getElementById('a-'+b.dataset.apage).classList.add('on');
+  document.getElementById('adminMain').scrollTop=0;
+}));
+// 每组子标签只控制自己所在的 panel
+document.querySelectorAll('.subtabs button').forEach(b=>b.addEventListener('click',()=>{
+  const box=b.closest('.panel');
+  box.querySelectorAll('.subtabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  box.querySelectorAll('[id^="sub-"]').forEach(p=>p.style.display='none');
+  const target=box.querySelector('#sub-'+b.dataset.subtab);
+  if(target) target.style.display='block';
+}));
+function filterTable(id,val){
+  val=val.toLowerCase();
+  document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.style.display=r.textContent.toLowerCase().includes(val)?'':'none');
+}
+function filterTag(val,id,attr){
+  document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.style.display=(!val||r.dataset[attr]===val)?'':'none');
+}
+function openCustomer(){document.getElementById('custModal').classList.add('on');}
+function approve(el){
+  const row=el.closest('tr');row.children[5].innerHTML='<span class="tag t-green">已通过</span>';
+  row.children[6].innerHTML='<span style="color:var(--sub);font-size:10px">已审核</span>';adminToast('分销商申请已通过');
+}
+function reject(el){
+  const row=el.closest('tr');row.children[5].innerHTML='<span class="tag t-gray">已拒绝</span>';
+  row.children[6].innerHTML='<span style="color:var(--sub);font-size:10px">已审核</span>';adminToast('申请已拒绝');
+}
+function adminToast(msg){
+  let t=document.getElementById('adminToast');
+  if(!t){t=document.createElement('div');t.id='adminToast';t.style.cssText='position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#0B1E5B;color:#fff;padding:11px 20px;border-radius:9px;font-size:12px;z-index:999;box-shadow:0 10px 30px rgba(0,0,0,.2)';document.body.appendChild(t);}
+  t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',1800);
+}
+// 发货管理交互
+function openShip(el){
+  const row=el.closest('tr');
+  const order=row.children[1].textContent.trim();
+  const goods=row.children[2].textContent.trim();
+  const name=row.children[3].textContent.trim();
+  document.getElementById('shipOrder').textContent=order;
+  document.getElementById('shipGoods').textContent=goods+' · '+name;
+  document.getElementById('shipModal').classList.add('on');
+}
+function closeShip(){document.getElementById('shipModal').classList.remove('on');}
+function confirmShip(){
+  const company=document.getElementById('shipCompany').value;
+  const no=document.getElementById('shipNo').value.trim();
+  if(!no){adminToast('请先填写物流运单号');return;}
+  const row=[...document.querySelectorAll('#shipTable tbody tr')].find(r=>r.children[1].textContent.trim()===document.getElementById('shipOrder').textContent);
+  if(row) row.remove();
+  closeShip();adminToast('发货成功 · '+company+' '+no+'，已通知客户');
+}
+function toggleAll(box,id){
+  document.querySelectorAll('#'+id+' .rowchk').forEach(c=>c.checked=box.checked);
+}
+function batchShip(){
+  const checked=[...document.querySelectorAll('#shipTable .rowchk')].filter(c=>c.checked);
+  if(!checked.length){adminToast('请先勾选要发货的订单');return;}
+  checked.forEach(c=>c.closest('tr').remove());
+  adminToast('已批量发货 '+checked.length+' 单，物流单号自动生成');
+}
+</script>
+</body>
+</html>
