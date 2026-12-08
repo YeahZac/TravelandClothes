@@ -581,7 +581,7 @@ function ticketUnitPrice(t) {
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
-/** 列表/详情统一：免费 / ¥199 / ¥199-¥559（小程序直接展示 priceText，无需发版） */
+/** 列表/详情统一：按各票种「单价」取最低–最高。免费 / ¥199 / ¥199 - ¥559 */
 function formatPriceRangeText(minRaw, maxRaw) {
   const min = Math.max(0, Number(minRaw) || 0)
   const max = Math.max(0, Number(maxRaw) || 0)
@@ -589,11 +589,12 @@ function formatPriceRangeText(minRaw, maxRaw) {
   const hi = Math.max(min, max || min)
   if (lo <= 0 && hi <= 0) return '免费'
   if (hi <= 0) return lo <= 0 ? '免费' : `¥${lo}`
-  if (lo <= 0) return `¥0-¥${hi}`
+  if (lo <= 0) return `¥0 - ¥${hi}`
   if (lo === hi) return `¥${lo}`
-  return `¥${lo}-¥${hi}`
+  return `¥${lo} - ¥${hi}`
 }
 
+/** 区间一律按票种单价（普通票/团购票均存单价；总价=单价×数量） */
 function priceBoundsFromTickets(row, tickets) {
   const prices = (tickets || [])
     .filter((t) => String(t.status || 'on') !== 'off')

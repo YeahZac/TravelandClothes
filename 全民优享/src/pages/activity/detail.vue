@@ -27,7 +27,7 @@
             <text class="i">⏱ {{ activity.timeText || activity.dateText }}</text>
             <text class="i">📍 {{ activity.address || activity.regionText }}</text>
           </view>
-          <text class="price">{{ activity.priceDisplay || activity.priceText }}</text>
+          <text class="price">{{ priceRangeText }}</text>
           <view v-if="activity.services && activity.services.length" class="services">
             <text v-for="(s, i) in activity.services" :key="i" class="svc">✓ {{ s }}</text>
           </view>
@@ -57,11 +57,13 @@
         </view>
       </view>
 
-      <view v-if="hasDetail" id="sec-detail" class="sec">
+      <view v-if="hasDetail" id="sec-detail" class="sec sec-detail">
         <text class="sec-h">活动详情</text>
-        <rich-text v-if="activity.detailHtml" :nodes="activity.detailHtml" />
-        <view v-for="(img, i) in (activity.detailImages || [])" :key="'d' + i" class="d-img-wrap">
-          <CmsImage class="d-img" :src="img" mode="widthFix" :show-placeholder="true" />
+        <rich-text v-if="activity.detailHtml" class="detail-html" :nodes="activity.detailHtml" />
+        <view v-if="activity.detailImages && activity.detailImages.length" class="d-imgs">
+          <view v-for="(img, i) in activity.detailImages" :key="'d' + i" class="d-img-wrap">
+            <CmsImage class="d-img" :src="img" mode="widthFix" :show-placeholder="false" />
+          </view>
         </view>
       </view>
 
@@ -95,7 +97,16 @@
 
     <view class="dock">
       <view class="dock-i" @click="goOrganizer">
-        <text class="dock-ico">主</text>
+        <view class="dock-ico-wrap">
+          <CmsImage
+            v-if="organizerLogo"
+            class="dock-org-logo"
+            :src="organizerLogo"
+            mode="aspectFill"
+            :show-placeholder="false"
+          />
+          <VIcon v-else name="home" :size="40" color="#9AA3B2" />
+        </view>
         <text class="dock-lab">主办方</text>
       </view>
       <view class="dock-i" @click="toggleFav">
@@ -116,6 +127,7 @@ import { request } from '../../api/request.js'
 import { requireAuth } from '../../utils/loginGate.js'
 import { usePageShare, buildInviteQuery } from '../../utils/share.js'
 import CmsImage from '../../components/CmsImage.vue'
+import VIcon from '../../components/VIcon.vue'
 import LoginSheet from '../../components/LoginSheet.vue'
 import { entryIdFromQuery } from '../../utils/entryScene.js'
 
@@ -134,6 +146,17 @@ const hasDetail = computed(() => {
   return !!(String(a.detailHtml || '').trim() || (a.detailImages && a.detailImages.length))
 })
 const hasNotice = computed(() => !!(activity.value && String(activity.value.noticeHtml || '').trim()))
+/** 详情价区：各票种单价最低–最高（团购也按单价，不乘起购张数） */
+const priceRangeText = computed(() => {
+  const a = activity.value
+  if (!a) return ''
+  return a.priceText || a.priceDisplay || ''
+})
+const organizerLogo = computed(() => {
+  const org = activity.value && activity.value.organizer
+  const logo = org && (org.logo || org.logoUrl)
+  return logo ? String(logo).trim() : ''
+})
 const visibleTabs = computed(() => {
   const tabs = [{ key: 'act', label: '活动' }]
   if (hasDetail.value) tabs.push({ key: 'detail', label: '详情' })
@@ -277,9 +300,14 @@ onLoad((q) => {
 .org-more { font-size: 22rpx; color: rgba(255,255,255,.55); flex-shrink: 0; }
 .reg-proof { padding: 8rpx 28rpx 18rpx; font-size: 24rpx; color: #666; background: #fff; }
 .sec { margin-top: 16rpx; background: #fff; padding: 24rpx 28rpx; }
+.sec-detail { padding-left: 0; padding-right: 0; padding-bottom: 0; }
+.sec-detail .sec-h { padding: 0 28rpx; }
+.sec-detail .detail-html { display: block; padding: 0 28rpx 16rpx; }
 .sec-h { display: block; font-size: 32rpx; font-weight: 750; margin-bottom: 16rpx; }
-.d-img-wrap { width: 100%; margin-top: 12rpx; border-radius: 12rpx; overflow: hidden; }
-.d-img { width: 100%; display: block; }
+.d-imgs { width: 100%; font-size: 0; line-height: 0; }
+.d-img-wrap { width: 100%; margin: 0; padding: 0; border-radius: 0; overflow: hidden; }
+.d-img { width: 100%; height: auto; display: block; vertical-align: top; }
+.d-imgs :deep(.cms-img) { width: 100%; height: auto; display: block; vertical-align: top; }
 .muted { color: #999; font-size: 26rpx; text-align: center; padding: 24rpx 0; }
 .rec-h { display: flex; align-items: center; gap: 16rpx; justify-content: center; color: #999; font-size: 24rpx; margin-bottom: 16rpx; }
 .rec-h .line { flex: 1; height: 1px; background: #eee; }
@@ -298,7 +326,21 @@ onLoad((q) => {
   background: #fff; border-top: 1px solid #eee;
 }
 .dock-i { width: 88rpx; text-align: center; }
-.dock-ico { display: block; font-size: 28rpx; color: #333; }
+.dock-ico-wrap {
+  width: 48rpx;
+  height: 48rpx;
+  margin: 0 auto 2rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dock-org-logo {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: #f0f2f5;
+}
+.dock-ico { display: block; font-size: 28rpx; color: #333; line-height: 48rpx; }
 .dock-ico.on { color: #e5484d; }
 .dock-lab { font-size: 20rpx; color: #666; }
 .cta {

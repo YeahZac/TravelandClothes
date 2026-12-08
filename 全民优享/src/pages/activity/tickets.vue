@@ -16,7 +16,7 @@
           <text class="t-name">{{ t.name }}</text>
           <text v-if="isGroupTicket(t)" class="t-tag">团购票 · {{ groupRangeText(t) }}</text>
         </view>
-        <text class="t-price">{{ t.priceYuan > 0 ? ('¥' + t.priceYuan) : '免费' }}</text>
+        <text class="t-price">{{ ticketPriceLabel(t) }}</text>
       </view>
       <view v-if="ticketNeedsAudit(t)" class="t-hint">审 {{ ticketAuditHint(t) }}</view>
     </view>
@@ -72,6 +72,13 @@ function groupRangeText(t) {
   const min = groupMin(t)
   const max = groupMax(t)
   return min === max ? `${min}张起` : `${min}~${max}张`
+}
+
+/** 票种展示单价；团购也是单价，底部合计 = 单价 × 数量 */
+function ticketPriceLabel(t) {
+  const unit = Number(t && t.priceYuan) || 0
+  if (!(unit > 0)) return '免费'
+  return isGroupTicket(t) ? `¥${unit}/张` : `¥${unit}`
 }
 
 const selectedTicket = computed(() => {
