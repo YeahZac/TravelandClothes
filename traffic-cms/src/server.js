@@ -26,7 +26,7 @@ const PORT = process.env.PORT || 3100
 function proxyLdd(req, res) {
   let target
   try {
-    target = new URL(process.env.LDD_UPSTREAM || 'http://ldd')
+    target = new URL(process.env.LDD_UPSTREAM || 'https://ldd-316843-10-1492159324.sh.run.tcloudbase.com')
   } catch (err) {
     res.status(500).type('text/plain').send('LDD_UPSTREAM 不正确')
     return
@@ -45,7 +45,9 @@ function proxyLdd(req, res) {
     headers,
     timeout: 15000
   }, (proxyRes) => {
-    res.writeHead(proxyRes.statusCode || 502, proxyRes.headers)
+    const headers = Object.assign({}, proxyRes.headers)
+    delete headers['content-disposition']
+    res.writeHead(proxyRes.statusCode || 502, headers)
     proxyRes.pipe(res)
   })
   proxyReq.on('timeout', () => proxyReq.destroy(new Error('timeout')))
