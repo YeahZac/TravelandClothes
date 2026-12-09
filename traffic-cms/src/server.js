@@ -1,5 +1,7 @@
 const path = require('path')
 const fs = require('fs')
+const http = require('http')
+const https = require('https')
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') })
 const express = require('express')
 const cors = require('cors')
@@ -19,6 +21,41 @@ const mediaUrl = require('./mediaUrl')
 
 const app = express()
 const PORT = process.env.PORT || 3100
+
+/** yx.linyio.com 整站进本服务。/ldd 只转发到乐多多自己的云托管服务，不在这里处理业务。 */
+function proxyLdd(req, res) {
+  let target
+  try {
+    target = new URL(process.env.LDD_UPSTREAM || 'http://ldd')
+  } catch (err) {
+    res.status(500).type('text/plain').send('LDD_UPSTREAM 不正确')
+    return
+  }
+  const lib = target.protocol === 'https:' ? https : http
+  const headers = Object.assign({}, req.headers)
+  delete headers.host
+  delete headers.connection
+  headers.host = target.host
+  const proxyReq = lib.request({
+    protocol: target.protocol,
+    hostname: target.hostname,
+    port: target.port || (target.protocol === 'https:' ? 443 : 80),
+    method: req.method,
+    path: req.originalUrl || '/ldd',
+    headers,
+    timeout: 15000
+  }, (proxyRes) => {
+    res.writeHead(proxyRes.statusCode || 502, proxyRes.headers)
+    proxyRes.pipe(res)
+  })
+  proxyReq.on('timeout', () => proxyReq.destroy(new Error('timeout')))
+  proxyReq.on('error', (err) => {
+    console.error('[ldd-proxy]', err && err.message)
+    if (!res.headersSent) res.status(502).type('text/plain').send('乐多多服务暂时不可用')
+  })
+  req.pipe(proxyReq)
+}
+app.use('/ldd', proxyLdd)
 const ROOT = path.join(__dirname, '..')
 
 cos.ensureFolderTree()
