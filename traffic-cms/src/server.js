@@ -134,11 +134,6 @@ app.use((req, res, next) => {
 app.use('/uploads', express.static(cos.UPLOAD_ROOT))
 /** 运营台入口：/qmyx/（不用 /admin，避免与 linyitech.cloud 其他项目冲突） */
 app.use('/qmyx', express.static(path.join(ROOT, 'public/admin')))
-/** 乐多多运营台：同一服务、同一登录、同一库 */
-app.use('/ldd', express.static(path.join(ROOT, 'public/ldd')))
-app.get('/ldd', (_req, res) => {
-  res.redirect(301, '/ldd/')
-})
 /** 年会抽奖：主办方后台 + PC 大屏 */
 app.use('/gala-admin', express.static(path.join(ROOT, 'public/gala-admin')))
 app.use('/gala-screen', express.static(path.join(ROOT, 'public/gala-screen')))
@@ -2015,48 +2010,6 @@ app.delete(
   '/api/traffic/v1/admin/lottery/:id',
   adminSync((req, res) => {
     ok(res, adminService.deleteLottery(req.params.id))
-  })
-)
-
-const lddService = require('./services/lddService')
-
-app.get(
-  '/api/traffic/v1/ldd/catalog',
-  wrap(async (_req, res) => {
-    const doc = await lddService.readDoc()
-    ok(res, lddService.publicDoc(doc))
-  })
-)
-
-app.post(
-  '/api/traffic/v1/ldd/lottery/draw',
-  wrap(async (req, res) => {
-    const result = await lddService.draw(req.body || {})
-    if (!result.ok) return fail(res, 400, result.msg || '抽奖失败')
-    ok(res, result)
-  })
-)
-
-app.get(
-  '/api/traffic/v1/admin/ldd',
-  wrap(async (_req, res) => {
-    ok(res, { doc: await lddService.readDoc() })
-  })
-)
-
-app.put(
-  '/api/traffic/v1/admin/ldd',
-  wrap(async (req, res) => {
-    const result = await lddService.saveDoc(req.body || {})
-    if (!result.ok) return fail(res, 400, result.msg || '保存失败')
-    ok(res, { doc: result.doc })
-  })
-)
-
-app.get(
-  '/api/traffic/v1/admin/ldd/draws',
-  wrap(async (req, res) => {
-    ok(res, { list: await lddService.listDraws(req.query.limit) })
   })
 )
 app.get(
@@ -4675,7 +4628,6 @@ function startServer() {
   _httpServer = app.listen(PORT, host, () => {
     console.log(`traffic-cms 运行在 http://${host}:${PORT}`)
     console.log(`运营台 http://127.0.0.1:${PORT}/qmyx/`)
-    console.log(`乐多多后台 http://127.0.0.1:${PORT}/ldd/`)
     console.log(`公网/云托管见 deploy/CLOUD_HOSTING.md ；本地反代见 deploy/nginx-qmyx.conf.example`)
     console.log(`COS_MODE=${cos.MODE}`)
     try {
