@@ -345,6 +345,7 @@ async function warmAllSchemasAsync() {
     ['activity', () => require('./services/activityService').ensureSchemaAsync()],
     ['vote', () => require('./services/voteService').ensureSchemaAsync()],
     ['cmsAuth', () => require('./services/cmsAuthService').ensureSchemaAsync()],
+    ['ldd', () => require('./services/lddService').ensureSchemaAsync()],
   ]
   for (const [name, fn] of steps) {
     try {

@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>乐多多后台</title>
+  <style>
+    :root {
+      --red: #e23b32;
+      --gold: #c9862a;
+      --ink: #1c1d1f;
+      --muted: #8a8f99;
+      --line: #eceef2;
+      --paper: #f5f6f8;
+      --card: #fff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "PingFang SC", "Noto Sans SC", sans-serif; color: var(--ink); background: var(--paper); }
+    button, input, select { font: inherit; }
+    .login {
+      min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+    }
+    .login form, .card {
+      background: var(--card); border-radius: 16px; padding: 22px; box-shadow: 0 10px 30px rgba(28, 29, 31, 0.06);
+    }
+    .login form { width: 360px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+    input, select, textarea {
+      width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: #fff;
+    }
+    input, select { height: 40px; }
+    textarea { min-height: 72px; }
+    .primary, .ghost, .danger {
+      border: 0; border-radius: 10px; height: 40px; padding: 0 16px; cursor: pointer;
+    }
+    .primary { background: var(--red); color: #fff; }
+    .ghost { background: #fff; border: 1px solid var(--line); }
+    .danger { background: #fff; color: var(--red); border: 1px solid #f3c7c4; }
+    .err { color: var(--red); min-height: 20px; font-size: 13px; margin: 8px 0; }
+    .shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+    aside { background: #fff; border-right: 1px solid var(--line); padding: 20px 14px; }
+    .brand { font-weight: 700; font-size: 18px; }
+    .brand span { display: block; color: var(--muted); font-size: 12px; font-weight: 400; margin-top: 4px; }
+    nav { display: flex; flex-direction: column; gap: 4px; margin-top: 22px; }
+    nav button {
+      text-align: left; border: 0; background: transparent; border-radius: 10px; padding: 10px 12px; cursor: pointer;
+    }
+    nav button.on { background: #fff1f0; color: var(--red); font-weight: 650; }
+    main { padding: 22px 24px 48px; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 14px; overflow: hidden; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: middle; }
+    th { color: var(--muted); font-weight: 500; background: #fafafa; }
+    td input, td select { height: 34px; }
+    .row-actions { display: flex; gap: 8px; }
+    .tools { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+    .hint { color: var(--muted); font-size: 13px; }
+    .grid-2 { display: grid; grid-template-columns: 160px 160px 1fr; gap: 12px; margin-bottom: 14px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="login" id="loginView">
+    <form id="loginForm">
+      <h1>乐多多后台</h1>
+      <div class="sub">和全民优享运营台共用账号。地址 /ldd/</div>
+      <label>账号</label>
+      <input id="username" autocomplete="username" />
+      <label>密码</label>
+      <input id="password" type="password" autocomplete="current-password" />
+      <div class="err" id="loginErr"></div>
+      <button class="primary" type="submit" style="width:100%">登录</button>
+    </form>
+  </div>
+
+  <div class="shell" id="app" hidden>
+    <aside>
+      <div class="brand">乐多多<span>首页、祝福、心情、商品、抽奖</span></div>
+      <nav>
+        <button type="button" data-view="home" class="on">首页文案</button>
+        <button type="button" data-view="banners">轮播</button>
+        <button type="button" data-view="steps">步数兑换</button>
+        <button type="button" data-view="blessings">祝福模板</button>
+        <button type="button" data-view="moods">心情标签</button>
+        <button type="button" data-view="goods">限时兑换</button>
+        <button type="button" data-view="coupons">优惠券</button>
+        <button type="button" data-view="checkin">签到乐豆</button>
+        <button type="button" data-view="lottery">抽奖</button>
+        <button type="button" data-view="draws">中奖记录</button>
+      </nav>
+    </aside>
+    <main>
+      <div class="top">
+        <div>
+          <h1 id="title">首页文案</h1>
+          <div class="hint" id="who"></div>
+        </div>
+        <div class="tools">
+          <button class="primary" id="saveBtn" type="button">保存</button>
+          <button class="ghost" id="logoutBtn" type="button">退出</button>
+        </div>
+      </div>
+      <div class="err" id="appErr"></div>
+      <section id="view-home"></section>
+      <section id="view-banners" hidden></section>
+      <section id="view-steps" hidden></section>
+      <section id="view-blessings" hidden></section>
+      <section id="view-moods" hidden></section>
+      <section id="view-goods" hidden></section>
+      <section id="view-coupons" hidden></section>
+      <section id="view-checkin" hidden></section>
+      <section id="view-lottery" hidden></section>
+      <section id="view-draws" hidden></section>
+    </main>
+  </div>
+  <script>
+    const TOKEN_KEY = 'qmyx_cms_token'
+    const titles = {
+      home: '首页文案', banners: '轮播', steps: '步数兑换', blessings: '祝福模板', moods: '心情标签',
+      goods: '限时兑换', coupons: '优惠券', checkin: '签到乐豆', lottery: '抽奖', draws: '中奖记录'
+    }
+    const homeFields = [
+      ['brandMark', '搜索旁的字'],
+      ['pointsName', '积分名称'],
+      ['welcomePoints', '新用户见面礼'],
+      ['searchPlaceholder', '搜索提示'],
+      ['couponEntry', '领券入口'],
+      ['couponEntryDesc', '领券说明'],
+      ['checkinEntry', '签到入口'],
+      ['exchangeEntry', '兑换入口'],
+      ['lotteryEntry', '抽奖入口'],
+      ['lotteryEntryDesc', '抽奖说明'],
+      ['couponTitle', '券区标题'],
+      ['stepsTitle', '步数标题'],
+      ['stepsHint', '步数说明'],
+      ['checkinTitle', '签到标题'],
+      ['checkinSub', '签到副文案'],
+      ['checkinCardTitle', '签到卡片标题'],
+      ['checkinRule', '签到规则'],
+      ['saleTitle', '兑换区标题'],
+      ['couponIntro', '券页说明'],
+      ['exchangeMenu', '我的页兑换说明'],
+      ['mineNote', '我的页底部说明'],
+      ['ordersEmpty', '订单空状态']
+    ]
+    let doc = null
+    let view = 'home'
+
+    function token() { return localStorage.getItem(TOKEN_KEY) || '' }
+    async function api(path, method, body) {
+      const res = await fetch(path, {
+        method: method || 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token()
+        },
+        body: body ? JSON.stringify(body) : undefined
+      })
+      const json = await res.json().catch(() => ({}))
+      if (res.status === 401) {
+        localStorage.removeItem(TOKEN_KEY)
+        showLogin()
+        throw new Error(json.msg || '请重新登录')
+      }
+      if (!res.ok || json.code) throw new Error(json.msg || '请求失败')
+      return json.data
+    }
+
+    function showLogin() {
+      document.getElementById('loginView').hidden = false
+      document.getElementById('app').hidden = true
+    }
+    function showApp() {
+      document.getElementById('loginView').hidden = true
+      document.getElementById('app').hidden = false
+    }
+
+    function field(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+    }
+
+    function renderHome() {
+      const rows = homeFields.map(([key, label]) => `
+        <label>${label}</label>
+        <input data-home="${key}" value="${field(doc.home[key])}" />`).join('')
+      document.getElementById('view-home').innerHTML = `<div class="card">${rows}</div>`
+    }
+
+    function renderBanners() {
+      const rows = doc.banners.map((item, index) => `
+        <tr>
+          <td><input data-b="${index}" data-k="kicker" value="${field(item.kicker)}" /></td>
+          <td><input data-b="${index}" data-k="title" value="${field(item.title)}" /></td>
+          <td><input data-b="${index}" data-k="sub" value="${field(item.sub)}" /></td>
+          <td>
+            <select data-b="${index}" data-k="theme">
+              ${['gold', 'red', 'ink'].map((theme) => `<option ${item.theme === theme ? 'selected' : ''}>${theme}</option>`).join('')}
+            </select>
+          </td>
+          <td><input data-b="${index}" data-k="url" value="${field(item.url)}" /></td>
+          <td><button class="danger" type="button" data-del-b="${index}">删除</button></td>
+        </tr>`).join('')
+      document.getElementById('view-banners').innerHTML = `
+        <p class="hint">链接填小程序页面路径，例如 /pages/checkin/checkin。颜色 gold / red / ink。</p>
+        <table><thead><tr><th>角标</th><th>标题</th><th>副标题</th><th>颜色</th><th>跳转</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="tools"><button class="ghost" type="button" id="addBanner">加一条轮播</button></div>`
+    }
+
+    function renderSteps() {
+      const rows = doc.steps.map((item, index) => `
+        <tr>
+          <td><input data-s="${index}" data-k="steps" type="number" value="${item.steps}" /></td>
+          <td><input data-s="${index}" data-k="gain" type="number" value="${item.gain}" /></td>
+          <td><button class="danger" type="button" data-del-s="${index}">删除</button></td>
+        </tr>`).join('')
+      document.getElementById('view-steps').innerHTML = `
+        <table><thead><tr><th>步数</th><th>乐豆</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="tools"><button class="ghost" type="button" id="addStep">加一档</button></div>`
+    }
+
+    function renderBlessings() {
+      const themes = ['dawn', 'sun', 'night', 'rose', 'term', 'fest', 'birth', 'gift']
+      const rows = doc.blessings.map((item, index) => `
+        <tr>
+          <td><input data-bl="${index}" data-k="cat" value="${field(item.cat)}" /></td>
+          <td><input data-bl="${index}" data-k="kicker" value="${field(item.kicker)}" /></td>
+          <td><input data-bl="${index}" data-k="title" value="${field(item.title)}" /></td>
+          <td><select data-bl="${index}" data-k="theme">${themes.map((theme) => `<option ${item.theme === theme ? 'selected' : ''}>${theme}</option>`).join('')}</select></td>
+          <td><textarea data-bl="${index}" data-k="lines">${field(item.lines.join('\n'))}</textarea></td>
+          <td><button class="danger" type="button" data-del-bl="${index}">删除</button></td>
+        </tr>`).join('')
+      document.getElementById('view-blessings').innerHTML = `
+        <p class="hint">文案一行一句，卡片上可以切换。分类会变成祝福页的筛选项。</p>
+        <table><thead><tr><th>分类</th><th>角标</th><th>标题</th><th>配色</th><th>句子</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="tools"><button class="ghost" type="button" id="addBless">加一条祝福</button></div>`
+    }
+
+    function renderMoods() {
+      const rows = doc.moods.map((item, index) => `
+        <tr>
+          <td><input data-m="${index}" data-k="id" value="${field(item.id)}" /></td>
+          <td><input data-m="${index}" data-k="name" value="${field(item.name)}" /></td>
+          <td><input data-m="${index}" data-k="color" value="${field(item.color)}" /></td>
+          <td><button class="danger" type="button" data-del-m="${index}">删除</button></td>
+        </tr>`).join('')
+      document.getElementById('view-moods').innerHTML = `
+        <p class="hint">颜色填 #RRGGBB。改编号后，以前用旧编号记下的心情仍按旧编号筛选。</p>
+        <table><thead><tr><th>编号</th><th>名称</th><th>颜色</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="tools"><button class="ghost" type="button" id="addMood">加一个标签</button></div>`
+    }
+
+    function renderGoods() {
+      const rows = doc.goods.map((item, index) => `
+        <tr>
+          <td><input data-g="${index}" data-k="id" value="${field(item.id)}" /></td>
+          <td><input data-g="${index}" data-k="name" value="${field(item.name)}" /></td>
+          <td><input data-g="${index}" data-k="spec" value="${field(item.spec)}" /></td>
+          <td><input data-g="${index}" data-k="points" type="number" value="${item.points}" /></td>
+          <td><input data-g="${index}" data-k="listPoints" type="number" value="${item.listPoints}" /></td>
+          <td><input data-g="${index}" data-k="stock" type="number" value="${item.stock}" /></td>
+          <td><input data-g="${index}" data-k="cycleHours" type="number" value="${item.cycleHours}" /></td>
+          <td>
+            <select data-g="${index}" data-k="cover">
+              ${['paper', 'wipe', 'towel', 'kitchen'].map((cover) => `<option ${item.cover === cover ? 'selected' : ''}>${cover}</option>`).join('')}
+            </select>
+          </td>
+          <td><button class="danger" type="button" data-del-g="${index}">删除</button></td>
+        </tr>`).join('')
+      document.getElementById('view-goods').innerHTML = `
+        <table>
+          <thead><tr><th>编号</th><th>名称</th><th>规格</th><th>乐豆</th><th>原价</th><th>库存</th><th>周期小时</th><th>封面</th><th></th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="tools"><button class="ghost" type="button" id="addGoods">加一件商品</button></div>`
+    }
+
+    function renderCoupons() {
+      const rows = doc.coupons.map((item, index) => `
+        <tr>
+          <td><input data-c="${index}" data-k="id" value="${field(item.id)}" /></td>
+          <td><input data-c="${index}" data-k="name" value="${field(item.name)}" /></td>
+          <td><input data-c="${index}" data-k="off" type="number" value="${item.off}" /></td>
+          <td><input data-c="${index}" data-k="min" type="number" value="${item.min}" /></td>
+          <td><input data-c="${index}" data-k="scopeText" value="${field(item.scopeText)}" /></td>
+          <td><input data-c="${index}" data-k="goods" value="${field((item.goods || []).join(','))}" /></td>
+          <td><button class="danger" type="button" data-del-c="${index}">删除</button></td>
+        </tr>`).join('')
+      document.getElementById('view-coupons').innerHTML = `
+        <p class="hint">适用商品填编号，用英文逗号隔开。留空表示全场。</p>
+        <table>
+          <thead><tr><th>编号</th><th>名称</th><th>减免</th><th>门槛</th><th>说明</th><th>适用商品</th><th></th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="tools"><button class="ghost" type="button" id="addCoupon">加一张券</button></div>`
+    }
+
+    function renderCheckin() {
+      document.getElementById('view-checkin').innerHTML = `
+        <div class="card">
+          <p class="hint">按连续签到的天数依次发放，用英文逗号隔开。断签后从第一档重新算。</p>
+          <label>每日乐豆</label>
+          <input id="gains" value="${field(doc.checkinGains.join(','))}" />
+        </div>`
+    }
+
+    function renderLottery() {
+      const lottery = doc.lottery
+      const rows = lottery.prizes.map((item, index) => `
+        <tr>
+          <td><input data-p="${index}" data-k="name" value="${field(item.name)}" /></td>
+          <td>
+            <select data-p="${index}" data-k="type">
+              <option value="points" ${item.type === 'points' ? 'selected' : ''}>乐豆</option>
+              <option value="goods" ${item.type === 'goods' ? 'selected' : ''}>实物</option>
+              <option value="empty" ${item.type === 'empty' ? 'selected' : ''}>谢谢参与</option>
+            </select>
+          </td>
+          <td><input data-p="${index}" data-k="value" type="number" value="${item.value}" /></td>
+          <td><input data-p="${index}" data-k="goodsId" value="${field(item.goodsId || '')}" /></td>
+          <td><input data-p="${index}" data-k="weight" type="number" value="${item.weight}" /></td>
+          <td><input data-p="${index}" data-k="stock" type="number" value="${item.stock}" /></td>
+          <td>
+            <select data-p="${index}" data-k="status">
+              <option value="on" ${item.status !== 'off' ? 'selected' : ''}>上架</option>
+              <option value="off" ${item.status === 'off' ? 'selected' : ''}>下架</option>
+            </select>
+          </td>
+          <td><button class="danger" type="button" data-del-p="${index}">删除</button></td>
+        </tr>`).join('')
+      document.getElementById('view-lottery').innerHTML = `
+        <div class="grid-2">
+          <div><label>每次消耗乐豆</label><input id="lotteryCost" type="number" value="${lottery.cost}" /></div>
+          <div><label>每日次数</label><input id="lotteryLimit" type="number" value="${lottery.dailyLimit}" /></div>
+          <div><label>标题</label><input id="lotteryTitle" value="${field(lottery.title)}" /></div>
+        </div>
+        <p class="hint">权重越大越容易中。库存 -1 表示不限；0 表示抽完。实物请填商品编号。谢谢参与不发奖。</p>
+        <table>
+          <thead><tr><th>名称</th><th>类型</th><th>乐豆面值</th><th>商品编号</th><th>权重</th><th>库存</th><th>状态</th><th></th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="tools"><button class="ghost" type="button" id="addPrize">加一个奖</button></div>`
+    }
+
+    async function renderDraws() {
+      const data = await api('/api/traffic/v1/admin/ldd/draws?limit=50')
+      const rows = (data.list || []).map((item) => `
+        <tr>
+          <td>${item.created_at || ''}</td>
+          <td>${item.client_id}</td>
+          <td>${item.prize_name}</td>
+          <td>${item.prize_type}</td>
+          <td>${item.prize_value}</td>
+        </tr>`).join('')
+      document.getElementById('view-draws').innerHTML = `
+        <table>
+          <thead><tr><th>时间</th><th>用户</th><th>奖品</th><th>类型</th><th>面值</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="5">还没有人抽过</td></tr>'}</tbody>
+        </table>`
+    }
+
+    function render() {
+      document.getElementById('title').textContent = titles[view]
+      document.querySelectorAll('nav button').forEach((btn) => {
+        btn.classList.toggle('on', btn.dataset.view === view)
+      })
+      ;['home', 'banners', 'steps', 'blessings', 'moods', 'goods', 'coupons', 'checkin', 'lottery', 'draws'].forEach((name) => {
+        document.getElementById('view-' + name).hidden = name !== view
+      })
+      document.getElementById('saveBtn').hidden = view === 'draws'
+      if (view === 'home') renderHome()
+      if (view === 'banners') renderBanners()
+      if (view === 'steps') renderSteps()
+      if (view === 'blessings') renderBlessings()
+      if (view === 'moods') renderMoods()
+      if (view === 'goods') renderGoods()
+      if (view === 'coupons') renderCoupons()
+      if (view === 'checkin') renderCheckin()
+      if (view === 'lottery') renderLottery()
+      if (view === 'draws') renderDraws().catch((err) => { document.getElementById('appErr').textContent = err.message })
+    }
+
+    function readTable() {
+      document.querySelectorAll('[data-home]').forEach((input) => {
+        doc.home[input.dataset.home] = input.value
+      })
+      document.querySelectorAll('[data-b]').forEach((input) => {
+        doc.banners[Number(input.dataset.b)][input.dataset.k] = input.value
+      })
+      document.querySelectorAll('[data-s]').forEach((input) => {
+        doc.steps[Number(input.dataset.s)][input.dataset.k] = input.value
+      })
+      document.querySelectorAll('[data-bl]').forEach((input) => {
+        const item = doc.blessings[Number(input.dataset.bl)]
+        if (input.dataset.k === 'lines') item.lines = input.value.split('\n')
+        else item[input.dataset.k] = input.value
+      })
+      document.querySelectorAll('[data-m]').forEach((input) => {
+        doc.moods[Number(input.dataset.m)][input.dataset.k] = input.value
+      })
+      document.querySelectorAll('[data-g]').forEach((input) => {
+        const item = doc.goods[Number(input.dataset.g)]
+        item[input.dataset.k] = input.value
+      })
+      document.querySelectorAll('[data-c]').forEach((input) => {
+        const item = doc.coupons[Number(input.dataset.c)]
+        if (input.dataset.k === 'goods') item.goods = input.value.split(',').map((s) => s.trim()).filter(Boolean)
+        else item[input.dataset.k] = input.value
+      })
+      const gains = document.getElementById('gains')
+      if (gains) doc.checkinGains = gains.value.split(',').map((s) => Number(s.trim())).filter((n) => n > 0)
+      const cost = document.getElementById('lotteryCost')
+      if (cost) {
+        doc.lottery.cost = Number(cost.value)
+        doc.lottery.dailyLimit = Number(document.getElementById('lotteryLimit').value)
+        doc.lottery.title = document.getElementById('lotteryTitle').value
+      }
+      document.querySelectorAll('[data-p]').forEach((input) => {
+        const item = doc.lottery.prizes[Number(input.dataset.p)]
+        item[input.dataset.k] = input.value
+      })
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (event) => {
+      event.preventDefault()
+      document.getElementById('loginErr').textContent = ''
+      try {
+        const res = await fetch('/api/traffic/v1/admin/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value
+          })
+        })
+        const json = await res.json()
+        if (!res.ok || json.code) throw new Error(json.msg || '登录失败')
+        localStorage.setItem(TOKEN_KEY, json.data.token)
+        document.getElementById('who').textContent = (json.data.admin && json.data.admin.username) || ''
+        await boot()
+      } catch (err) {
+        document.getElementById('loginErr').textContent = err.message
+      }
+    })
+
+    document.body.addEventListener('click', (event) => {
+      const nav = event.target.closest('nav button')
+      if (nav) {
+        readTable()
+        view = nav.dataset.view
+        document.getElementById('appErr').textContent = ''
+        render()
+        return
+      }
+      if (event.target.id === 'addBanner') {
+        readTable()
+        doc.banners.push({ id: 'b' + Date.now().toString(36), kicker: '新', title: '新轮播', sub: '', theme: 'red', url: '/pages/home/home' })
+        render()
+      }
+      if (event.target.id === 'addStep') {
+        readTable()
+        doc.steps.push({ steps: 1000, gain: 5 })
+        render()
+      }
+      if (event.target.id === 'addBless') {
+        readTable()
+        doc.blessings.push({ id: 'bl' + Date.now().toString(36), cat: '节日', kicker: '问候', title: '新祝福', theme: 'dawn', lines: ['写一句祝福。'] })
+        render()
+      }
+      if (event.target.id === 'addMood') {
+        readTable()
+        doc.moods.push({ id: 'm' + Date.now().toString(36), name: '新心情', color: '#F5F6F8' })
+        render()
+      }
+      if (event.target.dataset.delB != null) { readTable(); doc.banners.splice(Number(event.target.dataset.delB), 1); render() }
+      if (event.target.dataset.delS != null) { readTable(); doc.steps.splice(Number(event.target.dataset.delS), 1); render() }
+      if (event.target.dataset.delBl != null) { readTable(); doc.blessings.splice(Number(event.target.dataset.delBl), 1); render() }
+      if (event.target.dataset.delM != null) { readTable(); doc.moods.splice(Number(event.target.dataset.delM), 1); render() }
+      if (event.target.id === 'addGoods') {
+        readTable()
+        doc.goods.push({ id: 'g' + Date.now().toString(36), name: '新商品', spec: '', points: 100, listPoints: 120, cover: 'paper', stock: 10, cycleHours: 24, scope: 'paper' })
+        render()
+      }
+      if (event.target.id === 'addCoupon') {
+        readTable()
+        doc.coupons.push({ id: 'c' + Date.now().toString(36), name: '新券', off: 10, min: 100, scopeText: '全场日用品', goods: [] })
+        render()
+      }
+      if (event.target.id === 'addPrize') {
+        readTable()
+        doc.lottery.prizes.push({ id: 'lp' + Date.now().toString(36), name: '新奖品', type: 'points', value: 5, goodsId: '', weight: 10, stock: -1, status: 'on' })
+        render()
+      }
+      if (event.target.dataset.delG != null) {
+        readTable()
+        doc.goods.splice(Number(event.target.dataset.delG), 1)
+        render()
+      }
+      if (event.target.dataset.delC != null) {
+        readTable()
+        doc.coupons.splice(Number(event.target.dataset.delC), 1)
+        render()
+      }
+      if (event.target.dataset.delP != null) {
+        readTable()
+        doc.lottery.prizes.splice(Number(event.target.dataset.delP), 1)
+        render()
+      }
+    })
+
+    document.getElementById('saveBtn').addEventListener('click', async () => {
+      readTable()
+      document.getElementById('appErr').textContent = ''
+      try {
+        const data = await api('/api/traffic/v1/admin/ldd', 'PUT', doc)
+        doc = data.doc
+        render()
+        document.getElementById('appErr').textContent = '已保存'
+      } catch (err) {
+        document.getElementById('appErr').textContent = err.message
+      }
+    })
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      try { await api('/api/traffic/v1/admin/auth/logout', 'POST', {}) } catch (_) {}
+      localStorage.removeItem(TOKEN_KEY)
+      showLogin()
+    })
+
+    async function boot() {
+      const data = await api('/api/traffic/v1/admin/ldd')
+      doc = data.doc
+      showApp()
+      render()
+    }
+
+    if (token()) boot().catch(() => showLogin())
+  </script>
+</body>
+</html>
