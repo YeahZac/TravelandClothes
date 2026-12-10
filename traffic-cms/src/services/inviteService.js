@@ -334,6 +334,11 @@ function onInviteeCheckin(inviteeId) {
     `UPDATE invite_event SET status='confirmed', confirmed_at=? WHERE id=?`
   ).run(now, ev.id)
 
+  // 校园合伙人：首签确认后幂等记推广应得（沿用 inviter 树，不另建图谱）
+  try {
+    require('./promoterService').recordEarnForInvitee(inviteeId, { confirmedAt: now })
+  } catch (_) {}
+
   const count = validInviteCount(ev.inviter_id)
   const alreadyTiers = d
     .prepare(`SELECT tier_need FROM invite_reward_hold WHERE user_id=?`)
