@@ -1,0 +1,9 @@
+# Cloudflare Workers Builds · service name must match dashboard: travelandclothes
+# 本仓库业务主站在微信云托管 traffic-cms；此处仅提供可部署的 Worker 入口，避免 Git 集成构建秒失败。
+name = "travelandclothes"
+main = "workers/index.js"
+compatibility_date = "2024-12-01"
+workers_dev = true
+
+[observability]
+enabled = false

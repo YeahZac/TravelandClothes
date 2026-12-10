@@ -1174,6 +1174,15 @@ function getUserDetail(id, { tab = 'overview', page = 1, pageSize = 20, directio
     settlements = require('./promoterService').listSettlements({ userId: uid, page: 1, pageSize: 20 })
   } catch (_) {}
 
+  let validInviteDaily = { list: [], totalValid: 0 }
+  let partnerDownlines = { l1: [], l2: [], l1Count: 0, l2Count: 0 }
+  try {
+    validInviteDaily = require('./promoterService').listValidInviteDaily(uid, { days: 30 })
+  } catch (_) {}
+  try {
+    partnerDownlines = require('./promoterService').listPartnerDownlines(uid)
+  } catch (_) {}
+
   const profile = {
     id: u.id,
     nickName: String(u.nick_name || '').trim(),
@@ -1195,6 +1204,7 @@ function getUserDetail(id, { tab = 'overview', page = 1, pageSize = 20, directio
     inviter,
     promoter,
     isPromoter: !!(promoter && promoter.status === 'on'),
+    isCampusPartner: !!(promoter && promoter.status === 'on'),
     riskFlag: Number(u.risk_flag || 0) > 0 || !!(risk && risk.riskFlag),
     riskScore: risk ? Number(risk.score || 0) : Number(u.risk_score || 0),
     riskLevel: (risk && risk.level) || u.risk_level || 'clean',
@@ -1207,6 +1217,9 @@ function getUserDetail(id, { tab = 'overview', page = 1, pageSize = 20, directio
     counts,
     energyStats,
     settlements: settlements.list || [],
+    validInviteDaily: validInviteDaily.list || [],
+    validInviteDailyTotal: Number(validInviteDaily.totalValid || counts.validInvitees || 0),
+    partnerDownlines,
   }
 
   const pg = Math.max(1, Number(page) || 1)

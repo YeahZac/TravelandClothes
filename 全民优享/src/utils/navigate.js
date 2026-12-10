@@ -20,6 +20,7 @@ const AUTH_PAGE_PREFIXES = [
   '/pages/steps/',
   '/pages/flash/',
   '/pages/invite/',
+  '/pages/ambassador/',
   '/pages/friends/',
   '/pages/order/',
   '/pages/address/',

@@ -1,0 +1,14 @@
+{
+  "name": "travelandclothes",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Cloudflare Workers stub + monorepo root (business API lives in traffic-cms)",
+  "scripts": {
+    "build": "node -e \"require('fs').accessSync('workers/index.js'); console.log('workers stub ok')\"",
+    "deploy": "wrangler deploy",
+    "cf-typegen": "wrangler types"
+  },
+  "devDependencies": {
+    "wrangler": "^3.114.0"
+  }
+}

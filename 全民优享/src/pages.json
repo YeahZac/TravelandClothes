@@ -416,6 +416,15 @@
       }
     },
     {
+      "path": "pages/ambassador/index",
+      "style": {
+        "navigationBarTitleText": "推广大使",
+        "navigationBarBackgroundColor": "#FBF8F4",
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
       "path": "pages/friends/index",
       "style": {
         "navigationBarTitleText": "好友能量",
