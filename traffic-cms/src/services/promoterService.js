@@ -121,7 +121,8 @@ function mapUserBrief(u) {
 function mapPromoterRow(row, user) {
   const brief = mapUserBrief(user) || { id: row.user_id }
   const unitPriceCent = clampCent(row.unit_price_cent)
-  const l1 = clampPct(row.l1_commission_pct)
+  /** 一级（直属）产品固定 100%；库内旧值读写时一律按 100 对外 */
+  const l1 = 100
   const l2 = clampPct(row.l2_commission_pct)
   return {
     userId: Number(row.user_id),
@@ -311,10 +312,6 @@ function upsertPromoter(body = {}) {
   const note = String(body.note || '').trim().slice(0, 512)
   const status = body.status === 'off' ? 'off' : 'on'
   const parsedUnit = parseUnitPriceCent(body)
-  const hasL1 =
-    body.l1CommissionPct != null ||
-    body.l1_commission_pct != null ||
-    body.commissionL1Pct != null
   const hasL2 =
     body.l2CommissionPct != null ||
     body.l2_commission_pct != null ||
@@ -324,15 +321,8 @@ function upsertPromoter(body = {}) {
     body.partner_tier != null ||
     body.isL1Partner != null ||
     body.is_l1_partner != null
-  const l1 = hasL1
-    ? clampPct(
-        body.l1CommissionPct != null
-          ? body.l1CommissionPct
-          : body.l1_commission_pct != null
-            ? body.l1_commission_pct
-            : body.commissionL1Pct
-      )
-    : null
+  // 产品规则：一级（直属）固定 100%，运营只需配二级抽佣；忽略客户端传入的 L1
+  const l1Pct = 100
   const l2 = hasL2
     ? clampPct(
         body.l2CommissionPct != null
@@ -342,9 +332,6 @@ function upsertPromoter(body = {}) {
             : body.commissionL2Pct
       )
     : null
-  if (l1 != null && l2 != null && l1 + l2 > 100) {
-    return { ok: false, msg: '一级+二级佣金比例合计不能超过 100%' }
-  }
   let tierIn = null
   if (hasTier) {
     if (body.isL1Partner === true || body.isL1Partner === 1 || body.isL1Partner === '1' || body.is_l1_partner) {
@@ -357,11 +344,10 @@ function upsertPromoter(body = {}) {
   }
   const exists = d.prepare(`SELECT * FROM user_promoter WHERE user_id=?`).get(uid)
   const unitPriceCent = parsedUnit != null ? parsedUnit : clampCent(exists && exists.unit_price_cent)
-  const l1Pct = l1 != null ? l1 : clampPct(exists && exists.l1_commission_pct)
   const l2Pct = l2 != null ? l2 : clampPct(exists && exists.l2_commission_pct)
   const partnerTier = tierIn != null ? tierIn : normalizePartnerTier(exists && exists.partner_tier)
-  if (l1Pct + l2Pct > 100) {
-    return { ok: false, msg: '一级+二级佣金比例合计不能超过 100%' }
+  if (l2Pct > 100) {
+    return { ok: false, msg: '二级下线佣金比例不能超过 100%' }
   }
   // 允许已被邀请的用户标记为一级合伙人；不改 inviter_id，只改归因层
   if (exists) {

@@ -1031,7 +1031,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-hide-portal-2depth</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-l2-only-commission</div>
   </aside>
 
   <div class="workspace">
@@ -2761,12 +2761,11 @@
         <div class="card">
           <h2>校园合伙人</h2>
           <p class="hint">
-            将已注册用户标记为「校园合伙人」，配置推广单价（=有效单价）、至多两层下线佣金比例，并备注姓名 / 学校等。
-            <strong>仅启用中的校园合伙人计佣</strong>：未绑定或已停用 → ¥0；纯邀请关系不产生可提现。
-            <strong>归因硬顶 2 层</strong>：相对根节点 A→B = L1，B→C = L2；C 再往下不计（无 L3）。
-            可勾选「一级合伙人」标记：即使已被人邀请也可标记；对其邀请人不按二级计，且打断上级 L2 展开。
-            招募下线仍走小程序邀请码；有效用户 = 受邀人已首签（invite confirmed）。用户列表可筛 / 可见「校园合伙人」角标。
-            小程序已关闭推广大使数据门户（可保留头像角标）；分成与结算仅本运营台。
+            将已注册用户标记为「校园合伙人」，配置推广单价（=有效单价）与二级抽佣比例，并备注姓名 / 学校等。
+            <strong>一级（直属）默认 100%</strong>：合伙人拿自己直邀有效用户的全额单价，表单不再填写一级比例。
+            <strong>二级抽佣</strong>：仅需配置「二级下线佣金%」（经 L1 再邀的一层，≤100）。
+            <strong>仅启用中的校园合伙人计佣</strong>；归因硬顶 2 层（A→B=L1，B→C=L2）。
+            可勾选「一级合伙人」标记打断上级 L2。小程序已关数据门户；分成与结算仅本运营台。
           </p>
           <div class="toolbar">
             <input id="pmSearchQ" placeholder="昵称 / 用户ID / openid / 邀请码" style="min-width:280px" />
@@ -2789,12 +2788,12 @@
               <input id="pmUnitPriceYuan" type="number" min="0" step="0.01" placeholder="如 5.00；仅合伙人：有效直邀人数×单价" />
             </div>
             <div>
-              <label for="pmL1Pct">一级下线佣金（%）</label>
-              <input id="pmL1Pct" type="number" min="0" max="100" step="0.01" placeholder="仅运营台可配；C端只读" />
+              <label>一级（直属）佣金</label>
+              <p class="hint" style="margin:6px 0 0">固定 100%（直邀有效用户 × 有效单价全额归该合伙人；无需填写）</p>
             </div>
             <div>
               <label for="pmL2Pct">二级下线佣金（%）</label>
-              <input id="pmL2Pct" type="number" min="0" max="100" step="0.01" placeholder="仅运营台；L1+L2≤100" />
+              <input id="pmL2Pct" type="number" min="0" max="100" step="0.01" placeholder="如 10；仅二级可配，0–100" />
             </div>
             <div>
               <label>状态</label>
@@ -6783,7 +6782,7 @@
         ? `<div class="muted">合伙人：${esc(pm.partnerTierLabel || (pm.isL1Partner ? '一级合伙人' : '校园合伙人'))}
             · ${esc([pm.realName, pm.region, pm.school, pm.campus].filter(Boolean).join(' · ') || '已绑定')}
             · 有效单价 ¥${Number(pm.effectiveUnitPriceYuan != null ? pm.effectiveUnitPriceYuan : pm.unitPriceYuan || 0).toFixed(2)}/人
-            · 佣金 L1 ${Number(pm.l1CommissionPct || 0)}% / L2 ${Number(pm.l2CommissionPct || 0)}%
+            · 佣金 一级固定 100% / 二级 ${Number(pm.l2CommissionPct || 0)}%
             ${pm.note ? ` · 备注 ${esc(pm.note)}` : ''}</div>`
         : ''
       const riskLine =
@@ -12126,8 +12125,6 @@
               : ''
       document.getElementById('pmUnitPriceYuan').value =
         unitYuan === '' || unitYuan == null ? '' : String(unitYuan)
-      document.getElementById('pmL1Pct').value =
-        item && item.l1CommissionPct != null ? String(item.l1CommissionPct) : ''
       document.getElementById('pmL2Pct').value =
         item && item.l2CommissionPct != null ? String(item.l2CommissionPct) : ''
       const l1El = document.getElementById('pmIsL1Partner')
@@ -12170,7 +12167,7 @@
                 ${p.note ? `<div class="muted">${esc(p.note)}</div>` : ''}
               </td>
               <td>¥${Number(p.effectiveUnitPriceYuan != null ? p.effectiveUnitPriceYuan : p.unitPriceYuan || 0).toFixed(2)}</td>
-              <td>${Number(p.l1CommissionPct || 0)}% / ${Number(p.l2CommissionPct || 0)}%</td>
+              <td>一级 100% / 二级 ${Number(p.l2CommissionPct || 0)}%</td>
               <td>${Number(p.inviteCount || 0)} 人
                 <div class="muted">有效 ${Number(p.validInviteCount || 0)}</div>
               </td>
@@ -12459,9 +12456,8 @@
     document.getElementById('btnPmSave').onclick = async () => {
       const uid = pmState.editingUserId
       if (!uid) return toast('请先选择用户')
-      const l1 = Number(document.getElementById('pmL1Pct').value || 0)
       const l2 = Number(document.getElementById('pmL2Pct').value || 0)
-      if (l1 + l2 > 100) return toast('一级+二级佣金合计不能超过 100%')
+      if (!Number.isFinite(l2) || l2 < 0 || l2 > 100) return toast('二级下线佣金须在 0–100%')
       const body = {
         userId: uid,
         realName: document.getElementById('pmRealName').value || '',
@@ -12471,7 +12467,8 @@
         note: document.getElementById('pmNote').value || '',
         status: document.getElementById('pmStatus').value || 'on',
         unitPriceYuan: Number(document.getElementById('pmUnitPriceYuan').value || 0),
-        l1CommissionPct: l1,
+        /** 一级固定 100%；运营只配二级 */
+        l1CommissionPct: 100,
         l2CommissionPct: l2,
         isL1Partner: !!(document.getElementById('pmIsL1Partner') || {}).checked,
         partnerTier: (document.getElementById('pmIsL1Partner') || {}).checked ? 'l1' : '',
