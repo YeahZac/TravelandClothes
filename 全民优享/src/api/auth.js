@@ -141,6 +141,14 @@ export function applyAuthSession(data) {
       inviteCode: data.user.inviteCode,
       frozenInviteReward: data.user.frozenInviteReward || 0,
       validInviteCount: (data.invite && data.invite.validInviteCount) || 0,
+      /** 仅接受服务端 /me 字段，勿用本地伪造 */
+      isCampusPartner: !!(
+        data.user.isCampusPartner === true ||
+        data.isCampusPartner === true
+      ),
+      isL1Partner: !!(data.user.isL1Partner === true || data.isL1Partner === true),
+      partnerTier: data.user.partnerTier || data.partnerTier || '',
+      partnerTierLabel: data.user.partnerTierLabel || data.partnerTierLabel || '',
       loggedIn: true,
     })
   }

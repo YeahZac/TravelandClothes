@@ -1726,23 +1726,17 @@ app.get(
   })
 )
 
+/** C 端分成只读：一律拒绝写入（比例仅运营台可配） */
 app.put(
   '/api/traffic/v1/promoter/commission',
   wrap(async (req, res) => {
     const uid = await requireUserAsync(req, res)
     if (!uid) return
-    const body = req.body || {}
-    const pct =
-      body.downlineCommissionPct != null
-        ? body.downlineCommissionPct
-        : body.l1CommissionPct != null
-          ? body.l1CommissionPct
-          : body.pct
     try {
       const r = await dbMod.runSync(() =>
-        require('./services/promoterService').clientSetDownlineCommission(uid, pct)
+        require('./services/promoterService').clientSetDownlineCommission(uid)
       )
-      if (!r.ok) return fail(res, r.code || 400, r.msg || '设置失败')
+      if (!r.ok) return fail(res, r.code || 403, r.msg || '分成比例只读')
       ok(res, r)
     } catch (e) {
       if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')

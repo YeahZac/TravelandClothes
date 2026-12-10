@@ -18,7 +18,19 @@ export function touchAuth() {
 }
 
 function guestUser() {
-  return { ...seedUser, loggedIn: false, energy: 0, points: 0, coins: 0, lotteryChance: 0, stepsToday: 0 }
+  return {
+    ...seedUser,
+    loggedIn: false,
+    energy: 0,
+    points: 0,
+    coins: 0,
+    lotteryChance: 0,
+    stepsToday: 0,
+    isCampusPartner: false,
+    isL1Partner: false,
+    partnerTier: '',
+    partnerTierLabel: '',
+  }
 }
 
 function guestCheckin() {

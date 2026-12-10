@@ -4,14 +4,17 @@
     <view class="hero" :style="{ paddingTop: statusBar + 'px' }">
       <view class="hero-inner">
         <view class="profile" @click="onProfileTap">
-          <view class="avatar">
-            <CmsImage
-              v-if="session.user.avatarUrl"
-              class="avatar-img"
-              :src="session.user.avatarUrl"
-              mode="aspectFill"
-            />
-            <view v-else class="sil" />
+          <view class="avatar-wrap">
+            <view class="avatar">
+              <CmsImage
+                v-if="session.user.avatarUrl"
+                class="avatar-img"
+                :src="session.user.avatarUrl"
+                mode="aspectFill"
+              />
+              <view v-else class="sil" />
+            </view>
+            <text v-if="loggedIn && partnerBadgeText" class="partner-badge">{{ partnerBadgeText }}</text>
           </view>
           <view class="who">
             <view class="name-row">
@@ -265,6 +268,7 @@ const profileIncomplete = computed(() => {
 })
 const canVerifyTicket = ref(false)
 const isCampusPartner = ref(false)
+const partnerBadgeText = ref('')
 const hostOrg = ref(null)
 const myActCount = ref(0)
 
@@ -616,13 +620,38 @@ async function refreshVerifyAccess() {
 async function refreshPromoterAccess() {
   if (!(USE_REMOTE && loggedIn.value)) {
     isCampusPartner.value = false
+    partnerBadgeText.value = ''
     return
   }
   try {
+    // 入口与角标只信服务端 access /me，不读本地伪造 flag
+    const fromMe = !!(session.user && session.user.isCampusPartner)
     const data = await fetchPromoterAccess()
-    isCampusPartner.value = !!(data && (data.allowed || data.isCampusPartner))
+    const allowed = !!(data && (data.allowed || data.isCampusPartner))
+    isCampusPartner.value = allowed
+    if (allowed) {
+      partnerBadgeText.value =
+        (data && data.partnerTierLabel) ||
+        (session.user && session.user.partnerTierLabel) ||
+        (data && data.isL1Partner ? '一级合伙人' : '校园合伙人')
+    } else {
+      partnerBadgeText.value = ''
+      // 纠正本地残留
+      if (session.user) {
+        session.user.isCampusPartner = false
+        session.user.isL1Partner = false
+        session.user.partnerTier = ''
+        session.user.partnerTierLabel = ''
+      }
+    }
+    // /me 与 access 不一致时以 access 为准（门禁）
+    if (fromMe && !allowed) {
+      isCampusPartner.value = false
+      partnerBadgeText.value = ''
+    }
   } catch (_) {
     isCampusPartner.value = false
+    partnerBadgeText.value = ''
   }
 }
 
@@ -662,6 +691,7 @@ async function reloadMine() {
   if (!isLoggedIn() && !session.user.loggedIn) {
     canVerifyTicket.value = false
     isCampusPartner.value = false
+    partnerBadgeText.value = ''
     return
   }
   try {
@@ -681,6 +711,7 @@ onShow(async () => {
   if (!isLoggedIn() && !session.user.loggedIn) {
     canVerifyTicket.value = false
     isCampusPartner.value = false
+    partnerBadgeText.value = ''
     hostOrg.value = null
     myActCount.value = 0
     return
@@ -693,6 +724,7 @@ onShow(async () => {
     } else if (!isLoggedIn()) {
       canVerifyTicket.value = false
       isCampusPartner.value = false
+      partnerBadgeText.value = ''
       hostOrg.value = null
       myActCount.value = 0
       return
@@ -706,6 +738,7 @@ onShow(async () => {
     if (!isLoggedIn() && !session.user.loggedIn) {
       canVerifyTicket.value = false
       isCampusPartner.value = false
+      partnerBadgeText.value = ''
     }
   }
 })
@@ -759,6 +792,13 @@ bindPullRefresh(reloadMine)
   min-height: 132rpx;
   padding: 20rpx 0 32rpx;
 }
+.avatar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+  flex-shrink: 0;
+}
 .avatar {
   position: relative;
   width: 120rpx;
@@ -771,6 +811,17 @@ bindPullRefresh(reloadMine)
   overflow: hidden;
   box-shadow: var(--shadow-soft);
   border: 3rpx solid var(--paper-2);
+}
+.partner-badge {
+  max-width: 160rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #3f3a36;
+  color: #e8c07a;
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
 }
 .avatar-img {
   width: 100%;

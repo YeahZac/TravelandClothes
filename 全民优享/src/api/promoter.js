@@ -11,7 +11,10 @@ export async function fetchPromoterDashboard() {
   return request('/api/traffic/v1/promoter/dashboard')
 }
 
-/** C 端仅一层，服务端上限 15% */
+/**
+ * 已废弃：分成只读，服务端恒 403。
+ * 保留调用以免旧包崩溃；勿在新 UI 使用。
+ */
 export async function apiSetPromoterCommission(pct) {
   return request('/api/traffic/v1/promoter/commission', {
     method: 'PUT',

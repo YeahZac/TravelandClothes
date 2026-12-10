@@ -830,6 +830,15 @@ async function updateProfile(userId, patch = {}) {
 }
 
 function shapeMe(user, wallet, jar, checkin, invite) {
+  let partner = {
+    isCampusPartner: false,
+    isL1Partner: false,
+    partnerTier: '',
+    partnerTierLabel: '',
+  }
+  try {
+    partner = require('./promoterService').partnerIdentity(user.id) || partner
+  } catch (_) {}
   return {
     user: {
       id: user.id,
@@ -845,7 +854,17 @@ function shapeMe(user, wallet, jar, checkin, invite) {
       lastActiveAt: user.last_active_at || '',
       activeCount: Number(user.active_count || 0),
       frozenInviteReward: invite ? invite.frozenEnergy : 0,
+      /** 校园合伙人角标：仅服务端 user_promoter.status=on 为真，勿信客户端伪造 */
+      isCampusPartner: !!partner.isCampusPartner,
+      isL1Partner: !!partner.isL1Partner,
+      partnerTier: partner.partnerTier || '',
+      partnerTierLabel: partner.partnerTierLabel || '',
     },
+    /** 顶层冗余字段，便于小程序 /me 直接读 */
+    isCampusPartner: !!partner.isCampusPartner,
+    isL1Partner: !!partner.isL1Partner,
+    partnerTier: partner.partnerTier || '',
+    partnerTierLabel: partner.partnerTierLabel || '',
     wallet: wallet || null,
     jar: jar ? { stage: jar.stage, liquid: jar.liquid, pending: jar.pending } : null,
     checkin,

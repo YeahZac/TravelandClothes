@@ -94,12 +94,14 @@ async function warmMysqlExtras() {
     unit_price_cent INT NOT NULL DEFAULT 0,
     l1_commission_pct DOUBLE NOT NULL DEFAULT 0,
     l2_commission_pct DOUBLE NOT NULL DEFAULT 0,
+    partner_tier VARCHAR(16) NOT NULL DEFAULT '',
     bound_at VARCHAR(40) NOT NULL DEFAULT '',
     updated_at VARCHAR(40) NOT NULL DEFAULT ''
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
   await addCol('user_promoter', 'unit_price_cent', 'INT NOT NULL DEFAULT 0')
   await addCol('user_promoter', 'l1_commission_pct', 'DOUBLE NOT NULL DEFAULT 0')
   await addCol('user_promoter', 'l2_commission_pct', 'DOUBLE NOT NULL DEFAULT 0')
+  await addCol('user_promoter', 'partner_tier', "VARCHAR(16) NOT NULL DEFAULT ''")
   await run(`CREATE TABLE IF NOT EXISTS promoter_settlement (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,

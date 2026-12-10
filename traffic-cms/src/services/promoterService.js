@@ -5,7 +5,9 @@
  * 约定：
  * - 有效用户 = invite_event.status='confirmed'（受邀人已完成首签）
  * - 推广单价 unit_price_cent = 有效单价（分/人），结算参考金额 = 有效人数 × 单价
- * - 下线佣金至多两层：l1_commission_pct / l2_commission_pct（0–100）
+ * - 下线佣金至多两层：l1_commission_pct / l2_commission_pct（0–100，运营配置；C 端只读）
+ * - partner_tier='l1'：一级合伙人。即使已被人邀请也可标记；对邀请人侧归因时
+ *   不按「二级」计，且其下线不再计入邀请人的 L2（链在此打断）。
  */
 const dbMod = require('../db')
 const mediaUrl = require('../mediaUrl')
@@ -51,6 +53,7 @@ function ensureSchema() {
         unit_price_cent INTEGER NOT NULL DEFAULT 0,
         l1_commission_pct REAL NOT NULL DEFAULT 0,
         l2_commission_pct REAL NOT NULL DEFAULT 0,
+        partner_tier VARCHAR(16) NOT NULL DEFAULT '',
         bound_at VARCHAR(32) NOT NULL DEFAULT '',
         updated_at VARCHAR(32) NOT NULL DEFAULT ''
       )
@@ -69,6 +72,7 @@ function ensureSchema() {
           unit_price_cent INTEGER NOT NULL DEFAULT 0,
           l1_commission_pct REAL NOT NULL DEFAULT 0,
           l2_commission_pct REAL NOT NULL DEFAULT 0,
+          partner_tier TEXT NOT NULL DEFAULT '',
           bound_at TEXT NOT NULL DEFAULT '',
           updated_at TEXT NOT NULL DEFAULT ''
         )
@@ -81,10 +85,19 @@ function ensureSchema() {
     dbMod.addColumnIfMissing(d, 'user_promoter', 'unit_price_cent', 'INT NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0')
     dbMod.addColumnIfMissing(d, 'user_promoter', 'l1_commission_pct', 'DOUBLE NOT NULL DEFAULT 0', 'REAL NOT NULL DEFAULT 0')
     dbMod.addColumnIfMissing(d, 'user_promoter', 'l2_commission_pct', 'DOUBLE NOT NULL DEFAULT 0', 'REAL NOT NULL DEFAULT 0')
+    dbMod.addColumnIfMissing(d, 'user_promoter', 'partner_tier', "VARCHAR(16) NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''")
   } catch (e) {
     console.warn('[promoter] add columns', e && e.message)
   }
   ready = true
+}
+
+function normalizePartnerTier(v) {
+  const s = String(v || '')
+    .trim()
+    .toLowerCase()
+  if (s === 'l1' || s === '1' || s === '一级' || s === '一级合伙人') return 'l1'
+  return ''
 }
 
 function mapUserBrief(u) {
@@ -121,6 +134,9 @@ function mapPromoterRow(row, user) {
     effectiveUnitPriceYuan: Number((unitPriceCent / 100).toFixed(2)),
     l1CommissionPct: l1,
     l2CommissionPct: l2,
+    partnerTier: normalizePartnerTier(row.partner_tier),
+    isL1Partner: normalizePartnerTier(row.partner_tier) === 'l1',
+    partnerTierLabel: normalizePartnerTier(row.partner_tier) === 'l1' ? '一级合伙人' : '校园合伙人',
     boundAt: formatChinaDateTime(row.bound_at) || row.bound_at || '',
     updatedAt: formatChinaDateTime(row.updated_at) || row.updated_at || '',
     user: brief,
@@ -298,6 +314,11 @@ function upsertPromoter(body = {}) {
     body.l2CommissionPct != null ||
     body.l2_commission_pct != null ||
     body.commissionL2Pct != null
+  const hasTier =
+    body.partnerTier != null ||
+    body.partner_tier != null ||
+    body.isL1Partner != null ||
+    body.is_l1_partner != null
   const l1 = hasL1
     ? clampPct(
         body.l1CommissionPct != null
@@ -319,27 +340,39 @@ function upsertPromoter(body = {}) {
   if (l1 != null && l2 != null && l1 + l2 > 100) {
     return { ok: false, msg: '一级+二级佣金比例合计不能超过 100%' }
   }
+  let tierIn = null
+  if (hasTier) {
+    if (body.isL1Partner === true || body.isL1Partner === 1 || body.isL1Partner === '1' || body.is_l1_partner) {
+      tierIn = 'l1'
+    } else if (body.isL1Partner === false || body.isL1Partner === 0 || body.isL1Partner === '0') {
+      tierIn = ''
+    } else {
+      tierIn = normalizePartnerTier(body.partnerTier != null ? body.partnerTier : body.partner_tier)
+    }
+  }
   const exists = d.prepare(`SELECT * FROM user_promoter WHERE user_id=?`).get(uid)
   const unitPriceCent = parsedUnit != null ? parsedUnit : clampCent(exists && exists.unit_price_cent)
   const l1Pct = l1 != null ? l1 : clampPct(exists && exists.l1_commission_pct)
   const l2Pct = l2 != null ? l2 : clampPct(exists && exists.l2_commission_pct)
+  const partnerTier = tierIn != null ? tierIn : normalizePartnerTier(exists && exists.partner_tier)
   if (l1Pct + l2Pct > 100) {
     return { ok: false, msg: '一级+二级佣金比例合计不能超过 100%' }
   }
+  // 允许已被邀请的用户标记为一级合伙人；不改 inviter_id，只改归因层
   if (exists) {
     d.prepare(
       `UPDATE user_promoter
        SET real_name=?, school=?, region=?, campus=?, note=?, status=?,
-           unit_price_cent=?, l1_commission_pct=?, l2_commission_pct=?, updated_at=?
+           unit_price_cent=?, l1_commission_pct=?, l2_commission_pct=?, partner_tier=?, updated_at=?
        WHERE user_id=?`
-    ).run(realName, school, region, campus, note, status, unitPriceCent, l1Pct, l2Pct, t, uid)
+    ).run(realName, school, region, campus, note, status, unitPriceCent, l1Pct, l2Pct, partnerTier, t, uid)
   } else {
     d.prepare(
       `INSERT INTO user_promoter
        (user_id, real_name, school, region, campus, note, status,
-        unit_price_cent, l1_commission_pct, l2_commission_pct, bound_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-    ).run(uid, realName, school, region, campus, note, status, unitPriceCent, l1Pct, l2Pct, t, t)
+        unit_price_cent, l1_commission_pct, l2_commission_pct, partner_tier, bound_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).run(uid, realName, school, region, campus, note, status, unitPriceCent, l1Pct, l2Pct, partnerTier, t, t)
   }
   return { ok: true, item: getByUserId(uid) }
 }
@@ -453,11 +486,18 @@ function listValidInviteDaily(userId, { days = 30 } = {}) {
   }
 }
 
-/** 一级 / 二级合伙人下线（邀请链上亦为校园合伙人的用户） */
+/**
+ * 一级 / 二级合伙人下线（邀请链上亦为校园合伙人的用户）。
+ * 规则：直属邀请且为合伙人 → 一律记为 L1（含「一级合伙人」标记）。
+ * 仅对「非一级合伙人」的 L1 继续下钻其邀请的合伙人作为本用户的 L2；
+ * 被标为一级合伙人的节点打断链，其下线不对上级计 L2。
+ */
 function listPartnerDownlines(userId) {
   ensureSchema()
   const uid = Number(userId)
-  if (!uid) return { l1: [], l2: [], l1Count: 0, l2Count: 0 }
+  if (!uid) {
+    return { l1: [], l2: [], l1Count: 0, l2Count: 0, chainBreakL1Ids: [] }
+  }
   const d = db()
   let l1Ids = []
   try {
@@ -466,7 +506,7 @@ function listPartnerDownlines(userId) {
         `SELECT u.id
          FROM user_account u
          INNER JOIN user_promoter p ON p.user_id=u.id
-         WHERE u.inviter_id=?
+         WHERE u.inviter_id=? AND IFNULL(p.status,'on')='on'
          ORDER BY u.id DESC`
       )
       .all(uid)
@@ -474,21 +514,53 @@ function listPartnerDownlines(userId) {
   } catch (_) {
     l1Ids = []
   }
-  const l1 = l1Ids.map((id) => getByUserId(id)).filter(Boolean)
+  const l1 = l1Ids
+    .map((id) => {
+      const item = getByUserId(id)
+      if (!item) return null
+      return {
+        ...item,
+        attributionLayer: 'L1',
+        attributionNote: item.isL1Partner
+          ? '一级合伙人（不向邀请人计二级；下线不对上级计 L2）'
+          : '直属合伙人下线',
+      }
+    })
+    .filter(Boolean)
+
+  // 只有未标「一级合伙人」的 L1 才继续展开为上级的 L2
+  const expandIds = l1.filter((x) => !x.isL1Partner).map((x) => Number(x.userId))
+  const chainBreakL1Ids = l1.filter((x) => x.isL1Partner).map((x) => Number(x.userId))
   let l2 = []
-  if (l1Ids.length) {
+  if (expandIds.length) {
     try {
-      const placeholders = l1Ids.map(() => '?').join(',')
+      const placeholders = expandIds.map(() => '?').join(',')
       const l2Rows = d
         .prepare(
           `SELECT u.id
            FROM user_account u
            INNER JOIN user_promoter p ON p.user_id=u.id
-           WHERE u.inviter_id IN (${placeholders})
+           WHERE u.inviter_id IN (${placeholders}) AND IFNULL(p.status,'on')='on'
            ORDER BY u.id DESC`
         )
-        .all(...l1Ids)
-      l2 = l2Rows.map((r) => getByUserId(r.id)).filter(Boolean)
+        .all(...expandIds)
+      l2 = l2Rows
+        .map((r) => {
+          const item = getByUserId(r.id)
+          if (!item) return null
+          // 自身若已被标为一级合伙人：对「本根用户」仍可能出现在 L2 位（中间人未打断），
+          // 但对「其邀请人」侧不算二级——展示上标注，且不再向更上层展开（本函数只到 L2）。
+          return {
+            ...item,
+            attributionLayer: item.isL1Partner ? 'L1-override' : 'L2',
+            attributionNote: item.isL1Partner
+              ? '该用户已被标为一级合伙人：对其邀请人不按二级计'
+              : '二级合伙人下线',
+          }
+        })
+        .filter(Boolean)
+        // 对被标一级的节点：从本根的「二级名单」剔除（不按二级计）
+        .filter((x) => !x.isL1Partner)
     } catch (_) {
       l2 = []
     }
@@ -498,6 +570,7 @@ function listPartnerDownlines(userId) {
     l2,
     l1Count: l1.length,
     l2Count: l2.length,
+    chainBreakL1Ids,
   }
 }
 
@@ -619,7 +692,7 @@ const SETTLE_STATUS_LABEL = {
   rejected: '已驳回',
 }
 
-/** C 端大使：下级分成仅一层，上限 15% */
+/** 历史常量：C 端曾可自改一层 ≤15%；现已只读，仅运营台可配 */
 const C_END_COMMISSION_MAX_PCT = 15
 /** 可提现余额须 ≥ 10 元（1000 分）方可申请 */
 const WITHDRAW_MIN_CENT = 1000
@@ -669,6 +742,11 @@ function requireActivePartner(userId) {
   ensureSchema()
   const uid = Number(userId)
   if (!uid) return { ok: false, msg: '未登录', code: 401 }
+  const user = db().prepare(`SELECT id, status FROM user_account WHERE id=?`).get(uid)
+  if (!user) return { ok: false, msg: '用户不存在', code: 401 }
+  if (String(user.status || '') === 'banned') {
+    return { ok: false, msg: '账号已封禁', code: 403 }
+  }
   const row = db().prepare(`SELECT * FROM user_promoter WHERE user_id=?`).get(uid)
   if (!row || row.status !== 'on') {
     return { ok: false, msg: '仅校园合伙人可访问', code: 403 }
@@ -681,11 +759,43 @@ function isCampusPartner(userId) {
   return !!r.ok
 }
 
+/** 轻量身份快照：供 /me 角标等只读展示（不抛错） */
+function partnerIdentity(userId) {
+  ensureSchema()
+  const uid = Number(userId)
+  if (!uid) {
+    return { isCampusPartner: false, isL1Partner: false, partnerTier: '', partnerTierLabel: '' }
+  }
+  try {
+    const user = db().prepare(`SELECT status FROM user_account WHERE id=?`).get(uid)
+    if (!user || String(user.status || '') === 'banned') {
+      return { isCampusPartner: false, isL1Partner: false, partnerTier: '', partnerTierLabel: '' }
+    }
+    const row = db().prepare(`SELECT status, partner_tier FROM user_promoter WHERE user_id=?`).get(uid)
+    if (!row || row.status !== 'on') {
+      return { isCampusPartner: false, isL1Partner: false, partnerTier: '', partnerTierLabel: '' }
+    }
+    const tier = normalizePartnerTier(row.partner_tier)
+    return {
+      isCampusPartner: true,
+      isL1Partner: tier === 'l1',
+      partnerTier: tier,
+      partnerTierLabel: tier === 'l1' ? '一级合伙人' : '校园合伙人',
+    }
+  } catch (_) {
+    return { isCampusPartner: false, isL1Partner: false, partnerTier: '', partnerTierLabel: '' }
+  }
+}
+
 function accessForUser(userId) {
   const r = requireActivePartner(userId)
+  const id = partnerIdentity(userId)
   return {
     allowed: !!r.ok,
     isCampusPartner: !!r.ok,
+    isL1Partner: !!id.isL1Partner,
+    partnerTier: id.partnerTier || '',
+    partnerTierLabel: r.ok ? id.partnerTierLabel || '校园合伙人' : '',
     msg: r.ok ? '' : r.msg || '',
   }
 }
@@ -760,16 +870,33 @@ function walletSnapshot(userId) {
   }
 }
 
-/** C 端大使看板（须为启用中的校园合伙人） */
-function clientDashboard(userId) {
+/** C 端大使看板（须为启用中的校园合伙人）；分成与规则只读 */
+function clientDashboard(userId, { invitePage = 1, invitePageSize = 20, dailyDays = 30 } = {}) {
   const gate = requireActivePartner(userId)
   if (!gate.ok) return gate
   const uid = gate.uid
   const promoter = gate.item
   const today = todayValidStats(uid)
   const wallet = walletSnapshot(uid)
+  const down = listPartnerDownlines(uid)
+  const invitees = listInvitees(uid, { page: invitePage, pageSize: invitePageSize })
+  const daily = listValidInviteDaily(uid, { days: dailyDays })
   const settlements = listSettlements({ userId: uid, page: 1, pageSize: 30 })
   const paidList = (settlements.list || []).filter((x) => x.settled || x.status === 'paid')
+  const validList = Array.isArray(invitees.list)
+    ? invitees.list.map((row) => ({
+        userId: Number(row.id || row.userId || 0),
+        nickName: row.nickName || '',
+        avatarUrl: row.avatarUrl || '',
+        inviteCode: row.inviteCode || '',
+        inviteStatus: row.inviteStatus || row.status || '',
+        inviteStatusLabel: row.inviteStatusLabel || '',
+        confirmed: String(row.inviteStatus || row.status || '') === 'confirmed',
+        boundAt: row.boundAt || row.registeredAt || '',
+        confirmedAt: row.confirmedAt || '',
+        channel: row.channel || '',
+      }))
+    : []
   return {
     ok: true,
     isCampusPartner: true,
@@ -783,21 +910,77 @@ function clientDashboard(userId) {
       unitPriceYuan: promoter.unitPriceYuan,
       effectiveUnitPriceCent: promoter.effectiveUnitPriceCent,
       effectiveUnitPriceYuan: promoter.effectiveUnitPriceYuan,
-      /** C 端可配的下一级分成（一层） */
+      partnerTier: promoter.partnerTier,
+      isL1Partner: !!promoter.isL1Partner,
+      partnerTierLabel: promoter.partnerTierLabel,
+      /** 分成只读：对应运营配置的 L1 */
       downlineCommissionPct: Number(promoter.l1CommissionPct || 0),
       l1CommissionPct: Number(promoter.l1CommissionPct || 0),
-      /** 运营可配的二层（C 端只读展示，不可改） */
       l2CommissionPct: Number(promoter.l2CommissionPct || 0),
+      commissionEditable: false,
       status: promoter.status,
     },
     today,
     wallet,
     commissionRules: {
-      clientMaxLayers: 1,
-      clientMaxPct: C_END_COMMISSION_MAX_PCT,
+      editable: false,
+      clientWritable: false,
       adminMaxLayers: 2,
+      unitPriceCent: promoter.unitPriceCent,
+      unitPriceYuan: promoter.unitPriceYuan,
+      l1CommissionPct: Number(promoter.l1CommissionPct || 0),
+      l2CommissionPct: Number(promoter.l2CommissionPct || 0),
+      accrualHint: '结算参考：有效用户数 × 有效单价。一/二级比例由运营配置，仅作规则展示。',
+      l1PartnerHint:
+        '被标为「一级合伙人」的用户：对其邀请人不按二级计，其下线也不计入邀请人的二级归因。',
       withdrawMinYuan: Number((WITHDRAW_MIN_CENT / 100).toFixed(2)),
       withdrawThresholdRule: 'gte_10_yuan',
+      /** 兼容旧客户端字段 */
+      clientMaxLayers: 1,
+      clientMaxPct: C_END_COMMISSION_MAX_PCT,
+    },
+    validUsers: {
+      total: Number(invitees.validInviteCount != null ? invitees.validInviteCount : 0),
+      inviteCount: Number(invitees.total != null ? invitees.total : invitees.inviteCount || 0),
+      page: Number(invitees.page || invitePage),
+      pageSize: Number(invitees.pageSize || invitePageSize),
+      list: validList,
+    },
+    dailyStats: {
+      days: Number(daily.days || dailyDays),
+      totalValid: Number(daily.totalValid || 0),
+      list: Array.isArray(daily.list) ? daily.list : [],
+    },
+    downlines: {
+      l1Count: down.l1Count,
+      l2Count: down.l2Count,
+      chainBreakL1Ids: down.chainBreakL1Ids || [],
+      l1: (down.l1 || []).map((x) => ({
+        userId: x.userId,
+        nickName: x.nickName,
+        avatarUrl: x.avatarUrl,
+        inviteCode: x.inviteCode,
+        realName: x.realName,
+        isL1Partner: !!x.isL1Partner,
+        partnerTierLabel: x.partnerTierLabel,
+        attributionLayer: x.attributionLayer,
+        attributionNote: x.attributionNote,
+        unitPriceYuan: x.unitPriceYuan,
+        status: x.status,
+      })),
+      l2: (down.l2 || []).map((x) => ({
+        userId: x.userId,
+        nickName: x.nickName,
+        avatarUrl: x.avatarUrl,
+        inviteCode: x.inviteCode,
+        realName: x.realName,
+        isL1Partner: !!x.isL1Partner,
+        partnerTierLabel: x.partnerTierLabel,
+        attributionLayer: x.attributionLayer,
+        attributionNote: x.attributionNote,
+        unitPriceYuan: x.unitPriceYuan,
+        status: x.status,
+      })),
     },
     withdrawals: paidList,
     settlements: settlements.list || [],
@@ -805,25 +988,14 @@ function clientDashboard(userId) {
 }
 
 /**
- * C 端设置下级分成：仅一层（写入 l1_commission_pct），≤15%。
- * 不可改 l2；运营台仍可配两层。
+ * C 端分成已改为只读：比例仅运营台可配。
+ * 保留函数供旧客户端调用时统一 403。
  */
-function clientSetDownlineCommission(userId, pct) {
-  const gate = requireActivePartner(userId)
-  if (!gate.ok) return gate
-  const n = clampPct(pct)
-  if (n > C_END_COMMISSION_MAX_PCT) {
-    return { ok: false, msg: `下级分成最多 ${C_END_COMMISSION_MAX_PCT}%`, code: 400 }
-  }
-  const t = now()
-  db()
-    .prepare(`UPDATE user_promoter SET l1_commission_pct=?, updated_at=? WHERE user_id=? AND status='on'`)
-    .run(n, t, gate.uid)
-  const item = getByUserId(gate.uid)
+function clientSetDownlineCommission(/* userId, pct */) {
   return {
-    ok: true,
-    downlineCommissionPct: Number(item.l1CommissionPct || 0),
-    item,
+    ok: false,
+    code: 403,
+    msg: '分成比例仅运营台可配置，推广大使页为只读',
   }
 }
 
@@ -948,6 +1120,16 @@ function applySettlement(body = {}) {
   const amountCent = Math.round(Number(body.amountCent != null ? body.amountCent : Number(body.amountYuan || 0) * 100))
   if (!Number.isFinite(amountCent) || amountCent <= 0) return { ok: false, msg: '结算金额须大于 0' }
   if (amountCent > 50000000) return { ok: false, msg: '单笔金额过大，请拆分' }
+
+  // 防超发：不得超过当前可提现余额（应计 − 已付 − 待审）
+  const wallet = walletSnapshot(uid)
+  if (amountCent > Number(wallet.availableCent || 0)) {
+    return {
+      ok: false,
+      msg: `结算金额不可超过可提现余额 ¥${wallet.availableYuan}（应计−已付−待审）`,
+      wallet,
+    }
+  }
 
   const method = ['wechat', 'alipay', 'bank', 'cash', 'other'].includes(body.method)
     ? body.method
@@ -1124,10 +1306,13 @@ function markSettlementPaid(id, { operator = 'admin', settleAt = '' } = {}) {
   const d = db()
   const row = d.prepare(`SELECT * FROM promoter_settlement WHERE id=?`).get(sid)
   if (!row) return { ok: false, msg: '结算单不存在' }
-  if (row.status === 'paid' && Number(row.finance_id || 0) > 0) {
+  if (row.status === 'paid') {
     return { ok: true, item: getSettlement(sid), already: true }
   }
   if (row.status === 'rejected') return { ok: false, msg: '已驳回单据不可打款' }
+  if (!['pending', 'approved'].includes(String(row.status || ''))) {
+    return { ok: false, msg: '当前状态不可打款' }
+  }
 
   // 打款前再拦一次高风险
   try {
@@ -1158,11 +1343,21 @@ function markSettlementPaid(id, { operator = 'admin', settleAt = '' } = {}) {
       return { ok: false, msg: `财务入账失败：${(e && e.message) || e}` }
     }
   }
-  d.prepare(
-    `UPDATE promoter_settlement
-     SET status='paid', settle_at=?, operator=?, finance_id=?, updated_at=?
-     WHERE id=?`
-  ).run(t, String(operator || 'admin').slice(0, 64), Number(financeId || 0), now(), sid)
+  // 条件更新：并发二次确认打款时仅一笔成功，避免双记财务
+  const info = d
+    .prepare(
+      `UPDATE promoter_settlement
+       SET status='paid', settle_at=?, operator=?, finance_id=?, updated_at=?
+       WHERE id=? AND status IN ('pending','approved')`
+    )
+    .run(t, String(operator || 'admin').slice(0, 64), Number(financeId || 0), now(), sid)
+  if (!Number(info.changes || 0)) {
+    const again = d.prepare(`SELECT * FROM promoter_settlement WHERE id=?`).get(sid)
+    if (again && again.status === 'paid') {
+      return { ok: true, item: getSettlement(sid), already: true }
+    }
+    return { ok: false, msg: '打款状态冲突，请刷新后重试' }
+  }
   return { ok: true, item: getSettlement(sid), financeId: Number(financeId || 0) }
 }
 
@@ -1179,6 +1374,7 @@ module.exports = {
   listPartnerDownlines,
   partnerOpsSummary,
   isCampusPartner,
+  partnerIdentity,
   accessForUser,
   clientDashboard,
   clientSetDownlineCommission,

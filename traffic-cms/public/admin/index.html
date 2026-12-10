@@ -1031,7 +1031,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-campus-partner</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-l1-partner-readonly</div>
   </aside>
 
   <div class="workspace">
@@ -2762,7 +2762,9 @@
           <h2>校园合伙人</h2>
           <p class="hint">
             将已注册用户标记为「校园合伙人」，配置推广单价（=有效单价）、至多两层下线佣金比例，并备注姓名 / 学校等。
-            招募下线仍走小程序邀请码；有效用户 = 受邀人已首签（invite confirmed）。用户列表顶部可筛「仅校园合伙人」。
+            可勾选「一级合伙人」：即使已被人邀请也可标记；对其邀请人不按二级计，且打断上级 L2 归因链。
+            招募下线仍走小程序邀请码；有效用户 = 受邀人已首签（invite confirmed）。用户列表可筛 / 可见「校园合伙人」角标。
+            C 端推广大使页分成与规则只读，不可自改比例。
           </p>
           <div class="toolbar">
             <input id="pmSearchQ" placeholder="昵称 / 用户ID / openid / 邀请码" style="min-width:280px" />
@@ -2786,11 +2788,11 @@
             </div>
             <div>
               <label for="pmL1Pct">一级下线佣金（%）</label>
-              <input id="pmL1Pct" type="number" min="0" max="100" step="0.01" placeholder="运营可配；C端大使自改该层且≤15%" />
+              <input id="pmL1Pct" type="number" min="0" max="100" step="0.01" placeholder="仅运营台可配；C端只读" />
             </div>
             <div>
               <label for="pmL2Pct">二级下线佣金（%）</label>
-              <input id="pmL2Pct" type="number" min="0" max="100" step="0.01" placeholder="仅运营台；C端不可改二层；L1+L2≤100" />
+              <input id="pmL2Pct" type="number" min="0" max="100" step="0.01" placeholder="仅运营台；L1+L2≤100" />
             </div>
             <div>
               <label>状态</label>
@@ -2798,6 +2800,13 @@
                 <option value="on">启用</option>
                 <option value="off">停用</option>
               </select>
+            </div>
+            <div>
+              <label for="pmIsL1Partner">合伙人层级</label>
+              <label style="display:flex;align-items:center;gap:8px;font-weight:500;margin-top:6px">
+                <input id="pmIsL1Partner" type="checkbox" />
+                标记为一级合伙人（不按二级计 / 打断上级 L2）
+              </label>
             </div>
             <div style="grid-column:1/-1"><label>备注</label><input id="pmNote" placeholder="渠道来源、联系方式等" maxlength="512" /></div>
           </div>
@@ -6761,13 +6770,16 @@
       const es = p.energyStats || {}
       const pm = p.promoter
       const nickShow = p.nickName && p.nickName !== '微信用户' ? p.nickName : p.nickName || '未设置昵称'
-      const promoterBadge = p.isPromoter || p.isCampusPartner
-        ? `<span class="badge on" title="系统设置 · 校园合伙人">校园合伙人</span>`
-        : pm
-          ? `<span class="badge off">合伙人·停用</span>`
-          : ''
+      const promoterBadge = p.isL1Partner || (pm && pm.isL1Partner)
+        ? `<span class="badge on" title="一级合伙人：不按二级计">一级合伙人</span>`
+        : p.isPromoter || p.isCampusPartner
+          ? `<span class="badge on" title="系统设置 · 校园合伙人">校园合伙人</span>`
+          : pm
+            ? `<span class="badge off">合伙人·停用</span>`
+            : ''
       const promoterLine = pm
-        ? `<div class="muted">合伙人：${esc([pm.realName, pm.region, pm.school, pm.campus].filter(Boolean).join(' · ') || '已绑定')}
+        ? `<div class="muted">合伙人：${esc(pm.partnerTierLabel || (pm.isL1Partner ? '一级合伙人' : '校园合伙人'))}
+            · ${esc([pm.realName, pm.region, pm.school, pm.campus].filter(Boolean).join(' · ') || '已绑定')}
             · 有效单价 ¥${Number(pm.effectiveUnitPriceYuan != null ? pm.effectiveUnitPriceYuan : pm.unitPriceYuan || 0).toFixed(2)}/人
             · 佣金 L1 ${Number(pm.l1CommissionPct || 0)}% / L2 ${Number(pm.l2CommissionPct || 0)}%
             ${pm.note ? ` · 备注 ${esc(pm.note)}` : ''}</div>`
@@ -6894,25 +6906,36 @@
           ${
             p.isCampusPartner || p.isPromoter || l1Rows.length || l2Rows.length
               ? `<h3 style="margin:16px 0 8px">合伙人下线（至多两层）</h3>
-            <p class="hint">一级 / 二级指邀请链上亦为校园合伙人的账号；佣金比例在「校园合伙人」页配置。</p>
+            <p class="hint">一级 / 二级指邀请链上亦为校园合伙人的账号。被标「一级合伙人」的节点不按二级计，且打断上级 L2。佣金比例在「校园合伙人」页配置。</p>
             <div class="toolbar" style="margin-bottom:8px;gap:8px">
               <span class="badge">一级 ${Number(down.l1Count || l1Rows.length)}</span>
               <span class="badge">二级 ${Number(down.l2Count || l2Rows.length)}</span>
+              ${
+                (down.chainBreakL1Ids || []).length
+                  ? `<span class="badge on">链打断 ${Number((down.chainBreakL1Ids || []).length)}</span>`
+                  : ''
+              }
             </div>
-            <table><thead><tr><th>层级</th><th>用户</th><th>姓名</th><th>学校</th><th>有效单价</th><th>状态</th></tr></thead>
+            <table><thead><tr><th>层级</th><th>身份</th><th>用户</th><th>姓名</th><th>学校</th><th>有效单价</th><th>状态</th></tr></thead>
             <tbody>${
-              [...l1Rows.map((x) => ({ ...x, _layer: 'L1' })), ...l2Rows.map((x) => ({ ...x, _layer: 'L2' }))]
+              [...l1Rows.map((x) => ({ ...x, _layer: x.attributionLayer || 'L1' })), ...l2Rows.map((x) => ({ ...x, _layer: x.attributionLayer || 'L2' }))]
                 .map(
                   (x) => `<tr>
                 <td>${esc(x._layer)}</td>
-                <td><a href="#" data-open-user="${x.userId}">#${x.userId} ${esc(x.nickName || '')}</a></td>
+                <td>${
+                  x.isL1Partner
+                    ? '<span class="badge on">一级合伙人</span>'
+                    : '<span class="badge">校园合伙人</span>'
+                }</td>
+                <td><a href="#" data-open-user="${x.userId}">#${x.userId} ${esc(x.nickName || '')}</a>
+                  ${x.attributionNote ? `<div class="muted">${esc(x.attributionNote)}</div>` : ''}</td>
                 <td>${esc(x.realName || '—')}</td>
                 <td>${esc([x.region, x.school].filter(Boolean).join(' · ') || '—')}</td>
                 <td>¥${Number(x.effectiveUnitPriceYuan != null ? x.effectiveUnitPriceYuan : x.unitPriceYuan || 0).toFixed(2)}</td>
                 <td><span class="badge ${x.status === 'on' ? 'on' : 'off'}">${x.status === 'on' ? '启用' : '停用'}</span></td>
               </tr>`
                 )
-                .join('') || '<tr><td colspan="6">暂无合伙人下线</td></tr>'
+                .join('') || '<tr><td colspan="7">暂无合伙人下线</td></tr>'
             }</tbody></table>`
               : ''
           }
@@ -9163,7 +9186,7 @@
         <div style="overflow:auto">
         <table>
           <thead><tr>
-            <th>ID</th><th>头像</th><th>昵称</th><th>风险</th><th>性别</th><th>注册时间（东八区）</th>
+            <th>ID</th><th>头像</th><th>昵称</th><th>身份</th><th>风险</th><th>性别</th><th>注册时间（东八区）</th>
             <th>活跃次数</th><th>最近活跃（东八区）</th><th>兑换</th><th>抽奖</th><th>中奖</th><th>邀请/有效</th>
             <th>能量值</th><th>状态</th><th>操作</th>
           </tr></thead>
@@ -9172,6 +9195,13 @@
               <td><a href="#" data-open-user="${u.id}">${u.id}</a></td>
               <td>${userAvatarHtml(u.avatarUrl || u.avatar_url, u.id, 36)}</td>
               <td><a href="#" data-open-user="${u.id}" style="font-weight:600">${esc(u.nickName || u.nick_name || '未设置昵称')}</a>${u.profileComplete ? '' : '<div><span class="badge off">资料未完善</span></div>'}<div class="muted">${esc(u.inviteCode || u.invite_code || '')}${u.openid ? ' · ' + esc(maskOpenid(u.openid)) : ''}</div></td>
+              <td>${
+                u.isL1Partner
+                  ? '<span class="badge on" title="一级合伙人">一级合伙人</span>'
+                  : u.isCampusPartner || u.isPromoter
+                    ? '<span class="badge on" title="校园合伙人">校园合伙人</span>'
+                    : '<span class="muted">—</span>'
+              }</td>
               <td>${riskBadgeHtml(u.riskLevel || 'clean', u.riskScore || 0)}</td>
               <td>${esc(u.genderLabel || genderLabel(u.gender))}</td>
               <td>${esc(shortTime(u.registeredAt || u.created_at, { alreadyChina: !!u.registeredAt }))}</td>
@@ -9188,11 +9218,11 @@
                 <button data-ban="${u.id}" data-st="${u.status === 'banned' ? 'active' : 'banned'}">${u.status === 'banned' ? '解封' : '封禁'}</button>
                 <button data-wallet="${u.id}">+100能量</button>
               </td>
-            </tr>`).join('') || '<tr><td colspan="15">暂无真实用户（小程序微信登录并完善资料后出现）</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="16">暂无真实用户（小程序微信登录并完善资料后出现）</td></tr>'}
           </tbody>
         </table>
         </div>
-        <p class="muted">本页 ${(data.list || []).length} / 共 ${Number(data.total || 0)} 人 · ${data.realOnly === false ? '含演示号' : '仅真实用户'} · 点头像/昵称进详情</p>`
+        <p class="muted">本页 ${(data.list || []).length} / 共 ${Number(data.total || 0)} 人 · ${data.realOnly === false ? '含演示号' : '仅真实用户'} · 「身份」列展示校园/一级合伙人 · 点头像/昵称进详情</p>`
       bindListPager({
         key: 'users',
         wrapId: 'userListPager',
@@ -12098,6 +12128,10 @@
         item && item.l1CommissionPct != null ? String(item.l1CommissionPct) : ''
       document.getElementById('pmL2Pct').value =
         item && item.l2CommissionPct != null ? String(item.l2CommissionPct) : ''
+      const l1El = document.getElementById('pmIsL1Partner')
+      if (l1El) {
+        l1El.checked = !!(item && (item.isL1Partner || item.partnerTier === 'l1'))
+      }
       pmSetFormEnabled(!!uid)
     }
 
@@ -12115,7 +12149,7 @@
         return
       }
       box.innerHTML = `<table>
-        <thead><tr><th>头像</th><th>用户</th><th>真实姓名</th><th>地区 / 学校</th><th>有效单价</th><th>佣金 L1/L2</th><th>邀请</th><th>状态</th><th></th></tr></thead>
+        <thead><tr><th>头像</th><th>用户</th><th>身份</th><th>真实姓名</th><th>地区 / 学校</th><th>有效单价</th><th>佣金 L1/L2</th><th>邀请</th><th>状态</th><th></th></tr></thead>
         <tbody>${pmState.list
           .map(
             (p) => `<tr>
@@ -12124,6 +12158,11 @@
                 <a href="#" data-open-user="${p.userId}">#${p.userId} ${esc(p.nickName || '')}</a>
                 <div class="muted">${esc(p.inviteCode || '')}</div>
               </td>
+              <td>${
+                p.isL1Partner || p.partnerTier === 'l1'
+                  ? '<span class="badge on">一级合伙人</span>'
+                  : '<span class="badge on">校园合伙人</span>'
+              }</td>
               <td>${esc(p.realName || '—')}</td>
               <td>${esc([p.region, p.school, p.campus].filter(Boolean).join(' · ') || '—')}
                 ${p.note ? `<div class="muted">${esc(p.note)}</div>` : ''}
@@ -12432,6 +12471,8 @@
         unitPriceYuan: Number(document.getElementById('pmUnitPriceYuan').value || 0),
         l1CommissionPct: l1,
         l2CommissionPct: l2,
+        isL1Partner: !!(document.getElementById('pmIsL1Partner') || {}).checked,
+        partnerTier: (document.getElementById('pmIsL1Partner') || {}).checked ? 'l1' : '',
       }
       const btn = document.getElementById('btnPmSave')
       try {

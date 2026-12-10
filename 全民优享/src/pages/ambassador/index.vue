@@ -8,7 +8,7 @@
     <view v-else>
       <view class="hero">
         <text class="hero-t">推广大使</text>
-        <text class="hero-s">{{ schoolLine || '校园合伙人' }}</text>
+        <text class="hero-s">{{ schoolLine || partnerLabel }}</text>
         <view class="today">
           <view class="ti">
             <text class="tn yx-num">{{ todayActivation }}</text>
@@ -57,20 +57,78 @@
       </view>
 
       <view class="card">
-        <text class="ct">下级分成（仅下一级）</text>
-        <text class="hint">最多设置一层，比例上限 15%（服务端校验）</text>
-        <view class="pct-row">
-          <input
-            class="pct-inp"
-            type="digit"
-            :value="commissionDraft"
-            placeholder="0–15"
-            @input="onPctInput"
-          />
-          <text class="pct-unit">%</text>
-          <button class="pct-save" size="mini" :loading="savingPct" @click="saveCommission">保存</button>
+        <text class="ct">分成与规则（只读）</text>
+        <text class="hint">比例由运营后台配置，本页不可修改</text>
+        <view class="row">
+          <text class="lab">一级下线佣金</text>
+          <text class="val">{{ l1Pct }}%</text>
         </view>
-        <text class="muted">当前 {{ commissionPct }}%</text>
+        <view class="row">
+          <text class="lab">二级下线佣金</text>
+          <text class="val">{{ l2Pct }}%</text>
+        </view>
+        <text class="rule">{{ accrualHint }}</text>
+        <text class="rule">{{ l1PartnerHint }}</text>
+      </view>
+
+      <view class="card">
+        <text class="ct">有效用户</text>
+        <view v-if="!validUsers.length" class="empty soft"><text class="es">暂无邀请用户</text></view>
+        <view v-else class="tbl">
+          <view class="tr th">
+            <text class="td flex">用户</text>
+            <text class="td">状态</text>
+          </view>
+          <view v-for="u in validUsers" :key="u.userId" class="tr">
+            <view class="td flex who">
+              <text class="nm">{{ u.nickName || ('#' + u.userId) }}</text>
+              <text class="sub">{{ short(u.confirmedAt || u.boundAt) }}</text>
+            </view>
+            <text class="td st" :class="{ on: u.confirmed }">
+              {{ u.inviteStatusLabel || (u.confirmed ? '有效' : '待首签') }}
+            </text>
+          </view>
+        </view>
+        <text class="hint">共邀请 {{ inviteCount }} · 有效 {{ validListTotal }}</text>
+      </view>
+
+      <view class="card">
+        <text class="ct">有效用户 · 每日新增</text>
+        <view v-if="!dailyRows.length" class="empty soft"><text class="es">近 {{ dailyDays }} 日暂无新增</text></view>
+        <view v-else class="tbl">
+          <view class="tr th">
+            <text class="td flex">日期</text>
+            <text class="td">人数</text>
+          </view>
+          <view v-for="d in dailyRows" :key="d.dayKey" class="tr">
+            <text class="td flex">{{ d.dayKey }}</text>
+            <text class="td">{{ Number(d.count || 0) }}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="card">
+        <text class="ct">合伙人下线</text>
+        <view class="badge-row">
+          <text class="pill">一级 {{ l1Count }}</text>
+          <text class="pill">二级 {{ l2Count }}</text>
+        </view>
+        <view v-if="!downlineRows.length" class="empty soft"><text class="es">暂无合伙人下线</text></view>
+        <view v-else class="tbl">
+          <view class="tr th">
+            <text class="td sm">层</text>
+            <text class="td flex">用户</text>
+            <text class="td">身份</text>
+          </view>
+          <view v-for="x in downlineRows" :key="x.userId + '-' + x.attributionLayer" class="tr">
+            <text class="td sm">{{ x.attributionLayer || '—' }}</text>
+            <view class="td flex who">
+              <text class="nm">{{ x.nickName || x.realName || ('#' + x.userId) }}</text>
+              <text v-if="x.attributionNote" class="sub">{{ x.attributionNote }}</text>
+            </view>
+            <text class="td st" :class="{ on: x.isL1Partner }">{{ x.partnerTierLabel || '校园合伙人' }}</text>
+          </view>
+        </view>
       </view>
 
       <view class="card">
@@ -98,11 +156,7 @@ import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
 import { requireAuth } from '../../utils/loginGate.js'
-import {
-  fetchPromoterDashboard,
-  apiSetPromoterCommission,
-  apiPromoterWithdraw,
-} from '../../api/promoter.js'
+import { fetchPromoterDashboard, apiPromoterWithdraw } from '../../api/promoter.js'
 import { usePageShare } from '../../utils/share.js'
 
 usePageShare({ channel: 'share_mine' })
@@ -110,8 +164,6 @@ usePageShare({ channel: 'share_mine' })
 const loading = ref(true)
 const denied = ref(false)
 const dash = ref(null)
-const commissionDraft = ref('')
-const savingPct = ref(false)
 const withdrawing = ref(false)
 
 const todayActivation = computed(() =>
@@ -120,6 +172,10 @@ const todayActivation = computed(() =>
 const todayPeople = computed(() =>
   Number((dash.value && dash.value.today && dash.value.today.todayValidPeopleCount) || 0)
 )
+const partnerLabel = computed(() => {
+  const p = dash.value && dash.value.promoter
+  return (p && p.partnerTierLabel) || '校园合伙人'
+})
 const schoolLine = computed(() => {
   const p = dash.value && dash.value.promoter
   if (!p) return ''
@@ -158,11 +214,59 @@ const withdrawMinYuan = computed(() =>
       10
   ).toFixed(0)
 )
-const commissionPct = computed(() =>
+const l1Pct = computed(() =>
   Number(
-    (dash.value && dash.value.promoter && dash.value.promoter.downlineCommissionPct) || 0
+    (dash.value &&
+      ((dash.value.commissionRules && dash.value.commissionRules.l1CommissionPct) ||
+        (dash.value.promoter && dash.value.promoter.l1CommissionPct))) ||
+      0
   )
 )
+const l2Pct = computed(() =>
+  Number(
+    (dash.value &&
+      ((dash.value.commissionRules && dash.value.commissionRules.l2CommissionPct) ||
+        (dash.value.promoter && dash.value.promoter.l2CommissionPct))) ||
+      0
+  )
+)
+const accrualHint = computed(
+  () =>
+    (dash.value && dash.value.commissionRules && dash.value.commissionRules.accrualHint) ||
+    '结算参考：有效用户数 × 有效单价。'
+)
+const l1PartnerHint = computed(
+  () =>
+    (dash.value && dash.value.commissionRules && dash.value.commissionRules.l1PartnerHint) ||
+    '一级合伙人不按二级计，并打断上级 L2 归因。'
+)
+const validUsers = computed(() => {
+  const list = (dash.value && dash.value.validUsers && dash.value.validUsers.list) || []
+  return list
+})
+const validListTotal = computed(() =>
+  Number((dash.value && dash.value.validUsers && dash.value.validUsers.total) || validTotal.value || 0)
+)
+const inviteCount = computed(() =>
+  Number((dash.value && dash.value.validUsers && dash.value.validUsers.inviteCount) || 0)
+)
+const dailyRows = computed(() => {
+  const list = (dash.value && dash.value.dailyStats && dash.value.dailyStats.list) || []
+  return list.filter((d) => Number(d.count || 0) > 0)
+})
+const dailyDays = computed(() =>
+  Number((dash.value && dash.value.dailyStats && dash.value.dailyStats.days) || 30)
+)
+const l1Count = computed(() =>
+  Number((dash.value && dash.value.downlines && dash.value.downlines.l1Count) || 0)
+)
+const l2Count = computed(() =>
+  Number((dash.value && dash.value.downlines && dash.value.downlines.l2Count) || 0)
+)
+const downlineRows = computed(() => {
+  const d = (dash.value && dash.value.downlines) || {}
+  return [...(d.l1 || []), ...(d.l2 || [])]
+})
 const records = computed(() => {
   const list = (dash.value && (dash.value.settlements || dash.value.withdrawals)) || []
   return list
@@ -171,10 +275,6 @@ const records = computed(() => {
 function short(t) {
   const s = String(t || '').trim()
   return s ? s.replace('T', ' ').slice(0, 16) : '—'
-}
-
-function onPctInput(e) {
-  commissionDraft.value = (e && e.detail && e.detail.value) || ''
 }
 
 async function loadDash() {
@@ -193,46 +293,15 @@ async function loadDash() {
       return
     }
     dash.value = data
-    commissionDraft.value = String(
-      (data.promoter && data.promoter.downlineCommissionPct) != null
-        ? data.promoter.downlineCommissionPct
-        : ''
-    )
   } catch (e) {
     const msg = String((e && e.message) || '')
-    if (/403|无权|仅校园|合伙人/.test(msg)) {
+    if (/403|无权|仅校园|合伙人|封禁/.test(msg)) {
       denied.value = true
     } else {
       uni.showToast({ title: msg || '加载失败', icon: 'none' })
     }
   } finally {
     loading.value = false
-  }
-}
-
-async function saveCommission() {
-  const n = Number(commissionDraft.value)
-  if (!Number.isFinite(n) || n < 0) {
-    uni.showToast({ title: '请输入有效比例', icon: 'none' })
-    return
-  }
-  if (n > 15) {
-    uni.showToast({ title: '最多 15%', icon: 'none' })
-    return
-  }
-  savingPct.value = true
-  try {
-    const r = await apiSetPromoterCommission(n)
-    uni.showToast({ title: '已保存', icon: 'success' })
-    if (dash.value && dash.value.promoter) {
-      dash.value.promoter.downlineCommissionPct = Number(
-        (r && r.downlineCommissionPct) != null ? r.downlineCommissionPct : n
-      )
-    }
-  } catch (e) {
-    uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' })
-  } finally {
-    savingPct.value = false
   }
 }
 
@@ -372,34 +441,76 @@ bindPullRefresh(() => loadDash())
   color: #9aa3b2;
   line-height: 1.5;
 }
-.muted {
+.rule {
   display: block;
   margin-top: 10rpx;
-  font-size: 24rpx;
+  font-size: 22rpx;
   color: #8a837a;
+  line-height: 1.55;
 }
-.pct-row {
+.tbl {
+  margin-top: 4rpx;
+}
+.tr {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12rpx;
-  margin-top: 8rpx;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #f0ebe4;
 }
-.pct-inp {
-  flex: 1;
-  height: 72rpx;
-  padding: 0 20rpx;
-  background: #f7f2eb;
-  border-radius: 16rpx;
-  font-size: 30rpx;
+.tr.th {
+  padding-top: 0;
+  border-bottom-color: #e8e0d6;
 }
-.pct-unit {
-  font-size: 28rpx;
+.tr.th .td {
+  color: #9aa3b2;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+.td {
+  font-size: 26rpx;
   color: #3f3a36;
+  flex-shrink: 0;
 }
-.pct-save {
-  background: #3f3a36 !important;
-  color: #fff !important;
-  border-radius: 12rpx;
+.td.flex {
+  flex: 1;
+  min-width: 0;
+}
+.td.sm {
+  width: 64rpx;
+}
+.td.st {
+  font-size: 22rpx;
+  color: #9aa3b2;
+  background: #f3eee7;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+}
+.td.st.on {
+  color: #2f7d4a;
+  background: #e7f5ec;
+}
+.who .nm {
+  display: block;
+  font-weight: 600;
+}
+.who .sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #9aa3b2;
+}
+.badge-row {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 8rpx;
+}
+.pill {
+  font-size: 22rpx;
+  color: #6b635a;
+  background: #f3eee7;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
 }
 .rec {
   padding: 16rpx 0;

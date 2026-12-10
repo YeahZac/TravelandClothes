@@ -731,6 +731,29 @@ function mapUserListRow(u) {
     lotteryWinCount: Number(u.lottery_win_count || 0),
     inviteCount: Number(u.invite_count || 0),
     validInviteCount: Number(u.valid_invite_count || 0),
+    isCampusPartner: !!(
+      u.is_campus_partner === 1 ||
+      u.is_campus_partner === true ||
+      u.is_campus_partner === '1' ||
+      Number(u.is_campus_partner) === 1
+    ),
+    isPromoter: !!(
+      u.is_campus_partner === 1 ||
+      u.is_campus_partner === true ||
+      u.is_campus_partner === '1' ||
+      Number(u.is_campus_partner) === 1
+    ),
+    partnerTier: String(u.partner_tier || '').trim() === 'l1' ? 'l1' : '',
+    isL1Partner: String(u.partner_tier || '').trim() === 'l1',
+    partnerTierLabel:
+      String(u.partner_tier || '').trim() === 'l1'
+        ? '一级合伙人'
+        : u.is_campus_partner === 1 ||
+            u.is_campus_partner === true ||
+            u.is_campus_partner === '1' ||
+            Number(u.is_campus_partner) === 1
+          ? '校园合伙人'
+          : '',
     isReal: !isNonRealOpenid(u.openid) && String(u.channel || '') !== 'demo',
     riskScore: Number(u.risk_score || 0),
     riskLevel: u.risk_level || 'clean',
@@ -747,7 +770,9 @@ const USER_LIST_SELECT = `SELECT u.*, w.energy, w.points, w.coins, w.lottery_cha
             AND IFNULL(l.prize_type,'') NOT IN ('','empty')
         ) AS lottery_win_count,
         (SELECT COUNT(*) FROM invite_event ie WHERE ie.inviter_id = u.id) AS invite_count,
-        (SELECT COUNT(*) FROM invite_event ie WHERE ie.inviter_id = u.id AND ie.status='confirmed') AS valid_invite_count
+        (SELECT COUNT(*) FROM invite_event ie WHERE ie.inviter_id = u.id AND ie.status='confirmed') AS valid_invite_count,
+        EXISTS (SELECT 1 FROM user_promoter p WHERE p.user_id=u.id AND IFNULL(p.status,'on')='on') AS is_campus_partner,
+        (SELECT p.partner_tier FROM user_promoter p WHERE p.user_id=u.id LIMIT 1) AS partner_tier
        FROM user_account u
        LEFT JOIN user_wallet w ON w.user_id = u.id`
 
@@ -760,7 +785,9 @@ const USER_LIST_SELECT_FALLBACK = `SELECT u.*, w.energy, w.points, w.coins, w.lo
             AND IFNULL(l.prize_type,'') NOT IN ('','empty')
         ) AS lottery_win_count,
         (SELECT COUNT(*) FROM user_account i WHERE i.inviter_id = u.id) AS invite_count,
-        0 AS valid_invite_count
+        0 AS valid_invite_count,
+        0 AS is_campus_partner,
+        '' AS partner_tier
        FROM user_account u
        LEFT JOIN user_wallet w ON w.user_id = u.id`
 
@@ -1205,6 +1232,9 @@ function getUserDetail(id, { tab = 'overview', page = 1, pageSize = 20, directio
     promoter,
     isPromoter: !!(promoter && promoter.status === 'on'),
     isCampusPartner: !!(promoter && promoter.status === 'on'),
+    isL1Partner: !!(promoter && promoter.isL1Partner),
+    partnerTier: (promoter && promoter.partnerTier) || '',
+    partnerTierLabel: (promoter && promoter.partnerTierLabel) || '',
     riskFlag: Number(u.risk_flag || 0) > 0 || !!(risk && risk.riskFlag),
     riskScore: risk ? Number(risk.score || 0) : Number(u.risk_score || 0),
     riskLevel: (risk && risk.level) || u.risk_level || 'clean',
