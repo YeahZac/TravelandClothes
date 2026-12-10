@@ -1031,7 +1031,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-l1-partner-readonly</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-partner-only-pay</div>
   </aside>
 
   <div class="workspace">
@@ -2762,6 +2762,7 @@
           <h2>校园合伙人</h2>
           <p class="hint">
             将已注册用户标记为「校园合伙人」，配置推广单价（=有效单价）、至多两层下线佣金比例，并备注姓名 / 学校等。
+            <strong>仅启用中的校园合伙人计佣</strong>：未绑定或已停用 → ¥0；纯邀请关系不产生可提现。
             可勾选「一级合伙人」：即使已被人邀请也可标记；对其邀请人不按二级计，且打断上级 L2 归因链。
             招募下线仍走小程序邀请码；有效用户 = 受邀人已首签（invite confirmed）。用户列表可筛 / 可见「校园合伙人」角标。
             C 端推广大使页分成与规则只读，不可自改比例。
@@ -2784,7 +2785,7 @@
             <div><label>校区 / 组织</label><input id="pmCampus" placeholder="可选" maxlength="128" /></div>
             <div>
               <label for="pmUnitPriceYuan">推广单价 / 有效单价（元/人）</label>
-              <input id="pmUnitPriceYuan" type="number" min="0" step="0.01" placeholder="如 5.00；结算参考=有效人数×单价" />
+              <input id="pmUnitPriceYuan" type="number" min="0" step="0.01" placeholder="如 5.00；仅合伙人：有效直邀人数×单价" />
             </div>
             <div>
               <label for="pmL1Pct">一级下线佣金（%）</label>
@@ -2831,7 +2832,7 @@
         </div>
         <div class="card" style="margin-top:14px">
           <h2>结算申请</h2>
-          <p class="hint">按有效邀请结算。点「结算」会带入合伙人 ID、有效单价与建议金额（有效人数×单价）。高风险禁止申请/打款；确认打款后记入财务并标记已结算。</p>
+          <p class="hint">仅校园合伙人可结算。点「结算」带入合伙人 ID、有效单价与建议金额（可提现余额=计佣直邀×单价−已付−待审）。非合伙人不计佣。高风险禁止申请/打款；确认打款后记入财务并标记已结算。</p>
           <div class="form-grid" id="psApplyForm">
             <div><label>合伙人用户 ID</label><input id="psUserId" type="number" placeholder="从上方名单点「结算」可带入" /></div>
             <div><label>结算金额（元）</label><input id="psAmountYuan" type="number" min="0.01" step="0.01" placeholder="如 100.00" /></div>

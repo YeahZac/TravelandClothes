@@ -4,10 +4,12 @@
  *
  * 约定：
  * - 有效用户 = invite_event.status='confirmed'（受邀人已完成首签）
- * - 推广单价 unit_price_cent = 有效单价（分/人），结算参考金额 = 有效人数 × 单价
- * - 下线佣金至多两层：l1_commission_pct / l2_commission_pct（0–100，运营配置；C 端只读）
- * - partner_tier='l1'：一级合伙人。即使已被人邀请也可标记；对邀请人侧归因时
- *   不按「二级」计，且其下线不再计入邀请人的 L2（链在此打断）。
+ * - 【仅合伙人参与分佣】只有 user_promoter 且 status='on' 的节点可计佣；
+ *   纯邀请关系不计钱。非合伙人邀请再多也是 ¥0（不可提现、不可申请结算）。
+ * - 计佣基数：该合伙人作为 inviter 的 confirmed 有效用户数 × 其有效单价
+ *   （不把非合伙人下级的邀请「上翻」给上级；上级只拿自己直邀有效用户）
+ * - 下线佣金比例 l1/l2：运营配置、C 端只读；当前入账仍按「有效人数×单价」
+ * - partner_tier='l1'：一级合伙人。对邀请人侧不按「二级」计，且打断上级 L2 链
  */
 const dbMod = require('../db')
 const mediaUrl = require('../mediaUrl')
@@ -582,15 +584,19 @@ function partnerOpsSummary(userId, { invitePage = 1, invitePageSize = 20, dailyD
   const invitees = listInvitees(uid, { page: invitePage, pageSize: invitePageSize })
   const daily = listValidInviteDaily(uid, { days: dailyDays })
   const downlines = listPartnerDownlines(uid)
-  const unit = promoter ? Number(promoter.unitPriceCent || 0) : 0
+  const wallet = walletSnapshot(uid)
   const validN = Number(invitees.validInviteCount || daily.totalValid || 0)
   return {
     promoter,
     isCampusPartner: !!(promoter && promoter.status === 'on'),
     validInviteCount: validN,
+    billableValidInviteCount: Number(wallet.billableValidInviteCount || 0),
     inviteCount: Number(invitees.inviteCount != null ? invitees.inviteCount : invitees.total || 0),
-    suggestedSettleCent: unit * validN,
-    suggestedSettleYuan: Number(((unit * validN) / 100).toFixed(2)),
+    /** 建议结算仅按「可计佣」钱包，非合伙人 / 停用 → 0 */
+    suggestedSettleCent: Number(wallet.availableCent || 0),
+    suggestedSettleYuan: Number(wallet.availableYuan || 0),
+    partnerOnlyPay: true,
+    wallet,
     invitees,
     daily,
     downlines,
@@ -813,6 +819,107 @@ function countValidInvites(userId) {
   }
 }
 
+/**
+ * 是否可计佣的校园合伙人：必须绑定且启用。邀请 alone → false → ¥0。
+ */
+function isBillablePartner(userIdOrPromoter) {
+  if (userIdOrPromoter && typeof userIdOrPromoter === 'object') {
+    return !!(userIdOrPromoter.status === 'on' && Number(userIdOrPromoter.userId || userIdOrPromoter.user_id || 0))
+  }
+  const p = getByUserId(userIdOrPromoter)
+  return !!(p && p.status === 'on')
+}
+
+/**
+ * 合伙人应计佣金（分）。非合伙人恒为 0。
+ * 公式：启用中合伙人 × 其作为 inviter 的 confirmed 数 × 其 unit_price_cent。
+ * 不把非合伙人节点的下级邀请上翻给上级。
+ */
+function computePartnerEarnedCent(userId) {
+  ensureSchema()
+  const uid = Number(userId)
+  if (!uid) {
+    return {
+      eligible: false,
+      reason: 'no_user',
+      unitPriceCent: 0,
+      rawValidInviteCount: 0,
+      billableValidInviteCount: 0,
+      earnedCent: 0,
+    }
+  }
+  const promoter = getByUserId(uid)
+  const rawValidInviteCount = countValidInvites(uid)
+  if (!promoter || promoter.status !== 'on') {
+    return {
+      eligible: false,
+      reason: !promoter ? 'not_campus_partner' : 'partner_disabled',
+      unitPriceCent: 0,
+      rawValidInviteCount,
+      billableValidInviteCount: 0,
+      earnedCent: 0,
+      partner: promoter || null,
+    }
+  }
+  const unit = Number(promoter.unitPriceCent || 0)
+  const billableValidInviteCount = rawValidInviteCount
+  const earnedCent = Math.max(0, unit * billableValidInviteCount)
+  return {
+    eligible: true,
+    reason: '',
+    unitPriceCent: unit,
+    rawValidInviteCount,
+    billableValidInviteCount,
+    earnedCent,
+    partner: promoter,
+  }
+}
+
+/**
+ * A–E 链归因说明（产品核对用，不写库）。
+ * 例：A(partner)→B→C,D；D→E；B/C/D 非合伙人 → B/C/D 全 ¥0；
+ * 仅 A 可就其「直邀且 confirmed」的节点拿单价（如 B 首签）；C/D/E 的邀请人不付费。
+ */
+function explainChainAttributionExample() {
+  return {
+    chain: 'A(partner) → B → C,D; D → E',
+    rule: 'only_campus_partner_earns',
+    nodes: [
+      {
+        id: 'A',
+        isCampusPartner: true,
+        earnsWhen: 'B（或 A 直邀的其他人）confirmed；金额 = A.unit_price × A 的 confirmed 直邀数',
+        earnsForCDOrE: false,
+        note: '不因 B 非合伙而上翻拿 C/D；也不拿 E',
+      },
+      {
+        id: 'B',
+        isCampusPartner: false,
+        earnedCent: 0,
+        note: '即使邀请了 C/D 且他们 confirmed，未绑定合伙人 → ¥0',
+      },
+      {
+        id: 'C',
+        isCampusPartner: false,
+        earnedCent: 0,
+        note: '非合伙人 → ¥0',
+      },
+      {
+        id: 'D',
+        isCampusPartner: false,
+        earnedCent: 0,
+        note: '即使邀请了 E 且 confirmed，非合伙人 → ¥0',
+      },
+      {
+        id: 'E',
+        isCampusPartner: false,
+        earnedCent: 0,
+        note: '受邀人本身不因被邀请而获佣',
+      },
+    ],
+  }
+}
+
 function todayValidStats(userId) {
   const daily = listValidInviteDaily(userId, { days: 1 })
   const today = (daily.list && daily.list[0]) || { dayKey: chinaDayKey(), count: 0 }
@@ -828,10 +935,11 @@ function todayValidStats(userId) {
 function walletSnapshot(userId) {
   ensureSettlementSchema()
   const uid = Number(userId)
-  const promoter = getByUserId(uid)
-  const unit = promoter ? Number(promoter.unitPriceCent || 0) : 0
-  const validN = countValidInvites(uid)
-  const earnedCent = unit * validN
+  const accrual = computePartnerEarnedCent(uid)
+  const unit = accrual.eligible ? Number(accrual.unitPriceCent || 0) : 0
+  const validN = accrual.eligible ? Number(accrual.billableValidInviteCount || 0) : 0
+  // 硬闸：非启用合伙人 earned 恒 0（客户端无法靠邀请数伪造可提现）
+  const earnedCent = accrual.eligible ? Number(accrual.earnedCent || 0) : 0
   const d = db()
   let withdrawnCent = 0
   let pendingCent = 0
@@ -851,22 +959,32 @@ function walletSnapshot(userId) {
         .get(uid).s || 0
     )
   } catch (_) {}
-  const availableCent = Math.max(0, earnedCent - withdrawnCent - pendingCent)
+  // 非合伙人：即便历史上误开过结算单，也不再产生「可提现」应计；available 按 0 应计钳制
+  const availableCent = accrual.eligible
+    ? Math.max(0, earnedCent - withdrawnCent - pendingCent)
+    : 0
   return {
+    eligible: !!accrual.eligible,
+    eligibilityReason: accrual.reason || '',
     unitPriceCent: unit,
     unitPriceYuan: Number((unit / 100).toFixed(2)),
+    /** 原始邀请 confirmed 数（展示用）；非合伙人仍可见邀请成绩但不计佣 */
+    rawValidInviteCount: Number(accrual.rawValidInviteCount || 0),
+    /** 计入佣金的有效用户数：仅启用合伙人 = raw，否则 0 */
     validInviteCount: validN,
+    billableValidInviteCount: validN,
     earnedCent,
     earnedYuan: Number((earnedCent / 100).toFixed(2)),
-    withdrawnCent,
-    withdrawnYuan: Number((withdrawnCent / 100).toFixed(2)),
-    pendingCent,
-    pendingYuan: Number((pendingCent / 100).toFixed(2)),
+    withdrawnCent: accrual.eligible ? withdrawnCent : Number(withdrawnCent || 0),
+    withdrawnYuan: Number(((accrual.eligible ? withdrawnCent : withdrawnCent) / 100).toFixed(2)),
+    pendingCent: accrual.eligible ? pendingCent : Number(pendingCent || 0),
+    pendingYuan: Number(((accrual.eligible ? pendingCent : pendingCent) / 100).toFixed(2)),
     availableCent,
     availableYuan: Number((availableCent / 100).toFixed(2)),
     withdrawMinCent: WITHDRAW_MIN_CENT,
     withdrawMinYuan: Number((WITHDRAW_MIN_CENT / 100).toFixed(2)),
-    canWithdraw: availableCent >= WITHDRAW_MIN_CENT,
+    canWithdraw: !!accrual.eligible && availableCent >= WITHDRAW_MIN_CENT,
+    partnerOnlyPay: true,
   }
 }
 
@@ -930,7 +1048,10 @@ function clientDashboard(userId, { invitePage = 1, invitePageSize = 20, dailyDay
       unitPriceYuan: promoter.unitPriceYuan,
       l1CommissionPct: Number(promoter.l1CommissionPct || 0),
       l2CommissionPct: Number(promoter.l2CommissionPct || 0),
-      accrualHint: '结算参考：有效用户数 × 有效单价。一/二级比例由运营配置，仅作规则展示。',
+      accrualHint:
+        '仅校园合伙人计佣：有效用户数（你作为邀请人且已首签）× 有效单价。未绑定合伙人或已停用 → ¥0；邀请 alone 不产生可提现。',
+      partnerOnlyPay: true,
+      partnerOnlyPayHint: '邀请链上的非合伙节点（如仅被 A 邀请的 B/C/D）永远 ¥0，不会因为发展了下级而分佣。',
       l1PartnerHint:
         '被标为「一级合伙人」的用户：对其邀请人不按二级计，其下线也不计入邀请人的二级归因。',
       withdrawMinYuan: Number((WITHDRAW_MIN_CENT / 100).toFixed(2)),
@@ -1042,6 +1163,14 @@ function clientApplyWithdraw(userId, body = {}) {
   }
 
   const wallet = walletSnapshot(uid)
+  if (!wallet.eligible) {
+    return {
+      ok: false,
+      msg: '仅校园合伙人可提现；未绑定不计佣',
+      code: 403,
+      wallet,
+    }
+  }
   if (wallet.availableCent < WITHDRAW_MIN_CENT) {
     return {
       ok: false,
@@ -1099,8 +1228,13 @@ function applySettlement(body = {}) {
   const user = d.prepare(`SELECT * FROM user_account WHERE id=?`).get(uid)
   if (!user) return { ok: false, msg: '用户不存在' }
   const promoter = d.prepare(`SELECT * FROM user_promoter WHERE user_id=?`).get(uid)
-  if (!promoter) return { ok: false, msg: '请先将该用户绑定为推广用户' }
-  if (promoter.status === 'off') return { ok: false, msg: '推广用户已停用，不可申请结算' }
+  if (!promoter) return { ok: false, msg: '请先将该用户绑定为校园合伙人（未绑定不计佣）' }
+  if (promoter.status === 'off') return { ok: false, msg: '校园合伙人已停用，不可申请结算' }
+  // 双闸：钱包层也会把非合伙人应计打成 0
+  const gateWallet = walletSnapshot(uid)
+  if (!gateWallet.eligible) {
+    return { ok: false, msg: '仅启用中的校园合伙人可结算；纯邀请关系不计佣', wallet: gateWallet }
+  }
 
   let risk = null
   try {
@@ -1121,8 +1255,8 @@ function applySettlement(body = {}) {
   if (!Number.isFinite(amountCent) || amountCent <= 0) return { ok: false, msg: '结算金额须大于 0' }
   if (amountCent > 50000000) return { ok: false, msg: '单笔金额过大，请拆分' }
 
-  // 防超发：不得超过当前可提现余额（应计 − 已付 − 待审）
-  const wallet = walletSnapshot(uid)
+  // 防超发：不得超过当前可提现余额（应计 − 已付 − 待审）；沿用上方 gateWallet
+  const wallet = gateWallet
   if (amountCent > Number(wallet.availableCent || 0)) {
     return {
       ok: false,
@@ -1374,8 +1508,11 @@ module.exports = {
   listPartnerDownlines,
   partnerOpsSummary,
   isCampusPartner,
+  isBillablePartner,
   partnerIdentity,
   accessForUser,
+  computePartnerEarnedCent,
+  explainChainAttributionExample,
   clientDashboard,
   clientSetDownlineCommission,
   clientApplyWithdraw,
