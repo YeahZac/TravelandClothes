@@ -1695,7 +1695,7 @@ app.patch(
   })
 )
 
-/** —— 系统设置 · 推广用户（校园身份） —— */
+/** —— 系统设置 · 校园合伙人（推广用户） —— */
 app.get(
   '/api/traffic/v1/admin/promoters',
   adminSync((req, res) => {
@@ -1717,6 +1717,36 @@ app.get(
   adminSync((req, res) => {
     const svc = require('./services/promoterService')
     ok(res, { list: svc.searchUsers(req.query.q || '', Number(req.query.limit || 30)) })
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/promoters/:userId/summary',
+  adminSync((req, res) => {
+    const uid = Number(req.params.userId)
+    if (!uid) return fail(res, 400, '缺少用户 ID')
+    ok(
+      res,
+      require('./services/promoterService').partnerOpsSummary(uid, {
+        invitePage: Number(req.query.page || 1),
+        invitePageSize: Number(req.query.pageSize || 20),
+        dailyDays: Number(req.query.days || 30),
+      })
+    )
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/promoters/:userId/valid-daily',
+  adminSync((req, res) => {
+    const uid = Number(req.params.userId)
+    if (!uid) return fail(res, 400, '缺少用户 ID')
+    ok(
+      res,
+      require('./services/promoterService').listValidInviteDaily(uid, {
+        days: Number(req.query.days || 30),
+      })
+    )
   })
 )
 

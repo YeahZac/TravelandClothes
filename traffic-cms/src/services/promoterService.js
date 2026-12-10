@@ -1,10 +1,15 @@
 /**
- * 校园 / 身份推广用户：运营台绑定真实用户为「推广用户」，并备注地区/学校/姓名等。
- * 邀请关系仍走 user_account.inviter_id + invite_event；本表只做身份标记与资料。
+ * 校园合伙人（运营台亦称推广用户）：绑定真实用户身份，配置推广单价 / 二级佣金。
+ * 邀请关系仍走 user_account.inviter_id + invite_event；本表做身份标记、单价与佣金配置。
+ *
+ * 约定：
+ * - 有效用户 = invite_event.status='confirmed'（受邀人已完成首签）
+ * - 推广单价 unit_price_cent = 有效单价（分/人），结算参考金额 = 有效人数 × 单价
+ * - 下线佣金至多两层：l1_commission_pct / l2_commission_pct（0–100）
  */
 const dbMod = require('../db')
 const mediaUrl = require('../mediaUrl')
-const { formatChinaDateTime } = require('./chinaDay')
+const { formatChinaDateTime, chinaDayKey, shiftChinaDay } = require('./chinaDay')
 
 let ready = false
 
@@ -14,6 +19,20 @@ function db() {
 
 function now() {
   return dbMod.nowIso()
+}
+
+function clampPct(v) {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 0) return 0
+  if (n > 100) return 100
+  return Math.round(n * 100) / 100
+}
+
+function clampCent(v) {
+  const n = Math.round(Number(v))
+  if (!Number.isFinite(n) || n < 0) return 0
+  if (n > 100000000) return 100000000
+  return n
 }
 
 function ensureSchema() {
@@ -29,6 +48,9 @@ function ensureSchema() {
         campus VARCHAR(128) NOT NULL DEFAULT '',
         note VARCHAR(512) NOT NULL DEFAULT '',
         status VARCHAR(16) NOT NULL DEFAULT 'on',
+        unit_price_cent INTEGER NOT NULL DEFAULT 0,
+        l1_commission_pct REAL NOT NULL DEFAULT 0,
+        l2_commission_pct REAL NOT NULL DEFAULT 0,
         bound_at VARCHAR(32) NOT NULL DEFAULT '',
         updated_at VARCHAR(32) NOT NULL DEFAULT ''
       )
@@ -44,6 +66,9 @@ function ensureSchema() {
           campus TEXT NOT NULL DEFAULT '',
           note TEXT NOT NULL DEFAULT '',
           status TEXT NOT NULL DEFAULT 'on',
+          unit_price_cent INTEGER NOT NULL DEFAULT 0,
+          l1_commission_pct REAL NOT NULL DEFAULT 0,
+          l2_commission_pct REAL NOT NULL DEFAULT 0,
           bound_at TEXT NOT NULL DEFAULT '',
           updated_at TEXT NOT NULL DEFAULT ''
         )
@@ -51,6 +76,13 @@ function ensureSchema() {
     } catch (e) {
       console.warn('[promoter] ensureSchema', e && e.message)
     }
+  }
+  try {
+    dbMod.addColumnIfMissing(d, 'user_promoter', 'unit_price_cent', 'INT NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0')
+    dbMod.addColumnIfMissing(d, 'user_promoter', 'l1_commission_pct', 'DOUBLE NOT NULL DEFAULT 0', 'REAL NOT NULL DEFAULT 0')
+    dbMod.addColumnIfMissing(d, 'user_promoter', 'l2_commission_pct', 'DOUBLE NOT NULL DEFAULT 0', 'REAL NOT NULL DEFAULT 0')
+  } catch (e) {
+    console.warn('[promoter] add columns', e && e.message)
   }
   ready = true
 }
@@ -70,6 +102,9 @@ function mapUserBrief(u) {
 
 function mapPromoterRow(row, user) {
   const brief = mapUserBrief(user) || { id: row.user_id }
+  const unitPriceCent = clampCent(row.unit_price_cent)
+  const l1 = clampPct(row.l1_commission_pct)
+  const l2 = clampPct(row.l2_commission_pct)
   return {
     userId: Number(row.user_id),
     realName: row.real_name || '',
@@ -78,6 +113,14 @@ function mapPromoterRow(row, user) {
     campus: row.campus || '',
     note: row.note || '',
     status: row.status || 'on',
+    /** 推广单价（分/有效用户）；与有效单价同值 */
+    unitPriceCent,
+    unitPriceYuan: Number((unitPriceCent / 100).toFixed(2)),
+    /** 有效单价：结算按「有效用户 × 有效单价」参考 */
+    effectiveUnitPriceCent: unitPriceCent,
+    effectiveUnitPriceYuan: Number((unitPriceCent / 100).toFixed(2)),
+    l1CommissionPct: l1,
+    l2CommissionPct: l2,
     boundAt: formatChinaDateTime(row.bound_at) || row.bound_at || '',
     updatedAt: formatChinaDateTime(row.updated_at) || row.updated_at || '',
     user: brief,
@@ -206,6 +249,32 @@ function searchUsers(q = '', limit = 30) {
   }))
 }
 
+function parseUnitPriceCent(body = {}) {
+  if (body.unitPriceCent != null || body.unit_price_cent != null) {
+    return clampCent(body.unitPriceCent != null ? body.unitPriceCent : body.unit_price_cent)
+  }
+  if (body.effectiveUnitPriceCent != null || body.effective_unit_price_cent != null) {
+    return clampCent(
+      body.effectiveUnitPriceCent != null ? body.effectiveUnitPriceCent : body.effective_unit_price_cent
+    )
+  }
+  if (body.unitPriceYuan != null || body.unit_price_yuan != null) {
+    return clampCent(
+      Number(body.unitPriceYuan != null ? body.unitPriceYuan : body.unit_price_yuan) * 100
+    )
+  }
+  if (body.effectiveUnitPriceYuan != null || body.effective_unit_price_yuan != null) {
+    return clampCent(
+      Number(
+        body.effectiveUnitPriceYuan != null
+          ? body.effectiveUnitPriceYuan
+          : body.effective_unit_price_yuan
+      ) * 100
+    )
+  }
+  return null
+}
+
 function upsertPromoter(body = {}) {
   ensureSchema()
   const uid = Number(body.userId || body.user_id || 0)
@@ -220,19 +289,57 @@ function upsertPromoter(body = {}) {
   const campus = String(body.campus || '').trim().slice(0, 128)
   const note = String(body.note || '').trim().slice(0, 512)
   const status = body.status === 'off' ? 'off' : 'on'
-  const exists = d.prepare(`SELECT user_id, bound_at FROM user_promoter WHERE user_id=?`).get(uid)
+  const parsedUnit = parseUnitPriceCent(body)
+  const hasL1 =
+    body.l1CommissionPct != null ||
+    body.l1_commission_pct != null ||
+    body.commissionL1Pct != null
+  const hasL2 =
+    body.l2CommissionPct != null ||
+    body.l2_commission_pct != null ||
+    body.commissionL2Pct != null
+  const l1 = hasL1
+    ? clampPct(
+        body.l1CommissionPct != null
+          ? body.l1CommissionPct
+          : body.l1_commission_pct != null
+            ? body.l1_commission_pct
+            : body.commissionL1Pct
+      )
+    : null
+  const l2 = hasL2
+    ? clampPct(
+        body.l2CommissionPct != null
+          ? body.l2CommissionPct
+          : body.l2_commission_pct != null
+            ? body.l2_commission_pct
+            : body.commissionL2Pct
+      )
+    : null
+  if (l1 != null && l2 != null && l1 + l2 > 100) {
+    return { ok: false, msg: '一级+二级佣金比例合计不能超过 100%' }
+  }
+  const exists = d.prepare(`SELECT * FROM user_promoter WHERE user_id=?`).get(uid)
+  const unitPriceCent = parsedUnit != null ? parsedUnit : clampCent(exists && exists.unit_price_cent)
+  const l1Pct = l1 != null ? l1 : clampPct(exists && exists.l1_commission_pct)
+  const l2Pct = l2 != null ? l2 : clampPct(exists && exists.l2_commission_pct)
+  if (l1Pct + l2Pct > 100) {
+    return { ok: false, msg: '一级+二级佣金比例合计不能超过 100%' }
+  }
   if (exists) {
     d.prepare(
       `UPDATE user_promoter
-       SET real_name=?, school=?, region=?, campus=?, note=?, status=?, updated_at=?
+       SET real_name=?, school=?, region=?, campus=?, note=?, status=?,
+           unit_price_cent=?, l1_commission_pct=?, l2_commission_pct=?, updated_at=?
        WHERE user_id=?`
-    ).run(realName, school, region, campus, note, status, t, uid)
+    ).run(realName, school, region, campus, note, status, unitPriceCent, l1Pct, l2Pct, t, uid)
   } else {
     d.prepare(
       `INSERT INTO user_promoter
-       (user_id, real_name, school, region, campus, note, status, bound_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`
-    ).run(uid, realName, school, region, campus, note, status, t, t)
+       (user_id, real_name, school, region, campus, note, status,
+        unit_price_cent, l1_commission_pct, l2_commission_pct, bound_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).run(uid, realName, school, region, campus, note, status, unitPriceCent, l1Pct, l2Pct, t, t)
   }
   return { ok: true, item: getByUserId(uid) }
 }
@@ -290,6 +397,130 @@ function listInvitees(userId, { page = 1, pageSize = 20 } = {}) {
       inviteCount: total,
       list,
     }
+  }
+}
+
+/**
+ * 有效用户按日统计（confirmed 日，优先 confirmed_at，否则 day_key）。
+ * days: 回溯天数，默认 30。
+ */
+function listValidInviteDaily(userId, { days = 30 } = {}) {
+  ensureSchema()
+  const uid = Number(userId)
+  if (!uid) return { userId: 0, totalValid: 0, days: [], list: [] }
+  const d = db()
+  const span = Math.min(90, Math.max(1, Number(days) || 30))
+  let totalValid = 0
+  try {
+    totalValid = d
+      .prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=? AND status='confirmed'`)
+      .get(uid).n
+  } catch (_) {}
+  const rows = []
+  try {
+    // day_key 在绑定时写入；确认日用 confirmed_at 转东八区日历日
+    const raw = d
+      .prepare(
+        `SELECT id, day_key, confirmed_at, created_at
+         FROM invite_event
+         WHERE inviter_id=? AND status='confirmed'
+         ORDER BY id DESC`
+      )
+      .all(uid)
+    const countByDay = new Map()
+    raw.forEach((r) => {
+      let dk = ''
+      if (r.confirmed_at) {
+        try {
+          dk = chinaDayKey(r.confirmed_at)
+        } catch (_) {}
+      }
+      if (!dk) dk = String(r.day_key || '').slice(0, 10)
+      if (!dk) return
+      countByDay.set(dk, (countByDay.get(dk) || 0) + 1)
+    })
+    const today = chinaDayKey()
+    for (let i = 0; i < span; i++) {
+      const dk = shiftChinaDay(today, -i)
+      rows.push({ dayKey: dk, count: Number(countByDay.get(dk) || 0) })
+    }
+  } catch (_) {}
+  return {
+    userId: uid,
+    totalValid: Number(totalValid || 0),
+    days: span,
+    list: rows,
+  }
+}
+
+/** 一级 / 二级合伙人下线（邀请链上亦为校园合伙人的用户） */
+function listPartnerDownlines(userId) {
+  ensureSchema()
+  const uid = Number(userId)
+  if (!uid) return { l1: [], l2: [], l1Count: 0, l2Count: 0 }
+  const d = db()
+  let l1Ids = []
+  try {
+    l1Ids = d
+      .prepare(
+        `SELECT u.id
+         FROM user_account u
+         INNER JOIN user_promoter p ON p.user_id=u.id
+         WHERE u.inviter_id=?
+         ORDER BY u.id DESC`
+      )
+      .all(uid)
+      .map((r) => Number(r.id))
+  } catch (_) {
+    l1Ids = []
+  }
+  const l1 = l1Ids.map((id) => getByUserId(id)).filter(Boolean)
+  let l2 = []
+  if (l1Ids.length) {
+    try {
+      const placeholders = l1Ids.map(() => '?').join(',')
+      const l2Rows = d
+        .prepare(
+          `SELECT u.id
+           FROM user_account u
+           INNER JOIN user_promoter p ON p.user_id=u.id
+           WHERE u.inviter_id IN (${placeholders})
+           ORDER BY u.id DESC`
+        )
+        .all(...l1Ids)
+      l2 = l2Rows.map((r) => getByUserId(r.id)).filter(Boolean)
+    } catch (_) {
+      l2 = []
+    }
+  }
+  return {
+    l1,
+    l2,
+    l1Count: l1.length,
+    l2Count: l2.length,
+  }
+}
+
+/** 合伙人运营摘要：有效用户列表摘要 + 日统计 + 下线合伙人 */
+function partnerOpsSummary(userId, { invitePage = 1, invitePageSize = 20, dailyDays = 30 } = {}) {
+  ensureSchema()
+  const uid = Number(userId)
+  const promoter = getByUserId(uid)
+  const invitees = listInvitees(uid, { page: invitePage, pageSize: invitePageSize })
+  const daily = listValidInviteDaily(uid, { days: dailyDays })
+  const downlines = listPartnerDownlines(uid)
+  const unit = promoter ? Number(promoter.unitPriceCent || 0) : 0
+  const validN = Number(invitees.validInviteCount || daily.totalValid || 0)
+  return {
+    promoter,
+    isCampusPartner: !!(promoter && promoter.status === 'on'),
+    validInviteCount: validN,
+    inviteCount: Number(invitees.inviteCount != null ? invitees.inviteCount : invitees.total || 0),
+    suggestedSettleCent: unit * validN,
+    suggestedSettleYuan: Number(((unit * validN) / 100).toFixed(2)),
+    invitees,
+    daily,
+    downlines,
   }
 }
 
@@ -371,6 +602,8 @@ const SETTLE_STATUS_LABEL = {
 function mapSettlement(row, user) {
   if (!row) return null
   const brief = user ? mapUserBrief(user) : null
+  const status = row.status || 'pending'
+  const settled = status === 'paid'
   return {
     id: Number(row.id),
     userId: Number(row.user_id),
@@ -378,10 +611,16 @@ function mapSettlement(row, user) {
     amountYuan: Number(((Number(row.amount_cent || 0) || 0) / 100).toFixed(2)),
     method: row.method || 'wechat',
     methodLabel: METHOD_LABEL[row.method] || row.method || '—',
-    status: row.status || 'pending',
-    statusLabel: SETTLE_STATUS_LABEL[row.status] || row.status || '—',
+    status,
+    statusLabel: SETTLE_STATUS_LABEL[status] || status || '—',
+    /** 已结算标记：status=paid 且有结算时间 */
+    settled,
+    settledLabel: settled ? '已结算' : '未结算',
     applyAt: formatChinaDateTime(row.apply_at) || row.apply_at || '',
     settleAt: formatChinaDateTime(row.settle_at) || row.settle_at || '',
+    settleDate: settled
+      ? String(formatChinaDateTime(row.settle_at) || row.settle_at || '').slice(0, 10)
+      : '',
     periodFrom: row.period_from || '',
     periodTo: row.period_to || '',
     inviteCountSnapshot: Number(row.invite_count_snapshot || 0),
@@ -441,7 +680,13 @@ function applySettlement(body = {}) {
       .prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=? AND status='confirmed'`)
       .get(uid).n
   } catch (_) {}
-  const unitPriceCent = Math.max(0, Math.round(Number(body.unitPriceCent || 0) || 0))
+  let unitPriceCent = 0
+  const parsedUnit = parseUnitPriceCent(body)
+  if (parsedUnit != null && parsedUnit > 0) {
+    unitPriceCent = parsedUnit
+  } else {
+    unitPriceCent = clampCent(promoter.unit_price_cent)
+  }
   const info = d
     .prepare(
       `INSERT INTO promoter_settlement
@@ -649,6 +894,9 @@ module.exports = {
   upsertPromoter,
   unbindPromoter,
   listInvitees,
+  listValidInviteDaily,
+  listPartnerDownlines,
+  partnerOpsSummary,
   applySettlement,
   getSettlement,
   listSettlements,

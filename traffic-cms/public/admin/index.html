@@ -1023,7 +1023,7 @@
       <button type="button" class="nav-group-title">系统设置</button>
       <div class="nav-items">
         <button class="nav" data-view="entries">入口与模块</button>
-        <button class="nav" data-view="promoters">推广用户</button>
+        <button class="nav" data-view="promoters">校园合伙人</button>
         <button class="nav" data-view="verifyStaff">验票管理员</button>
         <button class="nav" data-view="testlab">测试账号</button>
         <button class="nav" data-view="audit">操作审计</button>
@@ -1992,10 +1992,10 @@
                 <option value="high">高风险</option>
                 <option value="clean">正常</option>
               </select>
-              <select id="userIsPromoter" title="是否推广用户">
+              <select id="userIsPromoter" title="是否校园合伙人">
                 <option value="">全部身份</option>
-                <option value="1">仅推广用户</option>
-                <option value="0">非推广用户</option>
+                <option value="1">仅校园合伙人</option>
+                <option value="0">非校园合伙人</option>
               </select>
               <select id="userRealOnly" title="是否含演示/开发假号">
                 <option value="1" selected>仅真实用户</option>
@@ -2756,13 +2756,13 @@
         </div>
       </section>
 
-      <!-- 系统设置 · 推广用户（校园身份） -->
+      <!-- 系统设置 · 校园合伙人 -->
       <section class="panel" id="view-promoters">
         <div class="card">
-          <h2>推广用户</h2>
+          <h2>校园合伙人</h2>
           <p class="hint">
-            将已注册用户绑定为「推广用户」（校园 / 渠道身份），并备注真实姓名、地区、学校等。
-            绑定后可在用户详情查看其邀请人数与下级用户（头像可点进详情）。邀请关系仍按小程序邀请码 / inviter 绑定。
+            将已注册用户标记为「校园合伙人」，配置推广单价（=有效单价）、至多两层下线佣金比例，并备注姓名 / 学校等。
+            招募下线仍走小程序邀请码；有效用户 = 受邀人已首签（invite confirmed）。用户列表顶部可筛「仅校园合伙人」。
           </p>
           <div class="toolbar">
             <input id="pmSearchQ" placeholder="昵称 / 用户ID / openid / 邀请码" style="min-width:280px" />
@@ -2780,7 +2780,18 @@
             <div><label>地区</label><input id="pmRegion" placeholder="如：广东广州" maxlength="128" /></div>
             <div><label>学校</label><input id="pmSchool" placeholder="如：中山大学" maxlength="128" /></div>
             <div><label>校区 / 组织</label><input id="pmCampus" placeholder="可选" maxlength="128" /></div>
-            <div style="grid-column:1/-1"><label>备注</label><input id="pmNote" placeholder="渠道来源、联系方式等" maxlength="512" /></div>
+            <div>
+              <label for="pmUnitPriceYuan">推广单价 / 有效单价（元/人）</label>
+              <input id="pmUnitPriceYuan" type="number" min="0" step="0.01" placeholder="如 5.00；结算参考=有效人数×单价" />
+            </div>
+            <div>
+              <label for="pmL1Pct">一级下线佣金（%）</label>
+              <input id="pmL1Pct" type="number" min="0" max="100" step="0.01" placeholder="0–100" />
+            </div>
+            <div>
+              <label for="pmL2Pct">二级下线佣金（%）</label>
+              <input id="pmL2Pct" type="number" min="0" max="100" step="0.01" placeholder="至多两层；L1+L2≤100" />
+            </div>
             <div>
               <label>状态</label>
               <select id="pmStatus">
@@ -2788,6 +2799,7 @@
                 <option value="off">停用</option>
               </select>
             </div>
+            <div style="grid-column:1/-1"><label>备注</label><input id="pmNote" placeholder="渠道来源、联系方式等" maxlength="512" /></div>
           </div>
           <div class="toolbar" style="margin-top:12px">
             <button type="button" class="primary" id="btnPmSave" disabled>保存绑定</button>
@@ -2796,7 +2808,7 @@
           </div>
         </div>
         <div class="card" style="margin-top:14px">
-          <h2>已绑定推广用户</h2>
+          <h2>已绑定校园合伙人</h2>
           <div class="toolbar">
             <input id="pmListQ" placeholder="筛姓名 / 学校 / 地区 / ID" style="min-width:220px" />
             <select id="pmListStatus">
@@ -2810,9 +2822,9 @@
         </div>
         <div class="card" style="margin-top:14px">
           <h2>结算申请</h2>
-          <p class="hint">按有效邀请结算真金白银。高风险账号禁止申请/打款。打款确认后自动记入财务「推广结算」支出并参与盈亏。</p>
+          <p class="hint">按有效邀请结算。点「结算」会带入合伙人 ID、有效单价与建议金额（有效人数×单价）。高风险禁止申请/打款；确认打款后记入财务并标记已结算。</p>
           <div class="form-grid" id="psApplyForm">
-            <div><label>推广用户 ID</label><input id="psUserId" type="number" placeholder="从上方名单点「结算」可带入" /></div>
+            <div><label>合伙人用户 ID</label><input id="psUserId" type="number" placeholder="从上方名单点「结算」可带入" /></div>
             <div><label>结算金额（元）</label><input id="psAmountYuan" type="number" min="0.01" step="0.01" placeholder="如 100.00" /></div>
             <div>
               <label>结算方式</label>
@@ -2824,7 +2836,7 @@
                 <option value="other">其他</option>
               </select>
             </div>
-            <div><label>单价（分/人，可选）</label><input id="psUnitPrice" type="number" min="0" step="1" placeholder="可选快照" /></div>
+            <div><label for="psUnitPrice">有效单价快照（分/人）</label><input id="psUnitPrice" type="number" min="0" step="1" placeholder="默认取合伙人推广单价" /></div>
             <div><label>周期起</label><input id="psPeriodFrom" type="date" /></div>
             <div><label>周期止</label><input id="psPeriodTo" type="date" /></div>
             <div style="grid-column:1/-1"><label>备注</label><input id="psNote" placeholder="银行账户 / 微信号 / 结算说明" maxlength="512" /></div>
@@ -3223,7 +3235,7 @@
       finance: '收支统计',
       channels: '渠道',
       entries: '入口与模块',
-      promoters: '推广用户',
+      promoters: '校园合伙人',
       verifyStaff: '验票管理员',
       testlab: '测试账号',
       audit: '操作审计',
@@ -6749,13 +6761,16 @@
       const es = p.energyStats || {}
       const pm = p.promoter
       const nickShow = p.nickName && p.nickName !== '微信用户' ? p.nickName : p.nickName || '未设置昵称'
-      const promoterBadge = p.isPromoter
-        ? `<span class="badge on" title="系统设置 · 推广用户">推广用户</span>`
+      const promoterBadge = p.isPromoter || p.isCampusPartner
+        ? `<span class="badge on" title="系统设置 · 校园合伙人">校园合伙人</span>`
         : pm
-          ? `<span class="badge off">推广·停用</span>`
+          ? `<span class="badge off">合伙人·停用</span>`
           : ''
       const promoterLine = pm
-        ? `<div class="muted">推广资料：${esc([pm.realName, pm.region, pm.school, pm.campus].filter(Boolean).join(' · ') || '已绑定')}${pm.note ? ` · 备注 ${esc(pm.note)}` : ''}</div>`
+        ? `<div class="muted">合伙人：${esc([pm.realName, pm.region, pm.school, pm.campus].filter(Boolean).join(' · ') || '已绑定')}
+            · 有效单价 ¥${Number(pm.effectiveUnitPriceYuan != null ? pm.effectiveUnitPriceYuan : pm.unitPriceYuan || 0).toFixed(2)}/人
+            · 佣金 L1 ${Number(pm.l1CommissionPct || 0)}% / L2 ${Number(pm.l2CommissionPct || 0)}%
+            ${pm.note ? ` · 备注 ${esc(pm.note)}` : ''}</div>`
         : ''
       const riskLine =
         p.riskLevel && p.riskLevel !== 'clean'
@@ -6842,11 +6857,16 @@
         const inviteTotal = Number(panel.inviteCount != null ? panel.inviteCount : panel.total || 0)
         const validN = Number(panel.validInviteCount != null ? panel.validInviteCount : c.validInvitees || 0)
         const settleRows = p.settlements || []
+        const dailyRows = (p.validInviteDaily || []).filter((d) => Number(d.count || 0) > 0)
+        const down = p.partnerDownlines || {}
+        const l1Rows = down.l1 || []
+        const l2Rows = down.l2 || []
         body.innerHTML = `
           <div class="toolbar" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
             <span class="badge on">下级 ${inviteTotal}</span>
-            <span class="badge">有效邀请（已首签） ${validN}</span>
-            <span class="muted">数据来自邀请事件；待首签不算有效。点击头像 / ID / 昵称可打开该用户详情</span>
+            <span class="badge">有效用户（已首签） ${validN}</span>
+            ${p.isCampusPartner || p.isPromoter ? `<span class="badge on">校园合伙人</span>` : ''}
+            <span class="muted">待首签不算有效。点击头像 / ID / 昵称可打开详情</span>
           </div>
           <table><thead><tr><th>头像</th><th>ID</th><th>昵称</th><th>邀请状态</th><th>邀请码</th><th>渠道</th><th>绑定/首签</th><th>账号状态</th></tr></thead>
           <tbody>${(panel.list || []).map((r) => `
@@ -6861,10 +6881,45 @@
               <td>${esc(r.status || '')}</td>
             </tr>`).join('') || '<tr><td colspan="8">暂无下级。若小程序显示已达成，请确认云托管已重部署；打开本页会自动回写邀请关系。</td></tr>'}
           </tbody></table>
+          <h3 style="margin:16px 0 8px">有效用户 · 每日新增（近 30 日有数据日）</h3>
+          ${
+            dailyRows.length
+              ? `<table><thead><tr><th>日期（东八区）</th><th>有效用户数</th></tr></thead>
+            <tbody>${dailyRows
+              .map((d) => `<tr><td>${esc(d.dayKey)}</td><td>${Number(d.count || 0)}</td></tr>`)
+              .join('')}</tbody></table>
+            <p class="muted">合计有效 ${Number(p.validInviteDailyTotal != null ? p.validInviteDailyTotal : validN)}</p>`
+              : '<p class="muted">近 30 日暂无新增有效用户。</p>'
+          }
+          ${
+            p.isCampusPartner || p.isPromoter || l1Rows.length || l2Rows.length
+              ? `<h3 style="margin:16px 0 8px">合伙人下线（至多两层）</h3>
+            <p class="hint">一级 / 二级指邀请链上亦为校园合伙人的账号；佣金比例在「校园合伙人」页配置。</p>
+            <div class="toolbar" style="margin-bottom:8px;gap:8px">
+              <span class="badge">一级 ${Number(down.l1Count || l1Rows.length)}</span>
+              <span class="badge">二级 ${Number(down.l2Count || l2Rows.length)}</span>
+            </div>
+            <table><thead><tr><th>层级</th><th>用户</th><th>姓名</th><th>学校</th><th>有效单价</th><th>状态</th></tr></thead>
+            <tbody>${
+              [...l1Rows.map((x) => ({ ...x, _layer: 'L1' })), ...l2Rows.map((x) => ({ ...x, _layer: 'L2' }))]
+                .map(
+                  (x) => `<tr>
+                <td>${esc(x._layer)}</td>
+                <td><a href="#" data-open-user="${x.userId}">#${x.userId} ${esc(x.nickName || '')}</a></td>
+                <td>${esc(x.realName || '—')}</td>
+                <td>${esc([x.region, x.school].filter(Boolean).join(' · ') || '—')}</td>
+                <td>¥${Number(x.effectiveUnitPriceYuan != null ? x.effectiveUnitPriceYuan : x.unitPriceYuan || 0).toFixed(2)}</td>
+                <td><span class="badge ${x.status === 'on' ? 'on' : 'off'}">${x.status === 'on' ? '启用' : '停用'}</span></td>
+              </tr>`
+                )
+                .join('') || '<tr><td colspan="6">暂无合伙人下线</td></tr>'
+            }</tbody></table>`
+              : ''
+          }
           <h3 style="margin:16px 0 8px">结算记录</h3>
           ${
             settleRows.length
-              ? `<table><thead><tr><th>单号</th><th>金额</th><th>方式</th><th>申请时间</th><th>结算时间</th><th>状态</th></tr></thead>
+              ? `<table><thead><tr><th>单号</th><th>金额</th><th>方式</th><th>申请时间</th><th>结算日期</th><th>已结算</th><th>状态</th></tr></thead>
             <tbody>${settleRows
               .map(
                 (s) => `<tr>
@@ -6872,12 +6927,13 @@
               <td>¥${Number(s.amountYuan || 0).toFixed(2)}</td>
               <td>${esc(s.methodLabel || s.method || '')}</td>
               <td>${esc(shortTime(s.applyAt))}</td>
-              <td>${esc(shortTime(s.settleAt) || '—')}</td>
+              <td>${esc(s.settleDate || shortTime(s.settleAt) || '—')}</td>
+              <td><span class="badge ${s.settled ? 'on' : 'off'}">${esc(s.settledLabel || (s.settled ? '已结算' : '未结算'))}</span></td>
               <td><span class="badge ${s.status === 'paid' ? 'on' : s.status === 'rejected' ? 'off' : ''}">${esc(s.statusLabel || s.status)}</span></td>
             </tr>`
               )
               .join('')}</tbody></table>`
-              : '<p class="muted">暂无结算单。可在「系统设置 · 推广用户」提交申请。</p>'
+              : '<p class="muted">暂无结算单。可在「系统设置 · 校园合伙人」提交申请。</p>'
           }`
         showUserPager(panel)
       } else if (tab === 'risk') {
@@ -11992,7 +12048,7 @@
       }
     }
 
-    /* —— 系统设置 · 推广用户 —— */
+    /* —— 系统设置 · 校园合伙人 —— */
     const pmState = { editingUserId: 0, list: [] }
     const pmSearchCache = new Map()
 
@@ -12028,6 +12084,20 @@
       document.getElementById('pmCampus').value = (item && item.campus) || ''
       document.getElementById('pmNote').value = (item && item.note) || ''
       document.getElementById('pmStatus').value = (item && item.status) === 'off' ? 'off' : 'on'
+      const unitYuan =
+        item && item.unitPriceYuan != null
+          ? item.unitPriceYuan
+          : item && item.effectiveUnitPriceYuan != null
+            ? item.effectiveUnitPriceYuan
+            : item && item.unitPriceCent != null
+              ? Number(item.unitPriceCent) / 100
+              : ''
+      document.getElementById('pmUnitPriceYuan').value =
+        unitYuan === '' || unitYuan == null ? '' : String(unitYuan)
+      document.getElementById('pmL1Pct').value =
+        item && item.l1CommissionPct != null ? String(item.l1CommissionPct) : ''
+      document.getElementById('pmL2Pct').value =
+        item && item.l2CommissionPct != null ? String(item.l2CommissionPct) : ''
       pmSetFormEnabled(!!uid)
     }
 
@@ -12041,11 +12111,11 @@
       if (!box) return
       pmState.list = list || []
       if (!pmState.list.length) {
-        box.innerHTML = '<span class="muted">暂无推广用户。请搜索账号后绑定并填写地区 / 学校 / 姓名。</span>'
+        box.innerHTML = '<span class="muted">暂无校园合伙人。请搜索账号后绑定并填写地区 / 学校 / 单价。</span>'
         return
       }
       box.innerHTML = `<table>
-        <thead><tr><th>头像</th><th>用户</th><th>真实姓名</th><th>地区 / 学校</th><th>邀请</th><th>状态</th><th></th></tr></thead>
+        <thead><tr><th>头像</th><th>用户</th><th>真实姓名</th><th>地区 / 学校</th><th>有效单价</th><th>佣金 L1/L2</th><th>邀请</th><th>状态</th><th></th></tr></thead>
         <tbody>${pmState.list
           .map(
             (p) => `<tr>
@@ -12058,6 +12128,8 @@
               <td>${esc([p.region, p.school, p.campus].filter(Boolean).join(' · ') || '—')}
                 ${p.note ? `<div class="muted">${esc(p.note)}</div>` : ''}
               </td>
+              <td>¥${Number(p.effectiveUnitPriceYuan != null ? p.effectiveUnitPriceYuan : p.unitPriceYuan || 0).toFixed(2)}</td>
+              <td>${Number(p.l1CommissionPct || 0)}% / ${Number(p.l2CommissionPct || 0)}%</td>
               <td>${Number(p.inviteCount || 0)} 人
                 <div class="muted">有效 ${Number(p.validInviteCount || 0)}</div>
               </td>
@@ -12086,9 +12158,21 @@
       box.querySelectorAll('.pm-settle').forEach((b) => {
         b.onclick = () => {
           const id = Number(b.dataset.id)
+          const hit = pmState.list.find((x) => Number(x.userId) === id)
           const el = document.getElementById('psUserId')
           if (el) el.value = String(id)
-          toast(`已填入用户 #${id}，请填写金额后提交`)
+          const unitCent = Number((hit && (hit.unitPriceCent || hit.effectiveUnitPriceCent)) || 0)
+          const validN = Number((hit && hit.validInviteCount) || 0)
+          const psUnit = document.getElementById('psUnitPrice')
+          if (psUnit && unitCent > 0) psUnit.value = String(unitCent)
+          const suggestYuan = unitCent > 0 ? Number(((unitCent * validN) / 100).toFixed(2)) : 0
+          const amt = document.getElementById('psAmountYuan')
+          if (amt && suggestYuan > 0 && !Number(amt.value || 0)) amt.value = String(suggestYuan)
+          toast(
+            suggestYuan > 0
+              ? `已填入 #${id}：有效 ${validN} × 单价 ¥${(unitCent / 100).toFixed(2)} ≈ ¥${suggestYuan}`
+              : `已填入用户 #${id}，请填写金额后提交`
+          )
           try {
             document.getElementById('psAmountYuan').focus()
           } catch (_) {}
@@ -12097,7 +12181,7 @@
       box.querySelectorAll('.pm-unbind').forEach((b) => {
         b.onclick = async () => {
           const id = Number(b.dataset.id)
-          if (!id || !confirm(`确认解绑推广用户 #${id}？不会删除其邀请关系。`)) return
+          if (!id || !confirm(`确认解绑校园合伙人 #${id}？不会删除其邀请关系。`)) return
           try {
             await api(`/api/traffic/v1/admin/promoters/${id}`, { method: 'DELETE' })
             toast('已解绑')
@@ -12130,7 +12214,7 @@
           return
         }
         box.innerHTML = `<table>
-          <thead><tr><th>单号</th><th>用户</th><th>金额</th><th>方式</th><th>周期</th><th>邀请快照</th><th>申请时间</th><th>结算时间</th><th>状态</th><th></th></tr></thead>
+          <thead><tr><th>单号</th><th>用户</th><th>金额</th><th>方式</th><th>周期</th><th>邀请快照</th><th>申请时间</th><th>结算日期</th><th>已结算</th><th>状态</th><th></th></tr></thead>
           <tbody>${list
             .map(
               (s) => `<tr>
@@ -12139,9 +12223,14 @@
             <td>¥${Number(s.amountYuan || 0).toFixed(2)}</td>
             <td>${esc(s.methodLabel || s.method || '')}</td>
             <td class="muted">${esc([s.periodFrom, s.periodTo].filter(Boolean).join(' ~ ') || '—')}</td>
-            <td>${Number(s.inviteCountSnapshot || 0)} / 有效 ${Number(s.validInviteSnapshot || 0)}</td>
+            <td>${Number(s.inviteCountSnapshot || 0)} / 有效 ${Number(s.validInviteSnapshot || 0)}
+              ${s.unitPriceCent ? `<div class="muted">单价 ${Number(s.unitPriceCent)} 分</div>` : ''}
+            </td>
             <td>${esc(shortTime(s.applyAt))}</td>
-            <td>${esc(shortTime(s.settleAt) || '—')}</td>
+            <td>${esc(s.settleDate || shortTime(s.settleAt) || '—')}</td>
+            <td><span class="badge ${s.settled || s.status === 'paid' ? 'on' : 'off'}">${esc(
+              s.settledLabel || (s.settled || s.status === 'paid' ? '已结算' : '未结算')
+            )}</span></td>
             <td><span class="badge ${s.status === 'paid' ? 'on' : s.status === 'rejected' ? 'off' : ''}">${esc(s.statusLabel || s.status)}</span>
               ${s.rejectReason ? `<div class="muted">${esc(s.rejectReason)}</div>` : ''}
             </td>
@@ -12329,6 +12418,9 @@
     document.getElementById('btnPmSave').onclick = async () => {
       const uid = pmState.editingUserId
       if (!uid) return toast('请先选择用户')
+      const l1 = Number(document.getElementById('pmL1Pct').value || 0)
+      const l2 = Number(document.getElementById('pmL2Pct').value || 0)
+      if (l1 + l2 > 100) return toast('一级+二级佣金合计不能超过 100%')
       const body = {
         userId: uid,
         realName: document.getElementById('pmRealName').value || '',
@@ -12337,6 +12429,9 @@
         campus: document.getElementById('pmCampus').value || '',
         note: document.getElementById('pmNote').value || '',
         status: document.getElementById('pmStatus').value || 'on',
+        unitPriceYuan: Number(document.getElementById('pmUnitPriceYuan').value || 0),
+        l1CommissionPct: l1,
+        l2CommissionPct: l2,
       }
       const btn = document.getElementById('btnPmSave')
       try {
@@ -12349,7 +12444,7 @@
           body: JSON.stringify(body),
         })
         pmFillForm(item)
-        toast('已保存推广用户')
+        toast('已保存校园合伙人')
         await loadPromoters()
       } catch (e) {
         toast(e.message || '保存失败')
@@ -12364,7 +12459,7 @@
     document.getElementById('btnPsApply').onclick = async () => {
       const userId = Number(document.getElementById('psUserId').value || 0)
       const amountYuan = Number(document.getElementById('psAmountYuan').value || 0)
-      if (!userId) return toast('请填写推广用户 ID')
+      if (!userId) return toast('请填写合伙人用户 ID')
       if (!(amountYuan > 0)) return toast('请填写结算金额')
       const body = {
         userId,
