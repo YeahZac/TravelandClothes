@@ -91,9 +91,15 @@ async function warmMysqlExtras() {
     campus VARCHAR(128) NOT NULL DEFAULT '',
     note VARCHAR(512) NOT NULL DEFAULT '',
     status VARCHAR(16) NOT NULL DEFAULT 'on',
+    unit_price_cent INT NOT NULL DEFAULT 0,
+    l1_commission_bp INT NOT NULL DEFAULT 0,
+    l2_commission_bp INT NOT NULL DEFAULT 0,
     bound_at VARCHAR(40) NOT NULL DEFAULT '',
     updated_at VARCHAR(40) NOT NULL DEFAULT ''
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
+  await addCol('user_promoter', 'unit_price_cent', 'INT NOT NULL DEFAULT 0')
+  await addCol('user_promoter', 'l1_commission_bp', 'INT NOT NULL DEFAULT 0')
+  await addCol('user_promoter', 'l2_commission_bp', 'INT NOT NULL DEFAULT 0')
   await run(`CREATE TABLE IF NOT EXISTS promoter_settlement (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
@@ -115,6 +121,25 @@ async function warmMysqlExtras() {
     updated_at VARCHAR(40) NOT NULL DEFAULT '',
     KEY idx_promoter_settle_user (user_id, status),
     KEY idx_promoter_settle_status (status)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
+  await run(`CREATE TABLE IF NOT EXISTS promoter_earn_ledger (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    partner_user_id INT NOT NULL,
+    invitee_id INT NOT NULL,
+    depth INT NOT NULL DEFAULT 1,
+    recruiter_id INT NOT NULL DEFAULT 0,
+    l1_user_id INT NOT NULL DEFAULT 0,
+    l2_user_id INT NOT NULL DEFAULT 0,
+    day_key VARCHAR(16) NOT NULL DEFAULT '',
+    unit_price_cent INT NOT NULL DEFAULT 0,
+    partner_earn_cent INT NOT NULL DEFAULT 0,
+    l1_earn_cent INT NOT NULL DEFAULT 0,
+    l2_earn_cent INT NOT NULL DEFAULT 0,
+    confirmed_at VARCHAR(40) NOT NULL DEFAULT '',
+    created_at VARCHAR(40) NOT NULL DEFAULT '',
+    UNIQUE KEY uk_promoter_earn_partner_invitee (partner_user_id, invitee_id),
+    KEY idx_promoter_earn_partner_day (partner_user_id, day_key),
+    KEY idx_promoter_earn_invitee (invitee_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
   await run(`CREATE TABLE IF NOT EXISTS lottery_win_claim (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -372,6 +397,7 @@ async function warmAllSchemasAsync() {
     () => require('./services/activityService').ensureSchema(),
     () => require('./services/promoterService').ensureSchema(),
     () => require('./services/promoterService').ensureSettlementSchema(),
+    () => require('./services/promoterService').ensureEarnSchema(),
     () => require('./services/riskService').ensureSchema(),
     () => require('./services/cmsAuthService').ensureSchema(),
     () => require('./services/inviteService').ensureTables(),

@@ -39,7 +39,7 @@ const MODULES = [
   { key: 'shell', group: '内容与壳层', label: '品牌 / Tab / 模块' },
   { key: 'icons', group: '内容与壳层', label: '图标素材' },
   { key: 'entries', group: '系统设置', label: '入口与模块' },
-  { key: 'promoters', group: '系统设置', label: '推广用户' },
+  { key: 'promoters', group: '系统设置', label: '校园合伙人' },
   { key: 'verifyStaff', group: '系统设置', label: '验票管理员' },
   { key: 'testlab', group: '系统设置', label: '测试账号' },
   { key: 'audit', group: '系统设置', label: '操作审计' },

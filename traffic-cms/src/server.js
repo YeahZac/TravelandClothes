@@ -1695,7 +1695,7 @@ app.patch(
   })
 )
 
-/** —— 系统设置 · 推广用户（校园身份） —— */
+/** —— 系统设置 · 校园合伙人 —— */
 app.get(
   '/api/traffic/v1/admin/promoters',
   adminSync((req, res) => {
@@ -1750,7 +1750,51 @@ app.delete(
   })
 )
 
-/** —— 推广结算申请 / 记录 —— */
+app.get(
+  '/api/traffic/v1/admin/promoters/:userId/finance',
+  adminSync((req, res) => {
+    const svc = require('./services/promoterService')
+    const uid = Number(req.params.userId)
+    try {
+      svc.backfillPartnerEarns(uid)
+    } catch (_) {}
+    ok(res, {
+      partner: svc.getByUserId(uid),
+      finance: svc.getPartnerFinanceStats(uid),
+      daily: svc.listDailyEarns(uid, { days: Number(req.query.days || 14) }),
+      earns: svc.listEarnLedger(uid, {
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 30),
+        dayKey: req.query.dayKey || '',
+      }),
+      downlines: svc.listDownlines(uid, { page: 1, pageSize: 50 }),
+    })
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/promoters/:userId/downlines',
+  adminSync((req, res) => {
+    ok(
+      res,
+      require('./services/promoterService').listDownlines(Number(req.params.userId), {
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 50),
+      })
+    )
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/promoters/:userId/backfill-earns',
+  adminSync((req, res) => {
+    const r = require('./services/promoterService').backfillPartnerEarns(Number(req.params.userId))
+    if (!r.ok) return fail(res, 400, r.msg)
+    ok(res, r)
+  })
+)
+
+/** —— 校园合伙人结算记录（运营手工录入，非自动打款） —— */
 app.get(
   '/api/traffic/v1/admin/promoter-settlements',
   adminSync((req, res) => {
@@ -1788,6 +1832,118 @@ app.put(
     })
     if (!r.ok) return fail(res, 400, r.msg)
     ok(res, r)
+  })
+)
+
+/** —— C 端 · 校园合伙人 —— */
+app.get(
+  '/api/traffic/v1/partner/summary',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, await dbMod.runSync(() => require('./services/promoterService').clientSummary(uid)))
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'partner summary failed')
+    }
+  })
+)
+
+app.put(
+  '/api/traffic/v1/partner/commission',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const r = await dbMod.runSync(() =>
+        require('./services/promoterService').updateCommissionRates(uid, req.body || {})
+      )
+      if (!r.ok) return fail(res, 400, r.msg)
+      ok(res, r.item)
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'partner commission failed')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/partner/downlines',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const partner = await dbMod.runSync(() =>
+        require('./services/promoterService').getByUserId(uid, { withStats: false })
+      )
+      if (!partner || partner.status === 'off') return fail(res, 403, '你还不是校园合伙人')
+      ok(
+        res,
+        await dbMod.runSync(() =>
+          require('./services/promoterService').listDownlines(uid, {
+            page: Number((req.query && req.query.page) || 1),
+            pageSize: Number((req.query && req.query.pageSize) || 50),
+          })
+        )
+      )
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'partner downlines failed')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/partner/daily',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const partner = await dbMod.runSync(() =>
+        require('./services/promoterService').getByUserId(uid, { withStats: false })
+      )
+      if (!partner || partner.status === 'off') return fail(res, 403, '你还不是校园合伙人')
+      ok(
+        res,
+        await dbMod.runSync(() => ({
+          list: require('./services/promoterService').listDailyEarns(uid, {
+            days: Number((req.query && req.query.days) || 14),
+          }),
+          finance: require('./services/promoterService').getPartnerFinanceStats(uid),
+        }))
+      )
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'partner daily failed')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/partner/settlements',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const partner = await dbMod.runSync(() =>
+        require('./services/promoterService').getByUserId(uid, { withStats: false })
+      )
+      if (!partner || partner.status === 'off') return fail(res, 403, '你还不是校园合伙人')
+      ok(
+        res,
+        await dbMod.runSync(() =>
+          require('./services/promoterService').listSettlements({
+            userId: uid,
+            page: Number((req.query && req.query.page) || 1),
+            pageSize: Number((req.query && req.query.pageSize) || 30),
+          })
+        )
+      )
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'partner settlements failed')
+    }
   })
 )
 
