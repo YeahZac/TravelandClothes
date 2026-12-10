@@ -122,6 +122,8 @@ async function warmMysqlExtras() {
     KEY idx_promoter_settle_user (user_id, status),
     KEY idx_promoter_settle_status (status)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
+  await addCol('promoter_settlement', 'client_request_id', "VARCHAR(64) NOT NULL DEFAULT ''")
+  await addCol('promoter_settlement', 'source', "VARCHAR(16) NOT NULL DEFAULT 'admin'")
   await run(`CREATE TABLE IF NOT EXISTS lottery_win_claim (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     claim_token VARCHAR(64) NOT NULL,

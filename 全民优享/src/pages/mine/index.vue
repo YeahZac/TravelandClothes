@@ -216,6 +216,7 @@ import LoginSheet from '../../components/LoginSheet.vue'
 import ShareEntry from '../../components/ShareEntry.vue'
 import { goLogin as openLogin } from '../../utils/loginGate.js'
 import { USE_REMOTE, request } from '../../api/request.js'
+import { fetchPromoterAccess } from '../../api/promoter.js'
 import { listMyActivities, listMyActivityOrgs } from '../../api/activity.js'
 import { usePageShare } from '../../utils/share.js'
 import { goEnergyRules, goLegalDoc } from '../../utils/energyRulesCopy.js'
@@ -263,6 +264,7 @@ const profileIncomplete = computed(() => {
   return loggedIn.value && needsProfileComplete(session.user)
 })
 const canVerifyTicket = ref(false)
+const isCampusPartner = ref(false)
 const hostOrg = ref(null)
 const myActCount = ref(0)
 
@@ -281,7 +283,17 @@ const orderGrid = computed(() => {
 })
 
 const serviceLinks = computed(() => {
-  const rows = [
+  const rows = []
+  if (isCampusPartner.value) {
+    rows.push({
+      key: 'ambassador',
+      title: '推广大使',
+      sub: '有效激活 · 分成 · 提现',
+      icon: 'medal',
+      onTap: () => goAmbassador(),
+    })
+  }
+  rows.push(
     {
       key: 'festTickets',
       title: '我的汉服节票',
@@ -319,8 +331,8 @@ const serviceLinks = computed(() => {
       icon: 'bell',
       onTap: () => goLegalDoc('privacy'),
     },
-    { key: 'feedback', title: '意见反馈', sub: '问题与建议', icon: 'bell', onTap: () => goFeedback() },
-  ]
+    { key: 'feedback', title: '意见反馈', sub: '问题与建议', icon: 'bell', onTap: () => goFeedback() }
+  )
   return rows
 })
 const metaText = computed(() => {
@@ -572,6 +584,18 @@ function goFestVerify() {
   uni.navigateTo({ url: '/pages/festival/verify' })
 }
 
+function goAmbassador() {
+  if (!loggedIn.value) {
+    goLogin()
+    return
+  }
+  if (!isCampusPartner.value) {
+    uni.showToast({ title: '暂无大使权限', icon: 'none' })
+    return
+  }
+  uni.navigateTo({ url: '/pages/ambassador/index' })
+}
+
 async function refreshVerifyAccess() {
   if (!(USE_REMOTE && loggedIn.value)) {
     canVerifyTicket.value = false
@@ -586,6 +610,19 @@ async function refreshVerifyAccess() {
     canVerifyTicket.value = !!(data && data.allowed)
   } catch (_) {
     canVerifyTicket.value = false
+  }
+}
+
+async function refreshPromoterAccess() {
+  if (!(USE_REMOTE && loggedIn.value)) {
+    isCampusPartner.value = false
+    return
+  }
+  try {
+    const data = await fetchPromoterAccess()
+    isCampusPartner.value = !!(data && (data.allowed || data.isCampusPartner))
+  } catch (_) {
+    isCampusPartner.value = false
   }
 }
 
@@ -624,6 +661,7 @@ async function reloadMine() {
   syncTabBar(4)
   if (!isLoggedIn() && !session.user.loggedIn) {
     canVerifyTicket.value = false
+    isCampusPartner.value = false
     return
   }
   try {
@@ -631,7 +669,7 @@ async function reloadMine() {
     const data = await restoreSession()
     if (data && data.loggedIn) {
       if (!data.offline) applyAuthSession(data)
-      await refreshVerifyAccess()
+      await Promise.all([refreshVerifyAccess(), refreshPromoterAccess()])
       await refreshHostBlock()
     }
   } catch (_) {}
@@ -642,6 +680,7 @@ onShow(async () => {
   syncTabBar(4)
   if (!isLoggedIn() && !session.user.loggedIn) {
     canVerifyTicket.value = false
+    isCampusPartner.value = false
     hostOrg.value = null
     myActCount.value = 0
     return
@@ -653,11 +692,12 @@ onShow(async () => {
       if (!data.offline) applyAuthSession(data)
     } else if (!isLoggedIn()) {
       canVerifyTicket.value = false
+      isCampusPartner.value = false
       hostOrg.value = null
       myActCount.value = 0
       return
     }
-    await refreshVerifyAccess()
+    await Promise.all([refreshVerifyAccess(), refreshPromoterAccess()])
     await refreshHostBlock()
     // 缺资料时每日最多软提示一次（可跳过）；常驻条见 hero 下方
     maybePromptProfile()
@@ -665,6 +705,7 @@ onShow(async () => {
     // 任何异常都不自动退出；仅无 token 时保持访客 UI
     if (!isLoggedIn() && !session.user.loggedIn) {
       canVerifyTicket.value = false
+      isCampusPartner.value = false
     }
   }
 })

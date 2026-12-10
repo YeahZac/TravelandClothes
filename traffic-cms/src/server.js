@@ -1695,6 +1695,112 @@ app.patch(
   })
 )
 
+/** —— C 端 · 校园合伙人 / 推广大使 —— */
+app.get(
+  '/api/traffic/v1/promoter/access',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      ok(res, await dbMod.runSync(() => require('./services/promoterService').accessForUser(uid)))
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'promoter access failed')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/promoter/dashboard',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const r = await dbMod.runSync(() => require('./services/promoterService').clientDashboard(uid))
+      if (!r.ok) return fail(res, r.code || 403, r.msg || '无权访问')
+      ok(res, r)
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'promoter dashboard failed')
+    }
+  })
+)
+
+app.put(
+  '/api/traffic/v1/promoter/commission',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    const body = req.body || {}
+    const pct =
+      body.downlineCommissionPct != null
+        ? body.downlineCommissionPct
+        : body.l1CommissionPct != null
+          ? body.l1CommissionPct
+          : body.pct
+    try {
+      const r = await dbMod.runSync(() =>
+        require('./services/promoterService').clientSetDownlineCommission(uid, pct)
+      )
+      if (!r.ok) return fail(res, r.code || 400, r.msg || '设置失败')
+      ok(res, r)
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'commission update failed')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/promoter/withdraw',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const r = await dbMod.runSync(() =>
+        require('./services/promoterService').clientApplyWithdraw(uid, req.body || {})
+      )
+      if (!r.ok) return fail(res, r.code || 400, r.msg || '提现失败')
+      ok(res, r)
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'withdraw failed')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/promoter/withdrawals',
+  wrap(async (req, res) => {
+    const uid = await requireUserAsync(req, res)
+    if (!uid) return
+    try {
+      const r = await dbMod.runSync(() => {
+        const gate = require('./services/promoterService').accessForUser(uid)
+        if (!gate.allowed) return { ok: false, code: 403, msg: '仅校园合伙人可访问' }
+        const pack = require('./services/promoterService').listSettlements({
+          userId: uid,
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 30),
+        })
+        return {
+          ok: true,
+          ...pack,
+          list: (pack.list || []).map((s) => ({
+            ...s,
+            settled: !!(s.settled || s.status === 'paid'),
+          })),
+        }
+      })
+      if (!r.ok) return fail(res, r.code || 403, r.msg || '无权访问')
+      ok(res, r)
+    } catch (e) {
+      if (isBusyError(e)) return fail(res, 503, '服务繁忙，请稍后')
+      fail(res, 500, (e && e.message) || 'withdrawals failed')
+    }
+  })
+)
+
 /** —— 系统设置 · 校园合伙人（推广用户） —— */
 app.get(
   '/api/traffic/v1/admin/promoters',

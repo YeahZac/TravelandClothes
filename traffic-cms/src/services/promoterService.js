@@ -582,6 +582,26 @@ function ensureSettlementSchema() {
   try {
     d.exec(`CREATE INDEX IF NOT EXISTS idx_promoter_settle_user ON promoter_settlement(user_id, status)`)
   } catch (_) {}
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'promoter_settlement',
+      'client_request_id',
+      "VARCHAR(64) NOT NULL DEFAULT ''",
+      "TEXT NOT NULL DEFAULT ''"
+    )
+    dbMod.addColumnIfMissing(
+      d,
+      'promoter_settlement',
+      'source',
+      "VARCHAR(16) NOT NULL DEFAULT 'admin'",
+      "TEXT NOT NULL DEFAULT 'admin'"
+    )
+  } catch (e) {
+    console.warn('[promoter] settlement cols', e && e.message)
+  }
+  // 不建 (user_id, client_request_id) 全局唯一：admin 行 client_request_id 为空会撞车。
+  // C 端幂等靠申请前查询 + INSERT 失败回读。
 }
 
 const METHOD_LABEL = {
@@ -598,6 +618,11 @@ const SETTLE_STATUS_LABEL = {
   paid: '已结算',
   rejected: '已驳回',
 }
+
+/** C 端大使：下级分成仅一层，上限 15% */
+const C_END_COMMISSION_MAX_PCT = 15
+/** 可提现余额须 ≥ 10 元（1000 分）方可申请 */
+const WITHDRAW_MIN_CENT = 1000
 
 function mapSettlement(row, user) {
   if (!row) return null
@@ -630,11 +655,267 @@ function mapSettlement(row, user) {
     rejectReason: row.reject_reason || '',
     operator: row.operator || '',
     financeId: Number(row.finance_id || 0),
+    clientRequestId: row.client_request_id || '',
+    source: row.source || 'admin',
     createdAt: formatChinaDateTime(row.created_at) || row.created_at || '',
     updatedAt: formatChinaDateTime(row.updated_at) || row.updated_at || '',
     user: brief,
     nickName: (brief && brief.nickName) || '',
     avatarUrl: (brief && brief.avatarUrl) || '',
+  }
+}
+
+function requireActivePartner(userId) {
+  ensureSchema()
+  const uid = Number(userId)
+  if (!uid) return { ok: false, msg: '未登录', code: 401 }
+  const row = db().prepare(`SELECT * FROM user_promoter WHERE user_id=?`).get(uid)
+  if (!row || row.status !== 'on') {
+    return { ok: false, msg: '仅校园合伙人可访问', code: 403 }
+  }
+  return { ok: true, uid, row, item: getByUserId(uid) }
+}
+
+function isCampusPartner(userId) {
+  const r = requireActivePartner(userId)
+  return !!r.ok
+}
+
+function accessForUser(userId) {
+  const r = requireActivePartner(userId)
+  return {
+    allowed: !!r.ok,
+    isCampusPartner: !!r.ok,
+    msg: r.ok ? '' : r.msg || '',
+  }
+}
+
+function countValidInvites(userId) {
+  const uid = Number(userId)
+  try {
+    return Number(
+      db()
+        .prepare(`SELECT COUNT(*) AS n FROM invite_event WHERE inviter_id=? AND status='confirmed'`)
+        .get(uid).n || 0
+    )
+  } catch (_) {
+    return 0
+  }
+}
+
+function todayValidStats(userId) {
+  const daily = listValidInviteDaily(userId, { days: 1 })
+  const today = (daily.list && daily.list[0]) || { dayKey: chinaDayKey(), count: 0 }
+  const n = Number(today.count || 0)
+  // 邀请有效激活：一条 confirmed 事件 = 1 次激活 = 1 人
+  return {
+    dayKey: today.dayKey || chinaDayKey(),
+    todayValidActivationCount: n,
+    todayValidPeopleCount: n,
+  }
+}
+
+function walletSnapshot(userId) {
+  ensureSettlementSchema()
+  const uid = Number(userId)
+  const promoter = getByUserId(uid)
+  const unit = promoter ? Number(promoter.unitPriceCent || 0) : 0
+  const validN = countValidInvites(uid)
+  const earnedCent = unit * validN
+  const d = db()
+  let withdrawnCent = 0
+  let pendingCent = 0
+  try {
+    withdrawnCent = Number(
+      d
+        .prepare(
+          `SELECT COALESCE(SUM(amount_cent),0) AS s FROM promoter_settlement WHERE user_id=? AND status='paid'`
+        )
+        .get(uid).s || 0
+    )
+    pendingCent = Number(
+      d
+        .prepare(
+          `SELECT COALESCE(SUM(amount_cent),0) AS s FROM promoter_settlement WHERE user_id=? AND status IN ('pending','approved')`
+        )
+        .get(uid).s || 0
+    )
+  } catch (_) {}
+  const availableCent = Math.max(0, earnedCent - withdrawnCent - pendingCent)
+  return {
+    unitPriceCent: unit,
+    unitPriceYuan: Number((unit / 100).toFixed(2)),
+    validInviteCount: validN,
+    earnedCent,
+    earnedYuan: Number((earnedCent / 100).toFixed(2)),
+    withdrawnCent,
+    withdrawnYuan: Number((withdrawnCent / 100).toFixed(2)),
+    pendingCent,
+    pendingYuan: Number((pendingCent / 100).toFixed(2)),
+    availableCent,
+    availableYuan: Number((availableCent / 100).toFixed(2)),
+    withdrawMinCent: WITHDRAW_MIN_CENT,
+    withdrawMinYuan: Number((WITHDRAW_MIN_CENT / 100).toFixed(2)),
+    canWithdraw: availableCent >= WITHDRAW_MIN_CENT,
+  }
+}
+
+/** C 端大使看板（须为启用中的校园合伙人） */
+function clientDashboard(userId) {
+  const gate = requireActivePartner(userId)
+  if (!gate.ok) return gate
+  const uid = gate.uid
+  const promoter = gate.item
+  const today = todayValidStats(uid)
+  const wallet = walletSnapshot(uid)
+  const settlements = listSettlements({ userId: uid, page: 1, pageSize: 30 })
+  const paidList = (settlements.list || []).filter((x) => x.settled || x.status === 'paid')
+  return {
+    ok: true,
+    isCampusPartner: true,
+    promoter: {
+      userId: promoter.userId,
+      realName: promoter.realName,
+      school: promoter.school,
+      region: promoter.region,
+      campus: promoter.campus,
+      unitPriceCent: promoter.unitPriceCent,
+      unitPriceYuan: promoter.unitPriceYuan,
+      effectiveUnitPriceCent: promoter.effectiveUnitPriceCent,
+      effectiveUnitPriceYuan: promoter.effectiveUnitPriceYuan,
+      /** C 端可配的下一级分成（一层） */
+      downlineCommissionPct: Number(promoter.l1CommissionPct || 0),
+      l1CommissionPct: Number(promoter.l1CommissionPct || 0),
+      /** 运营可配的二层（C 端只读展示，不可改） */
+      l2CommissionPct: Number(promoter.l2CommissionPct || 0),
+      status: promoter.status,
+    },
+    today,
+    wallet,
+    commissionRules: {
+      clientMaxLayers: 1,
+      clientMaxPct: C_END_COMMISSION_MAX_PCT,
+      adminMaxLayers: 2,
+      withdrawMinYuan: Number((WITHDRAW_MIN_CENT / 100).toFixed(2)),
+      withdrawThresholdRule: 'gte_10_yuan',
+    },
+    withdrawals: paidList,
+    settlements: settlements.list || [],
+  }
+}
+
+/**
+ * C 端设置下级分成：仅一层（写入 l1_commission_pct），≤15%。
+ * 不可改 l2；运营台仍可配两层。
+ */
+function clientSetDownlineCommission(userId, pct) {
+  const gate = requireActivePartner(userId)
+  if (!gate.ok) return gate
+  const n = clampPct(pct)
+  if (n > C_END_COMMISSION_MAX_PCT) {
+    return { ok: false, msg: `下级分成最多 ${C_END_COMMISSION_MAX_PCT}%`, code: 400 }
+  }
+  const t = now()
+  db()
+    .prepare(`UPDATE user_promoter SET l1_commission_pct=?, updated_at=? WHERE user_id=? AND status='on'`)
+    .run(n, t, gate.uid)
+  const item = getByUserId(gate.uid)
+  return {
+    ok: true,
+    downlineCommissionPct: Number(item.l1CommissionPct || 0),
+    item,
+  }
+}
+
+/**
+ * C 端申请提现。金额由服务端按可提现余额计算；不信任客户端金额。
+ * 门槛：availableCent ≥ 1000（≥10 元）。
+ * idempotent：同一 userId + clientRequestId 返回原单。
+ */
+function clientApplyWithdraw(userId, body = {}) {
+  const gate = requireActivePartner(userId)
+  if (!gate.ok) return gate
+  const uid = gate.uid
+  ensureSettlementSchema()
+
+  const reqId = String(body.clientRequestId || body.requestId || body.actionId || '')
+    .trim()
+    .slice(0, 64)
+  if (!reqId) return { ok: false, msg: '缺少 requestId', code: 400 }
+
+  const d = db()
+  const existed = d
+    .prepare(`SELECT * FROM promoter_settlement WHERE user_id=? AND client_request_id=?`)
+    .get(uid, reqId)
+  if (existed) {
+    return { ok: true, already: true, item: getSettlement(existed.id) }
+  }
+
+  // 禁止并发多笔待审
+  const open = d
+    .prepare(
+      `SELECT id FROM promoter_settlement WHERE user_id=? AND status IN ('pending','approved') LIMIT 1`
+    )
+    .get(uid)
+  if (open) {
+    return { ok: false, msg: '已有待处理提现，请等待结算后再申请', code: 400 }
+  }
+
+  let risk = null
+  try {
+    risk = require('./riskService').scoreUser(uid)
+  } catch (_) {}
+  if (risk && risk.level === 'high') {
+    return { ok: false, msg: '账号风险较高，暂不可提现', code: 403, risk }
+  }
+
+  const wallet = walletSnapshot(uid)
+  if (wallet.availableCent < WITHDRAW_MIN_CENT) {
+    return {
+      ok: false,
+      msg: `可提现余额须满 ${wallet.withdrawMinYuan} 元（当前 ¥${wallet.availableYuan}）`,
+      code: 400,
+      wallet,
+    }
+  }
+
+  // 整笔提出可提现余额；忽略客户端 amount（防篡改）
+  const amountCent = wallet.availableCent
+  const t = now()
+  const method = ['wechat', 'alipay', 'bank', 'cash', 'other'].includes(body.method)
+    ? body.method
+    : 'wechat'
+  try {
+    const info = d
+      .prepare(
+        `INSERT INTO promoter_settlement
+         (user_id, amount_cent, method, status, apply_at, settle_at, period_from, period_to,
+          invite_count_snapshot, valid_invite_snapshot, unit_price_cent, note, reject_reason,
+          operator, finance_id, created_at, updated_at, client_request_id, source)
+         VALUES (?,?,?,'pending',?,'','','',?,?,?,?,'','user',0,?,?,?, 'client')`
+      )
+      .run(
+        uid,
+        amountCent,
+        method,
+        t,
+        wallet.validInviteCount,
+        wallet.validInviteCount,
+        wallet.unitPriceCent,
+        'C端大使申请提现',
+        t,
+        t,
+        reqId
+      )
+    const id = Number(info.lastInsertRowid)
+    return { ok: true, item: getSettlement(id), wallet: walletSnapshot(uid) }
+  } catch (e) {
+    // 并发同 requestId
+    const again = d
+      .prepare(`SELECT * FROM promoter_settlement WHERE user_id=? AND client_request_id=?`)
+      .get(uid, reqId)
+    if (again) return { ok: true, already: true, item: getSettlement(again.id) }
+    return { ok: false, msg: (e && e.message) || '提现申请失败', code: 500 }
   }
 }
 
@@ -692,8 +973,8 @@ function applySettlement(body = {}) {
       `INSERT INTO promoter_settlement
        (user_id, amount_cent, method, status, apply_at, settle_at, period_from, period_to,
         invite_count_snapshot, valid_invite_snapshot, unit_price_cent, note, reject_reason,
-        operator, finance_id, created_at, updated_at)
-       VALUES (?,?,?,'pending',?,'',?,?,?,?,?,?,'',?,0,?,?)`
+        operator, finance_id, created_at, updated_at, client_request_id, source)
+       VALUES (?,?,?,'pending',?,'',?,?,?,?,?,?,'',?,0,?,?, '', 'admin')`
     )
     .run(
       uid,
@@ -897,6 +1178,12 @@ module.exports = {
   listValidInviteDaily,
   listPartnerDownlines,
   partnerOpsSummary,
+  isCampusPartner,
+  accessForUser,
+  clientDashboard,
+  clientSetDownlineCommission,
+  clientApplyWithdraw,
+  walletSnapshot,
   applySettlement,
   getSettlement,
   listSettlements,
@@ -904,4 +1191,6 @@ module.exports = {
   markSettlementPaid,
   METHOD_LABEL,
   SETTLE_STATUS_LABEL,
+  C_END_COMMISSION_MAX_PCT,
+  WITHDRAW_MIN_CENT,
 }

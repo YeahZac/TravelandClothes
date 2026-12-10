@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import {
   user as seedUser,
   growth as seedGrowth,
@@ -7,6 +7,15 @@ import {
 } from '../mock/data.js'
 import { USE_REMOTE } from '../api/request.js'
 import { chinaDayKey } from '../utils/chinaTime.js'
+
+/** 登录态变更戳：个人中心等依赖其触发 computed 刷新 */
+export const authEpoch = ref(0)
+export function touchAuth() {
+  authEpoch.value = (Number(authEpoch.value) || 0) + 1
+  try {
+    session.authEpoch = authEpoch.value
+  } catch (_) {}
+}
 
 function guestUser() {
   return { ...seedUser, loggedIn: false, energy: 0, points: 0, coins: 0, lotteryChance: 0, stepsToday: 0 }
@@ -52,6 +61,7 @@ export const session = reactive({
   ticketOrders: [],
   popup: null,
   can: guestCan(),
+  authEpoch: 0,
 })
 
 /** 未登录 / 登出：清掉能量、连签、mock 好友等，避免「未登录却显示能量 20、连签 5」 */
