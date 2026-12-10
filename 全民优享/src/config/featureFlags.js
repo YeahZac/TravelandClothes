@@ -11,6 +11,17 @@ export function isEnergyJarPlayEnabled() {
   return ENERGY_JAR_PLAY_ENABLED === true
 }
 
+/**
+ * C 端校园合伙人数据门户（推广大使页 / 分成提现表）。
+ * 本版关闭：不展示入口与数据页；头像下合伙人角标仍可由服务端身份驱动。
+ * 运营归因与计佣在 CMS / 服务端，不依赖此开关。
+ */
+export const CAMPUS_PARTNER_CEND_PORTAL_ENABLED = false
+
+export function isCampusPartnerCendPortalEnabled() {
+  return CAMPUS_PARTNER_CEND_PORTAL_ENABLED === true
+}
+
 /** @deprecated 兼容旧调用：模块线始终开启，仅玩法可关 */
 export function isEnergyJarLineEnabled() {
   return true

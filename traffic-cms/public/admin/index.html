@@ -1031,7 +1031,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-partner-only-pay</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-hide-portal-2depth</div>
   </aside>
 
   <div class="workspace">
@@ -2763,9 +2763,10 @@
           <p class="hint">
             将已注册用户标记为「校园合伙人」，配置推广单价（=有效单价）、至多两层下线佣金比例，并备注姓名 / 学校等。
             <strong>仅启用中的校园合伙人计佣</strong>：未绑定或已停用 → ¥0；纯邀请关系不产生可提现。
-            可勾选「一级合伙人」：即使已被人邀请也可标记；对其邀请人不按二级计，且打断上级 L2 归因链。
+            <strong>归因硬顶 2 层</strong>：相对根节点 A→B = L1，B→C = L2；C 再往下不计（无 L3）。
+            可勾选「一级合伙人」标记：即使已被人邀请也可标记；对其邀请人不按二级计，且打断上级 L2 展开。
             招募下线仍走小程序邀请码；有效用户 = 受邀人已首签（invite confirmed）。用户列表可筛 / 可见「校园合伙人」角标。
-            C 端推广大使页分成与规则只读，不可自改比例。
+            小程序已关闭推广大使数据门户（可保留头像角标）；分成与结算仅本运营台。
           </p>
           <div class="toolbar">
             <input id="pmSearchQ" placeholder="昵称 / 用户ID / openid / 邀请码" style="min-width:280px" />
@@ -6907,7 +6908,7 @@
           ${
             p.isCampusPartner || p.isPromoter || l1Rows.length || l2Rows.length
               ? `<h3 style="margin:16px 0 8px">合伙人下线（至多两层）</h3>
-            <p class="hint">一级 / 二级指邀请链上亦为校园合伙人的账号。被标「一级合伙人」的节点不按二级计，且打断上级 L2。佣金比例在「校园合伙人」页配置。</p>
+            <p class="hint">深度：A→B=L1，B→C=L2（硬顶 2 层，无 L3）。仅启用中校园合伙人计入。被标「一级合伙人」的节点不按二级计，且打断上级 L2。佣金比例在「校园合伙人」页配置。</p>
             <div class="toolbar" style="margin-bottom:8px;gap:8px">
               <span class="badge">一级 ${Number(down.l1Count || l1Rows.length)}</span>
               <span class="badge">二级 ${Number(down.l2Count || l2Rows.length)}</span>

@@ -8,8 +8,11 @@
  *   纯邀请关系不计钱。非合伙人邀请再多也是 ¥0（不可提现、不可申请结算）。
  * - 计佣基数：该合伙人作为 inviter 的 confirmed 有效用户数 × 其有效单价
  *   （不把非合伙人下级的邀请「上翻」给上级；上级只拿自己直邀有效用户）
- * - 下线佣金比例 l1/l2：运营配置、C 端只读；当前入账仍按「有效人数×单价」
- * - partner_tier='l1'：一级合伙人。对邀请人侧不按「二级」计，且打断上级 L2 链
+ * - 下线佣金比例 l1/l2：运营配置；当前入账仍按「有效人数×单价」
+ * - 归因深度硬顶 2 层（PARTNER_ATTR_MAX_DEPTH）：
+ *   相对根合伙人 A：A→B = L1，B→C = L2；C 再往下不计为 A 的下线（无 L3+）
+ * - partner_tier='l1'（一级合伙人标记）：对邀请人侧不按「二级」计，且打断上级 L2 链
+ * - C 端小程序合伙人数据门户默认关闭；计佣/下线仅运营台
  */
 const dbMod = require('../db')
 const mediaUrl = require('../mediaUrl')
@@ -489,16 +492,27 @@ function listValidInviteDaily(userId, { days = 30 } = {}) {
 }
 
 /**
- * 一级 / 二级合伙人下线（邀请链上亦为校园合伙人的用户）。
- * 规则：直属邀请且为合伙人 → 一律记为 L1（含「一级合伙人」标记）。
- * 仅对「非一级合伙人」的 L1 继续下钻其邀请的合伙人作为本用户的 L2；
- * 被标为一级合伙人的节点打断链，其下线不对上级计 L2。
+ * 一级 / 二级合伙人下线（邀请链上亦为启用中校园合伙人）。
+ * 深度定义（相对根用户，硬顶 PARTNER_ATTR_MAX_DEPTH=2）：
+ * - L1：根直邀的合伙人（A→B）
+ * - L2：L1 直邀的合伙人（B→C），且仅当该 L1 未标 partner_tier=一级合伙人
+ * - 不存在 L3：即使 C 再邀 D（合伙人），也不计入根的下线名单
+ * 一级合伙人标记（partner_tier）：该节点对邀请人不按二级计，并打断上级 L2 展开。
  */
 function listPartnerDownlines(userId) {
   ensureSchema()
   const uid = Number(userId)
+  const maxDepth = PARTNER_ATTR_MAX_DEPTH
   if (!uid) {
-    return { l1: [], l2: [], l1Count: 0, l2Count: 0, chainBreakL1Ids: [] }
+    return {
+      l1: [],
+      l2: [],
+      l1Count: 0,
+      l2Count: 0,
+      chainBreakL1Ids: [],
+      maxDepth,
+      depthDefinition: { L1: 'A→B 直属合伙人', L2: 'B→C（经未打断的 L1）', L3plus: '不计' },
+    }
   }
   const d = db()
   let l1Ids = []
@@ -520,21 +534,25 @@ function listPartnerDownlines(userId) {
     .map((id) => {
       const item = getByUserId(id)
       if (!item) return null
+      const depth = resolvePartnerAttributionDepth(uid, id)
+      if (depth !== 1) return null
       return {
         ...item,
+        attributionDepth: 1,
         attributionLayer: 'L1',
         attributionNote: item.isL1Partner
-          ? '一级合伙人（不向邀请人计二级；下线不对上级计 L2）'
-          : '直属合伙人下线',
+          ? 'L1·一级合伙人标记（不向邀请人计二级；下线不对上级计 L2）'
+          : 'L1·直属合伙人下线（A→B）',
       }
     })
     .filter(Boolean)
 
-  // 只有未标「一级合伙人」的 L1 才继续展开为上级的 L2
-  const expandIds = l1.filter((x) => !x.isL1Partner).map((x) => Number(x.userId))
+  // 深度硬顶 2：只有未标「一级合伙人」的 L1 才展开一层为 L2；绝不继续下钻 L3
+  const expandIds =
+    maxDepth >= 2 ? l1.filter((x) => !x.isL1Partner).map((x) => Number(x.userId)) : []
   const chainBreakL1Ids = l1.filter((x) => x.isL1Partner).map((x) => Number(x.userId))
   let l2 = []
-  if (expandIds.length) {
+  if (expandIds.length && maxDepth >= 2) {
     try {
       const placeholders = expandIds.map(() => '?').join(',')
       const l2Rows = d
@@ -550,19 +568,21 @@ function listPartnerDownlines(userId) {
         .map((r) => {
           const item = getByUserId(r.id)
           if (!item) return null
-          // 自身若已被标为一级合伙人：对「本根用户」仍可能出现在 L2 位（中间人未打断），
-          // 但对「其邀请人」侧不算二级——展示上标注，且不再向更上层展开（本函数只到 L2）。
+          const depth = resolvePartnerAttributionDepth(uid, r.id)
+          // 超深或链断：丢弃（无 L3+）
+          if (depth !== 2) return null
+          // 对被标一级的节点：从本根的「二级名单」剔除（不按二级计）
+          if (item.isL1Partner) {
+            return null
+          }
           return {
             ...item,
-            attributionLayer: item.isL1Partner ? 'L1-override' : 'L2',
-            attributionNote: item.isL1Partner
-              ? '该用户已被标为一级合伙人：对其邀请人不按二级计'
-              : '二级合伙人下线',
+            attributionDepth: 2,
+            attributionLayer: 'L2',
+            attributionNote: 'L2·二级合伙人下线（B→C）；链止于此，无 L3',
           }
         })
         .filter(Boolean)
-        // 对被标一级的节点：从本根的「二级名单」剔除（不按二级计）
-        .filter((x) => !x.isL1Partner)
     } catch (_) {
       l2 = []
     }
@@ -573,6 +593,12 @@ function listPartnerDownlines(userId) {
     l1Count: l1.length,
     l2Count: l2.length,
     chainBreakL1Ids,
+    maxDepth,
+    depthDefinition: {
+      L1: '根→直属合伙人（A→B）',
+      L2: '经未打断 L1 → 其直属合伙人（B→C）',
+      L3plus: '不计（硬顶 2 层）',
+    },
   }
 }
 
@@ -702,6 +728,48 @@ const SETTLE_STATUS_LABEL = {
 const C_END_COMMISSION_MAX_PCT = 15
 /** 可提现余额须 ≥ 10 元（1000 分）方可申请 */
 const WITHDRAW_MIN_CENT = 1000
+/**
+ * 合伙人下线归因最大深度（相对根节点的邀请跳数，仅计启用中合伙人节点）。
+ * A→B = 1（L1），B→C = 2（L2）；禁止 L3+。
+ */
+const PARTNER_ATTR_MAX_DEPTH = 2
+
+/**
+ * 相对 rootUserId，计算 targetUserId 在「启用中合伙人」邀请链上的深度。
+ * @returns {0|1|2|null} 0=自己；1=L1；2=L2；null=非链上 / 超深 / 非合伙人
+ */
+function resolvePartnerAttributionDepth(rootUserId, targetUserId) {
+  ensureSchema()
+  const root = Number(rootUserId)
+  const target = Number(targetUserId)
+  if (!root || !target) return null
+  if (root === target) return 0
+  if (!isBillablePartner(target)) return null
+  const d = db()
+  let cur = target
+  let depth = 0
+  const seen = new Set()
+  while (cur && cur !== root && depth < PARTNER_ATTR_MAX_DEPTH + 2) {
+    if (seen.has(cur)) return null
+    seen.add(cur)
+    let inviterId = 0
+    try {
+      const row = d.prepare(`SELECT inviter_id FROM user_account WHERE id=?`).get(cur)
+      inviterId = Number((row && row.inviter_id) || 0)
+    } catch (_) {
+      return null
+    }
+    if (!inviterId) return null
+    depth += 1
+    if (inviterId === root) {
+      return depth <= PARTNER_ATTR_MAX_DEPTH ? depth : null
+    }
+    // 中间节点必须是启用合伙人，否则链在归因意义上断开（不上翻）
+    if (!isBillablePartner(inviterId) && inviterId !== root) return null
+    cur = inviterId
+  }
+  return null
+}
 
 function mapSettlement(row, user) {
   if (!row) return null
@@ -802,6 +870,9 @@ function accessForUser(userId) {
     isL1Partner: !!id.isL1Partner,
     partnerTier: id.partnerTier || '',
     partnerTierLabel: r.ok ? id.partnerTierLabel || '校园合伙人' : '',
+    /** C 端数据门户由小程序开关关闭；身份角标仍可用 */
+    cendPortalEnabled: false,
+    attrMaxDepth: PARTNER_ATTR_MAX_DEPTH,
     msg: r.ok ? '' : r.msg || '',
   }
 }
@@ -1043,7 +1114,9 @@ function clientDashboard(userId, { invitePage = 1, invitePageSize = 20, dailyDay
     commissionRules: {
       editable: false,
       clientWritable: false,
-      adminMaxLayers: 2,
+      adminMaxLayers: PARTNER_ATTR_MAX_DEPTH,
+      attrMaxDepth: PARTNER_ATTR_MAX_DEPTH,
+      attrDepthHint: 'A→B=L1，B→C=L2；无 L3+',
       unitPriceCent: promoter.unitPriceCent,
       unitPriceYuan: promoter.unitPriceYuan,
       l1CommissionPct: Number(promoter.l1CommissionPct || 0),
@@ -1513,6 +1586,7 @@ module.exports = {
   accessForUser,
   computePartnerEarnedCent,
   explainChainAttributionExample,
+  resolvePartnerAttributionDepth,
   clientDashboard,
   clientSetDownlineCommission,
   clientApplyWithdraw,
@@ -1526,4 +1600,5 @@ module.exports = {
   SETTLE_STATUS_LABEL,
   C_END_COMMISSION_MAX_PCT,
   WITHDRAW_MIN_CENT,
+  PARTNER_ATTR_MAX_DEPTH,
 }

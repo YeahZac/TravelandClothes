@@ -1,12 +1,17 @@
 import { request, actionId, USE_REMOTE } from './request.js'
+import { isCampusPartnerCendPortalEnabled } from '../config/featureFlags.js'
 
-/** 个人中心入口显隐：仅服务端标记的校园合伙人 */
+/** 个人中心：身份角标仍可拉 access；数据门户入口已关 */
 export async function fetchPromoterAccess() {
-  if (!USE_REMOTE) return { allowed: false, isCampusPartner: false }
+  if (!USE_REMOTE) return { allowed: false, isCampusPartner: false, cendPortalEnabled: false }
   return request('/api/traffic/v1/promoter/access', { timeout: 5000, cacheTtl: 60 * 1000 })
 }
 
 export async function fetchPromoterDashboard() {
+  // C 端门户关闭：不请求看板，避免展示任何合伙人数据表
+  if (!isCampusPartnerCendPortalEnabled()) {
+    return { ok: false, isCampusPartner: false, portalClosed: true }
+  }
   if (!USE_REMOTE) return null
   return request('/api/traffic/v1/promoter/dashboard')
 }

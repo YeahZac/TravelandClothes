@@ -220,6 +220,7 @@ import ShareEntry from '../../components/ShareEntry.vue'
 import { goLogin as openLogin } from '../../utils/loginGate.js'
 import { USE_REMOTE, request } from '../../api/request.js'
 import { fetchPromoterAccess } from '../../api/promoter.js'
+import { isCampusPartnerCendPortalEnabled } from '../../config/featureFlags.js'
 import { listMyActivities, listMyActivityOrgs } from '../../api/activity.js'
 import { usePageShare } from '../../utils/share.js'
 import { goEnergyRules, goLegalDoc } from '../../utils/energyRulesCopy.js'
@@ -288,7 +289,8 @@ const orderGrid = computed(() => {
 
 const serviceLinks = computed(() => {
   const rows = []
-  if (isCampusPartner.value) {
+  // C 端合伙人数据门户关闭：不展示「推广大使」入口与任何分佣/提现表
+  if (isCampusPartnerCendPortalEnabled() && isCampusPartner.value) {
     rows.push({
       key: 'ambassador',
       title: '推广大使',
@@ -589,6 +591,10 @@ function goFestVerify() {
 }
 
 function goAmbassador() {
+  if (!isCampusPartnerCendPortalEnabled()) {
+    uni.showToast({ title: '推广数据仅运营后台查看', icon: 'none' })
+    return
+  }
   if (!loggedIn.value) {
     goLogin()
     return
