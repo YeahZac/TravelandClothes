@@ -1032,7 +1032,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-surveys</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-survey-fields-only</div>
   </aside>
 
   <div class="workspace">
@@ -1751,7 +1751,7 @@
         <div class="subview active" data-sub="list">
           <div class="card">
             <h2>调查问卷</h2>
-            <p class="hint">配置字段与活动报名表单对齐（含内置字段 + 身份证号校验）。保存成功后生成可提交的移动端链接 <code>/s/&lt;token&gt;</code>；列表可查看答卷与导出 CSV。</p>
+            <p class="hint">仅配置表单字段（内置预设与活动报名同一列表，含身份证号校验）。保存后生成 H5 链接 <code>/s/&lt;token&gt;</code>；列表可查看答卷与导出 CSV。</p>
             <div class="toolbar">
               <input id="svQ" placeholder="标题 / Token / ID" style="min-width:220px" />
               <div class="org-ms" id="svOrgMs" data-placeholder="组织名称"></div>
@@ -1787,29 +1787,7 @@
             </div>
             <input type="hidden" id="svId" value="" />
             <div class="form-grid">
-              <div class="full"><label class="req">标题</label><input id="svTitle" maxlength="120" /></div>
-              <div class="full">
-                <label>封面图</label>
-                <div data-img-input="svCover" data-img-folder="survey" data-img-preview="svCoverPreview" data-img-default-mode="file"></div>
-                <input type="hidden" id="svCover" value="" />
-                <div class="preview-box" id="svCoverPreview"><span class="muted">可选封面</span></div>
-              </div>
-              <div><label>置顶</label>
-                <select id="svPinned"><option value="0">否</option><option value="1">是</option></select>
-              </div>
-              <div><label>排序（越小越靠前）</label><input id="svSort" type="number" value="0" /></div>
-              <div><label>提交截止</label><input id="svDeadline" type="datetime-local" /></div>
-              <div><label>上架状态</label>
-                <select id="svStatus"><option value="on">上架</option><option value="off">下架</option></select>
-              </div>
-              <div class="full">
-                <label>主办方（B端组织）</label>
-                <select id="svOrganizationId"></select>
-                <p class="hint" style="margin-top:6px">与活动一致：运营可选组织；B 端账号默认本公司。</p>
-              </div>
-              <div class="full"><label>详情 HTML</label><textarea id="svDetailHtml" rows="6" placeholder="问卷说明（可选）"></textarea></div>
-              <div class="full"><label>须知 HTML</label><textarea id="svNoticeHtml" rows="4" placeholder="填写须知（可选）"></textarea></div>
-              <div class="full"><label>提交成功提示 HTML</label><textarea id="svSuccessHtml" rows="3" placeholder="提交成功后展示；可空"></textarea></div>
+              <div class="full"><label class="req">标题</label><input id="svTitle" maxlength="120" placeholder="问卷名称（列表与 H5 标题）" /></div>
               <div class="full" id="svPublicUrlBox" style="display:none">
                 <label>移动端链接</label>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -1821,7 +1799,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">表单字段</h3>
-            <p class="hint">内置字段与活动一致（姓名/电话/性别/学校…），另含<strong>身份证号</strong>（18 位校验位）。排序：数字越小越靠前，可拖左侧 ⋮⋮。</p>
+            <p class="hint">内置字段下拉与<strong>活动报名</strong>同一列表（含身份证号，18 位校验）。排序可改数字 / ± / 拖左侧 ⋮⋮。</p>
             <div id="svFieldEditor"></div>
             <button type="button" class="ghost" id="btnSvAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -7544,6 +7522,7 @@
       })
     }
 
+    /** 活动报名 / 调查问卷共用内置字段（与 formFieldPresets.js 保持一致） */
     const ACT_FIELD_PRESETS = [
       { key: 'name', label: '姓名', type: 'text' },
       { key: 'age', label: '年龄', type: 'number' },
@@ -7556,6 +7535,7 @@
       { key: 'email', label: '邮箱', type: 'text' },
       { key: 'company', label: '公司', type: 'text' },
       { key: 'position', label: '职务', type: 'text' },
+      { key: 'id_card', label: '身份证号', type: 'idcard' },
     ]
 
     function applyActFieldPreset(row, by, value) {
@@ -7713,6 +7693,7 @@
               <option value="text" ${f.type === 'text' ? 'selected' : ''}>文本</option>
               <option value="number" ${f.type === 'number' ? 'selected' : ''}>数字</option>
               <option value="phone" ${f.type === 'phone' ? 'selected' : ''}>手机号</option>
+              <option value="idcard" ${f.type === 'idcard' ? 'selected' : ''}>身份证号</option>
               <option value="date" ${f.type === 'date' ? 'selected' : ''}>日期</option>
               <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>多行文本</option>
               <option value="radio" ${f.type === 'radio' ? 'selected' : ''}>单选</option>
@@ -8539,37 +8520,11 @@
     document.getElementById('btnActReload') && (document.getElementById('btnActReload').onclick = () => loadActivities().catch((e) => toast(e.message)))
     document.getElementById('btnActNew') && (document.getElementById('btnActNew').onclick = () => openActivityEdit(0).catch((e) => toast(e.message)))
 
-    const SV_FIELD_PRESETS = [
-      { key: 'name', label: '姓名', type: 'text' },
-      { key: 'age', label: '年龄', type: 'number' },
-      { key: 'phone', label: '电话', type: 'phone' },
-      { key: 'gender', label: '性别', type: 'radio', options: ['男', '女'] },
-      { key: 'major', label: '专业', type: 'text' },
-      { key: 'birthday', label: '生日', type: 'date' },
-      { key: 'school', label: '学校', type: 'text' },
-      { key: 'wechat', label: '微信', type: 'text' },
-      { key: 'email', label: '邮箱', type: 'text' },
-      { key: 'company', label: '公司', type: 'text' },
-      { key: 'position', label: '职务', type: 'text' },
-      { key: 'id_card', label: '身份证号', type: 'idcard' },
-    ]
     let svDraftFields = []
     let svSubMeta = { id: 0, title: '', formFields: [] }
 
     function applySvFieldPreset(row, by, value) {
-      if (!row) return false
-      const v = String(value || '').trim()
-      if (!v) return false
-      const hit =
-        by === 'label'
-          ? SV_FIELD_PRESETS.find((p) => p.label === v)
-          : SV_FIELD_PRESETS.find((p) => p.key === v)
-      if (!hit) return false
-      row.key = hit.key
-      row.label = hit.label
-      if (hit.type) row.type = hit.type
-      if (Array.isArray(hit.options)) row.options = hit.options.slice()
-      return true
+      return applyActFieldPreset(row, by, value)
     }
 
     function svFieldSortValue(f, fallback = 0) {
@@ -8655,8 +8610,8 @@
       const labelListId = 'svFieldLabelPresets'
       const keyListId = 'svFieldKeyPresets'
       box.innerHTML =
-        `<datalist id="${labelListId}">${SV_FIELD_PRESETS.map((p) => `<option value="${esc(p.label)}"></option>`).join('')}</datalist>` +
-        `<datalist id="${keyListId}">${SV_FIELD_PRESETS.map((p) => `<option value="${esc(p.key)}"></option>`).join('')}</datalist>` +
+        `<datalist id="${labelListId}">${ACT_FIELD_PRESETS.map((p) => `<option value="${esc(p.label)}"></option>`).join('')}</datalist>` +
+        `<datalist id="${keyListId}">${ACT_FIELD_PRESETS.map((p) => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('')}</datalist>` +
         (svDraftFields
           .map((f, i) => {
             const opts =
@@ -8842,23 +8797,23 @@
       if (!id) {
         if (title) title.textContent = '新建问卷'
         document.getElementById('svId').value = ''
-        ;['svTitle', 'svDetailHtml', 'svNoticeHtml', 'svSuccessHtml', 'svCover'].forEach((x) => {
-          const el = document.getElementById(x)
-          if (el) el.value = ''
-        })
-        document.getElementById('svPinned').value = '0'
-        document.getElementById('svSort').value = '0'
-        document.getElementById('svDeadline').value = ''
-        document.getElementById('svStatus').value = 'on'
+        const titleEl = document.getElementById('svTitle')
+        if (titleEl) titleEl.value = ''
         setSvPublicUrl('')
+        // 默认字段与活动新建一致（姓名），身份证号可从内置下拉添加
         svDraftFields = [
-          { key: 'name', label: '姓名', type: 'text', required: true, placeholder: '请输入姓名', hint: '', options: [], sortOrder: 0 },
-          { key: 'phone', label: '电话', type: 'phone', required: true, placeholder: '请输入手机号', hint: '', options: [], sortOrder: 1 },
-          { key: 'id_card', label: '身份证号', type: 'idcard', required: false, placeholder: '18位身份证号', hint: '', options: [], sortOrder: 2 },
+          {
+            key: 'name',
+            label: '姓名',
+            type: 'text',
+            required: true,
+            placeholder: '请输入姓名',
+            hint: '',
+            options: [],
+            sortOrder: 0,
+          },
         ]
         renderSvFields()
-        await fillOrganizationSelect('svOrganizationId', 0)
-        document.querySelectorAll('#view-surveys [data-img-input]').forEach((el) => el._sync && el._sync())
         return
       }
       if (title) title.textContent = `编辑问卷 #${id}`
@@ -8866,23 +8821,13 @@
       const a = (data && data.survey) || {}
       document.getElementById('svId').value = a.id || id
       document.getElementById('svTitle').value = a.title || ''
-      document.getElementById('svCover').value = a.coverUrlRaw || a.coverUrl || ''
-      document.getElementById('svPinned').value = a.pinned ? '1' : '0'
-      document.getElementById('svSort').value = a.sortOrder || 0
-      document.getElementById('svDeadline').value = toLocalInput(a.submitDeadline)
-      document.getElementById('svStatus').value = a.status || 'on'
-      document.getElementById('svDetailHtml').value = a.detailHtml || ''
-      document.getElementById('svNoticeHtml').value = a.noticeHtml || ''
-      document.getElementById('svSuccessHtml').value = a.successHtml || ''
       setSvPublicUrl(a.publicUrl || '')
-      await fillOrganizationSelect('svOrganizationId', a.organizationId || 0)
       svDraftFields = (a.formFields || []).map((f, i) => ({
         ...f,
         options: Array.isArray(f.options) ? f.options.slice() : [],
         sortOrder: Number.isFinite(Number(f.sortOrder)) ? Number(f.sortOrder) : i,
       }))
       renderSvFields()
-      document.querySelectorAll('#view-surveys [data-img-input]').forEach((el) => el._sync && el._sync())
     }
 
     async function openSurveySubs(surveyId, title) {
@@ -9013,15 +8958,6 @@
           const id = Number((document.getElementById('svId') || {}).value || 0)
           const body = {
             title: (document.getElementById('svTitle') || {}).value || '',
-            coverUrl: (document.getElementById('svCover') || {}).value || '',
-            pinned: (document.getElementById('svPinned') || {}).value === '1',
-            sortOrder: Number((document.getElementById('svSort') || {}).value || 0),
-            submitDeadline: fromLocalInput((document.getElementById('svDeadline') || {}).value || ''),
-            status: (document.getElementById('svStatus') || {}).value || 'on',
-            organizationId: Number((document.getElementById('svOrganizationId') || {}).value || 0),
-            detailHtml: (document.getElementById('svDetailHtml') || {}).value || '',
-            noticeHtml: (document.getElementById('svNoticeHtml') || {}).value || '',
-            successHtml: (document.getElementById('svSuccessHtml') || {}).value || '',
             formFields: svDraftFields,
           }
           if (!String(body.title).trim()) return toast('请填写标题')

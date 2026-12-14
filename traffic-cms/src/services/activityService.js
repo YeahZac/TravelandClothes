@@ -518,7 +518,7 @@ function computeStatusLabel(row) {
 
 const LIST_ORDER_SQL = `pinned DESC, sort_order ASC, created_at DESC, id DESC`
 
-const FORM_FIELD_TYPES = new Set(['text', 'phone', 'number', 'textarea', 'radio', 'checkbox', 'date'])
+const { FORM_FIELD_TYPES } = require('./formFieldPresets')
 
 function normalizeDetailImages(list) {
   const arr = (Array.isArray(list) ? list : [])
@@ -2365,6 +2365,11 @@ function validateForm(activityId, form, selectedTicketIds = null) {
     }
     if ((f.key === 'email' || /邮箱|email/i.test(f.label || '')) && s) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) throw new Error('请填写有效邮箱')
+    }
+    if ((f.key === 'id_card' || f.type === 'idcard' || /身份证/.test(f.label || '')) && s) {
+      if (!require('./formFieldPresets').isValidCnIdCard(s)) throw new Error('请填写有效的18位身份证号')
+      out[f.key] = s.toUpperCase()
+      continue
     }
     out[f.key] = s
   }

@@ -5,35 +5,12 @@
 const crypto = require('crypto')
 const dbMod = require('../db')
 const mediaUrl = require('../mediaUrl')
+const { FORM_FIELD_PRESETS, FORM_FIELD_TYPES, isValidCnIdCard } = require('./formFieldPresets')
 
 let schemaReady = false
 
-const FORM_FIELD_TYPES = new Set([
-  'text',
-  'phone',
-  'number',
-  'textarea',
-  'radio',
-  'checkbox',
-  'date',
-  'idcard',
-])
-
-/** 与活动报名内置预设对齐，并增加身份证号 */
-const BUILTIN_FIELD_PRESETS = [
-  { key: 'name', label: '姓名', type: 'text' },
-  { key: 'age', label: '年龄', type: 'number' },
-  { key: 'phone', label: '电话', type: 'phone' },
-  { key: 'gender', label: '性别', type: 'radio', options: ['男', '女'] },
-  { key: 'major', label: '专业', type: 'text' },
-  { key: 'birthday', label: '生日', type: 'date' },
-  { key: 'school', label: '学校', type: 'text' },
-  { key: 'wechat', label: '微信', type: 'text' },
-  { key: 'email', label: '邮箱', type: 'text' },
-  { key: 'company', label: '公司', type: 'text' },
-  { key: 'position', label: '职务', type: 'text' },
-  { key: 'id_card', label: '身份证号', type: 'idcard' },
-]
+/** 与活动共用 FORM_FIELD_PRESETS */
+const BUILTIN_FIELD_PRESETS = FORM_FIELD_PRESETS
 
 function nowIso() {
   return dbMod.nowIso()
@@ -71,29 +48,6 @@ function publicBaseUrl() {
 
 function makePublicToken() {
   return crypto.randomBytes(12).toString('hex')
-}
-
-/**
- * 中国大陆 18 位身份证号校验（含校验位）。
- * 规则：17 位数字 + 1 位校验码（0-9/X）；加权因子与 GB 11643-1999 一致。
- */
-function isValidCnIdCard(raw) {
-  const s = String(raw || '')
-    .trim()
-    .toUpperCase()
-  if (!/^\d{17}[\dX]$/.test(s)) return false
-  const weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
-  const checks = '10X98765432'
-  let sum = 0
-  for (let i = 0; i < 17; i++) sum += Number(s[i]) * weights[i]
-  if (checks[sum % 11] !== s[17]) return false
-  const y = Number(s.slice(6, 10))
-  const m = Number(s.slice(10, 12))
-  const d = Number(s.slice(12, 14))
-  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false
-  const dt = new Date(Date.UTC(y, m - 1, d))
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) return false
-  return true
 }
 
 function db() {
@@ -400,40 +354,18 @@ function upsertSurvey(body = {}, actor = null) {
   }
   const title = String(body.title || '').trim()
   if (!title) throw new Error('请填写问卷标题')
-  const coverUrl =
-    mediaUrl.normalizeStoredMedia(String(body.coverUrl || body.cover_url || '').trim()) ||
-    String(body.coverUrl || body.cover_url || '').trim()
-  const detailHtml = String(body.detailHtml || body.detail_html || '')
-  const noticeHtml = String(body.noticeHtml || body.notice_html || '')
-  const successHtml = String(body.successHtml || body.success_html || '')
-  const submitDeadline = String(body.submitDeadline || body.submit_deadline || '').trim()
-  const status = String(body.status || 'on') === 'off' ? 'off' : 'on'
-  const pinned = body.pinned === true || body.pinned === 1 || body.pinned === '1' ? 1 : 0
-  const sortOrder = Number(body.sortOrder != null ? body.sortOrder : body.sort_order) || 0
-  const organizationId = resolveOrganizationId(body, actor)
+  // 运营台仅维护标题 + 表单字段；其余列保留库内值 / 新建默认空
+  const organizationId = resolveOrganizationId(
+    exist ? { organizationId: exist.organization_id } : body,
+    actor
+  )
   const formFields = Array.isArray(body.formFields) ? body.formFields : body.fields || []
 
   let surveyId = id
   if (exist) {
     db()
-      .prepare(
-        `UPDATE survey SET title=?, cover_url=?, detail_html=?, notice_html=?, success_html=?,
-         submit_deadline=?, status=?, pinned=?, sort_order=?, organization_id=?, updated_at=? WHERE id=?`
-      )
-      .run(
-        title.slice(0, 191),
-        coverUrl.slice(0, 512),
-        detailHtml,
-        noticeHtml,
-        successHtml,
-        submitDeadline.slice(0, 40),
-        status,
-        pinned,
-        sortOrder,
-        organizationId,
-        now,
-        id
-      )
+      .prepare(`UPDATE survey SET title=?, organization_id=?, updated_at=? WHERE id=?`)
+      .run(title.slice(0, 191), organizationId, now, id)
   } else {
     const token = makePublicToken()
     const createdBy = Number(actor && actor.id) || 0
@@ -444,22 +376,7 @@ function upsertSurvey(body = {}, actor = null) {
           status, pinned, sort_order, organization_id, created_by_admin_id, view_count, created_at, updated_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)`
       )
-      .run(
-        token,
-        title.slice(0, 191),
-        coverUrl.slice(0, 512),
-        detailHtml,
-        noticeHtml,
-        successHtml,
-        submitDeadline.slice(0, 40),
-        status,
-        pinned,
-        sortOrder,
-        organizationId,
-        createdBy,
-        now,
-        now
-      )
+      .run(token, title.slice(0, 191), '', '', '', '', '', 'on', 0, 0, organizationId, createdBy, now, now)
     surveyId = Number(info.lastInsertRowid || info.insertId)
   }
   replaceFormFields(surveyId, formFields)
