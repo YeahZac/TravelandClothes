@@ -185,6 +185,17 @@ app.get(['/admin', '/admin/'], (_req, res) => {
   res.redirect(301, '/qmyx/')
 })
 
+/** 调查问卷移动端 H5：/s/:token */
+app.get('/s/:token', (req, res) => {
+  try {
+    const html = require('./services/surveyService').renderPublicPageHtml(req.params.token)
+    res.setHeader('Cache-Control', 'no-store')
+    res.type('html').send(html)
+  } catch (e) {
+    res.status(500).type('html').send(`<!DOCTYPE html><html><body>${String((e && e.message) || 'error')}</body></html>`)
+  }
+})
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -3988,6 +3999,166 @@ app.patch(
       )
     } catch (e) {
       fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '审核失败')
+    }
+  })
+)
+
+/** —— 调查问卷（B 端）—— */
+app.get(
+  '/api/traffic/v1/surveys/:token',
+  adminSync((req, res) => {
+    try {
+      const survey = require('./services/surveyService').getPublicByToken(req.params.token, {
+        bumpView: true,
+      })
+      if (!survey) return fail(res, 404, '问卷不存在或已下架')
+      ok(res, { survey })
+    } catch (e) {
+      fail(res, 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/surveys/:token/submit',
+  adminSync((req, res) => {
+    try {
+      const ip =
+        (req.headers['x-forwarded-for'] && String(req.headers['x-forwarded-for']).split(',')[0].trim()) ||
+        req.ip ||
+        ''
+      const out = require('./services/surveyService').submitByToken(req.params.token, req.body || {}, {
+        ip,
+        ua: req.get('user-agent') || '',
+      })
+      ok(res, out)
+    } catch (e) {
+      fail(res, e && e.status ? e.status : 400, (e && e.message) || '提交失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/surveys',
+  adminSync((req, res) => {
+    ok(
+      res,
+      require('./services/surveyService').listAdmin({
+        q: req.query.q || '',
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 30),
+        organizationIds: req.query.organizationIds || req.query.orgIds || '',
+        actor: req.cmsAdmin,
+      })
+    )
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/surveys/:id',
+  adminSync((req, res) => {
+    try {
+      const detail = require('./services/surveyService').getAdmin(Number(req.params.id), req.cmsAdmin)
+      if (!detail) return fail(res, 404, '问卷不存在')
+      ok(res, detail)
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.post(
+  '/api/traffic/v1/admin/surveys',
+  adminSync((req, res) => {
+    try {
+      ok(res, require('./services/surveyService').upsertSurvey(req.body || {}, req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
+    }
+  })
+)
+
+app.put(
+  '/api/traffic/v1/admin/surveys/:id',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/surveyService').upsertSurvey(
+          { ...(req.body || {}), id: Number(req.params.id) },
+          req.cmsAdmin
+        )
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '保存失败')
+    }
+  })
+)
+
+app.delete(
+  '/api/traffic/v1/admin/surveys/:id',
+  adminSync((req, res) => {
+    try {
+      ok(res, require('./services/surveyService').deleteSurvey(Number(req.params.id), req.cmsAdmin))
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '删除失败')
+    }
+  })
+)
+
+app.patch(
+  '/api/traffic/v1/admin/surveys/:id/status',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/surveyService').setSurveyStatus(
+          Number(req.params.id),
+          (req.body && req.body.status) || 'on',
+          req.cmsAdmin
+        )
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '更新失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/surveys/:id/submissions',
+  adminSync((req, res) => {
+    try {
+      ok(
+        res,
+        require('./services/surveyService').listSubmissionsAdmin(Number(req.params.id), {
+          q: req.query.q || '',
+          page: Number(req.query.page || 1),
+          pageSize: Number(req.query.pageSize || 50),
+          actor: req.cmsAdmin,
+        })
+      )
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '读取失败')
+    }
+  })
+)
+
+app.get(
+  '/api/traffic/v1/admin/surveys/:id/submissions.csv',
+  adminSync((req, res) => {
+    try {
+      const out = require('./services/surveyService').buildCsv(Number(req.params.id), {
+        q: req.query.q || '',
+        actor: req.cmsAdmin,
+      })
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename*=UTF-8''${encodeURIComponent(out.filename)}`
+      )
+      res.send(out.csv)
+    } catch (e) {
+      fail(res, e && e.status === 403 ? 403 : 400, (e && e.message) || '导出失败')
     }
   })
 )

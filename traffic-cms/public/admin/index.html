@@ -1002,6 +1002,7 @@
       <button type="button" class="nav-group-title">B端功能</button>
       <div class="nav-items">
         <button class="nav" data-view="activities">活动管理</button>
+        <button class="nav" data-view="surveys">调查问卷</button>
         <button class="nav" data-view="tradeOrders">交易订单</button>
         <button class="nav" data-view="votes">投票</button>
         <button class="nav" data-view="bendStaff">B端账号与权限</button>
@@ -1031,7 +1032,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-10-l2-only-commission</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-surveys</div>
   </aside>
 
   <div class="workspace">
@@ -1741,6 +1742,92 @@
             <div class="edit-foot">
               <button type="button" class="primary" id="btnActSave">保存活动</button>
               <button type="button" class="ghost" data-back="activities">取消</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="view-surveys">
+        <div class="subview active" data-sub="list">
+          <div class="card">
+            <h2>调查问卷</h2>
+            <p class="hint">配置字段与活动报名表单对齐（含内置字段 + 身份证号校验）。保存成功后生成可提交的移动端链接 <code>/s/&lt;token&gt;</code>；列表可查看答卷与导出 CSV。</p>
+            <div class="toolbar">
+              <input id="svQ" placeholder="标题 / Token / ID" style="min-width:220px" />
+              <div class="org-ms" id="svOrgMs" data-placeholder="组织名称"></div>
+              <button type="button" id="btnSvSearch">查询</button>
+              <button type="button" class="ghost" id="btnSvReload">刷新</button>
+              <button type="button" class="primary" id="btnSvNew">新建问卷</button>
+            </div>
+            <div id="svTable" class="muted" style="margin-top:10px">进入本页后自动加载</div>
+          </div>
+        </div>
+        <div class="subview" data-sub="subs">
+          <div class="card">
+            <div class="edit-head">
+              <button type="button" class="ghost" data-back="surveys" id="btnSvSubBack">← 返回列表</button>
+              <h2 id="svSubTitle">答卷明细</h2>
+            </div>
+            <input type="hidden" id="svSubSurveyId" value="" />
+            <p class="hint" id="svSubHint">查看本问卷提交明细，可导出 CSV。</p>
+            <div class="toolbar">
+              <input id="svSubQ" placeholder="筛字段内容 / 答卷ID" style="min-width:200px" />
+              <button type="button" class="ghost" id="btnSvSubReload">刷新</button>
+              <button type="button" class="primary" id="btnSvSubExport">导出 CSV</button>
+            </div>
+            <div id="svSubTable" class="muted" style="margin-top:10px">加载中…</div>
+            <p class="muted" id="svSubCount" style="margin-top:8px"></p>
+          </div>
+        </div>
+        <div class="subview" data-sub="edit">
+          <div class="card">
+            <div class="edit-head">
+              <button type="button" class="ghost" data-back="surveys" id="btnSvBack">← 返回列表</button>
+              <h2 id="svEditTitle">编辑问卷</h2>
+            </div>
+            <input type="hidden" id="svId" value="" />
+            <div class="form-grid">
+              <div class="full"><label class="req">标题</label><input id="svTitle" maxlength="120" /></div>
+              <div class="full">
+                <label>封面图</label>
+                <div data-img-input="svCover" data-img-folder="survey" data-img-preview="svCoverPreview" data-img-default-mode="file"></div>
+                <input type="hidden" id="svCover" value="" />
+                <div class="preview-box" id="svCoverPreview"><span class="muted">可选封面</span></div>
+              </div>
+              <div><label>置顶</label>
+                <select id="svPinned"><option value="0">否</option><option value="1">是</option></select>
+              </div>
+              <div><label>排序（越小越靠前）</label><input id="svSort" type="number" value="0" /></div>
+              <div><label>提交截止</label><input id="svDeadline" type="datetime-local" /></div>
+              <div><label>上架状态</label>
+                <select id="svStatus"><option value="on">上架</option><option value="off">下架</option></select>
+              </div>
+              <div class="full">
+                <label>主办方（B端组织）</label>
+                <select id="svOrganizationId"></select>
+                <p class="hint" style="margin-top:6px">与活动一致：运营可选组织；B 端账号默认本公司。</p>
+              </div>
+              <div class="full"><label>详情 HTML</label><textarea id="svDetailHtml" rows="6" placeholder="问卷说明（可选）"></textarea></div>
+              <div class="full"><label>须知 HTML</label><textarea id="svNoticeHtml" rows="4" placeholder="填写须知（可选）"></textarea></div>
+              <div class="full"><label>提交成功提示 HTML</label><textarea id="svSuccessHtml" rows="3" placeholder="提交成功后展示；可空"></textarea></div>
+              <div class="full" id="svPublicUrlBox" style="display:none">
+                <label>移动端链接</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                  <input id="svPublicUrl" readonly style="flex:1;min-width:220px" />
+                  <button type="button" class="ghost" id="btnSvCopyUrl">复制链接</button>
+                  <a id="svPublicUrlOpen" href="#" target="_blank" rel="noopener">打开</a>
+                </div>
+              </div>
+            </div>
+
+            <h3 style="margin:18px 0 8px">表单字段</h3>
+            <p class="hint">内置字段与活动一致（姓名/电话/性别/学校…），另含<strong>身份证号</strong>（18 位校验位）。排序：数字越小越靠前，可拖左侧 ⋮⋮。</p>
+            <div id="svFieldEditor"></div>
+            <button type="button" class="ghost" id="btnSvAddField" style="margin-top:8px">+ 添加字段</button>
+
+            <div class="edit-foot">
+              <button type="button" class="primary" id="btnSvSave">保存问卷</button>
+              <button type="button" class="ghost" data-back="surveys">取消</button>
             </div>
           </div>
         </div>
@@ -3253,6 +3340,7 @@
       bendUsers: 'B端公司维护',
       bendStaff: 'B端账号与权限',
       activities: '活动管理',
+      surveys: '调查问卷',
       tradeOrders: '交易订单',
       votes: '投票',
       staff: '账号与权限',
@@ -3266,7 +3354,7 @@
       flash: '兑换经营', lottery: '兑换经营',
       redeems: '兑换经营',
       banners: '内容与壳层', articles: '内容与壳层', copy: '内容与壳层', shell: '内容与壳层', icons: '内容与壳层',
-      activities: 'B端功能', tradeOrders: 'B端功能', votes: 'B端功能', bendStaff: 'B端功能',
+      activities: 'B端功能', surveys: 'B端功能', tradeOrders: 'B端功能', votes: 'B端功能', bendStaff: 'B端功能',
       entries: '系统设置', promoters: '系统设置', verifyStaff: '系统设置', testlab: '系统设置', audit: '系统设置', bendUsers: '系统设置', staff: '系统设置',
     }
 
@@ -3278,7 +3366,7 @@
     let cmsStaffEditId = null
     let cmsStaffEditKind = 'ops' // ops | bend
     let cmsRoleEditId = null
-    const BEND_DATA_MODULE_KEYS = ['activities', 'tradeOrders', 'votes']
+    const BEND_DATA_MODULE_KEYS = ['activities', 'surveys', 'tradeOrders', 'votes']
     const orgMsState = {}
 
     async function ensureCmsOrgsCache() {
@@ -3390,7 +3478,7 @@
     }
 
     async function ensureBendOrgFilters() {
-      for (const id of ['actOrgMs', 'tradeOrderOrgMs', 'voteOrgMs']) {
+      for (const id of ['actOrgMs', 'svOrgMs', 'tradeOrderOrgMs', 'voteOrgMs']) {
         const root = document.getElementById(id)
         if (!root) continue
         if (root.querySelector('.org-ms-toggle') && orgMsState[id]) continue
@@ -3657,6 +3745,7 @@
         sub === 'list' ? '' :
         sub === 'upload' ? ' · 上传' :
         sub === 'regs' ? ' · 报名' :
+        sub === 'subs' ? ' · 答卷' :
         ' · 编辑'
       document.getElementById('viewTitle').textContent = base + subLab
     }
@@ -3886,6 +3975,7 @@
         rules: loadShellBundle,
         jar: loadShellBundle,
         activities: loadActivities,
+        surveys: loadSurveys,
         tradeOrders: loadTradeOrders,
         votes: loadVotes,
         shell: loadShellBundle,
@@ -8448,6 +8538,514 @@
     document.getElementById('btnActSearch') && (document.getElementById('btnActSearch').onclick = () => loadActivities().catch((e) => toast(e.message)))
     document.getElementById('btnActReload') && (document.getElementById('btnActReload').onclick = () => loadActivities().catch((e) => toast(e.message)))
     document.getElementById('btnActNew') && (document.getElementById('btnActNew').onclick = () => openActivityEdit(0).catch((e) => toast(e.message)))
+
+    const SV_FIELD_PRESETS = [
+      { key: 'name', label: '姓名', type: 'text' },
+      { key: 'age', label: '年龄', type: 'number' },
+      { key: 'phone', label: '电话', type: 'phone' },
+      { key: 'gender', label: '性别', type: 'radio', options: ['男', '女'] },
+      { key: 'major', label: '专业', type: 'text' },
+      { key: 'birthday', label: '生日', type: 'date' },
+      { key: 'school', label: '学校', type: 'text' },
+      { key: 'wechat', label: '微信', type: 'text' },
+      { key: 'email', label: '邮箱', type: 'text' },
+      { key: 'company', label: '公司', type: 'text' },
+      { key: 'position', label: '职务', type: 'text' },
+      { key: 'id_card', label: '身份证号', type: 'idcard' },
+    ]
+    let svDraftFields = []
+    let svSubMeta = { id: 0, title: '', formFields: [] }
+
+    function applySvFieldPreset(row, by, value) {
+      if (!row) return false
+      const v = String(value || '').trim()
+      if (!v) return false
+      const hit =
+        by === 'label'
+          ? SV_FIELD_PRESETS.find((p) => p.label === v)
+          : SV_FIELD_PRESETS.find((p) => p.key === v)
+      if (!hit) return false
+      row.key = hit.key
+      row.label = hit.label
+      if (hit.type) row.type = hit.type
+      if (Array.isArray(hit.options)) row.options = hit.options.slice()
+      return true
+    }
+
+    function svFieldSortValue(f, fallback = 0) {
+      const n = Number(f && (f.sortOrder != null ? f.sortOrder : f.sort_order))
+      return Number.isFinite(n) ? n : fallback
+    }
+
+    function sortSvDraftFieldsInPlace() {
+      svDraftFields.sort((a, b) => {
+        const d = svFieldSortValue(a, 0) - svFieldSortValue(b, 0)
+        if (d !== 0) return d
+        return Number((a && a.id) || 0) - Number((b && b.id) || 0)
+      })
+    }
+
+    function nextSvFieldSortOrder() {
+      if (!svDraftFields.length) return 0
+      return Math.max(...svDraftFields.map((f, i) => svFieldSortValue(f, i))) + 1
+    }
+
+    function reindexSvFieldSortOrders() {
+      svDraftFields.forEach((f, i) => {
+        f.sortOrder = i
+      })
+    }
+
+    function moveSvDraftField(from, to) {
+      const a = Number(from)
+      const b = Number(to)
+      if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return
+      if (a < 0 || b < 0 || a >= svDraftFields.length || b >= svDraftFields.length) return
+      const [item] = svDraftFields.splice(a, 1)
+      svDraftFields.splice(b, 0, item)
+      reindexSvFieldSortOrders()
+      renderSvFields()
+    }
+
+    function bumpSvFieldSort(index, delta) {
+      const f = svDraftFields[index]
+      if (!f) return
+      f.sortOrder = svFieldSortValue(f, index) + Number(delta || 0)
+      sortSvDraftFieldsInPlace()
+      renderSvFields()
+    }
+
+    function bindSvFieldDrag(box) {
+      let dragFrom = -1
+      box.querySelectorAll('[data-sv-card]').forEach((card) => {
+        const handle = card.querySelector('[data-sv-drag]')
+        if (!handle) return
+        handle.addEventListener('dragstart', (ev) => {
+          dragFrom = Number(card.dataset.svCard)
+          card.classList.add('dragging')
+          try {
+            ev.dataTransfer.effectAllowed = 'move'
+            ev.dataTransfer.setData('text/plain', String(dragFrom))
+          } catch (_) {}
+        })
+        handle.addEventListener('dragend', () => {
+          card.classList.remove('dragging')
+          box.querySelectorAll('[data-sv-card]').forEach((c) => c.classList.remove('drag-over'))
+          dragFrom = -1
+        })
+        card.addEventListener('dragover', (ev) => {
+          ev.preventDefault()
+          card.classList.add('drag-over')
+        })
+        card.addEventListener('dragleave', () => card.classList.remove('drag-over'))
+        card.addEventListener('drop', (ev) => {
+          ev.preventDefault()
+          card.classList.remove('drag-over')
+          const to = Number(card.dataset.svCard)
+          if (dragFrom >= 0 && to >= 0) moveSvDraftField(dragFrom, to)
+          dragFrom = -1
+        })
+      })
+    }
+
+    function renderSvFields() {
+      const box = document.getElementById('svFieldEditor')
+      if (!box) return
+      sortSvDraftFieldsInPlace()
+      const labelListId = 'svFieldLabelPresets'
+      const keyListId = 'svFieldKeyPresets'
+      box.innerHTML =
+        `<datalist id="${labelListId}">${SV_FIELD_PRESETS.map((p) => `<option value="${esc(p.label)}"></option>`).join('')}</datalist>` +
+        `<datalist id="${keyListId}">${SV_FIELD_PRESETS.map((p) => `<option value="${esc(p.key)}"></option>`).join('')}</datalist>` +
+        (svDraftFields
+          .map((f, i) => {
+            const opts =
+              Array.isArray(f.options) ? f.options.join(',') : String(f.options || '')
+            const showOpts = f.type === 'radio' || f.type === 'checkbox'
+            return `<div class="form-grid act-field-card" data-sv-card="${i}">
+          <div class="act-field-drag" data-sv-drag draggable="true" title="拖动排序">⋮⋮</div>
+          <div class="act-field-ord">#${i + 1}</div>
+          <div><label>字段 key</label><input data-svf="${i}" data-k="key" list="${keyListId}" value="${esc(f.key || '')}" placeholder="name / phone / id_card…" /></div>
+          <div><label>标签</label><input data-svf="${i}" data-k="label" list="${labelListId}" value="${esc(f.label || '')}" placeholder="姓名 / 身份证号…" /></div>
+          <div><label>类型</label>
+            <select data-svf="${i}" data-k="type">
+              <option value="text" ${f.type === 'text' ? 'selected' : ''}>文本</option>
+              <option value="phone" ${f.type === 'phone' ? 'selected' : ''}>手机号</option>
+              <option value="idcard" ${f.type === 'idcard' ? 'selected' : ''}>身份证号</option>
+              <option value="number" ${f.type === 'number' ? 'selected' : ''}>数字</option>
+              <option value="date" ${f.type === 'date' ? 'selected' : ''}>日期</option>
+              <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>多行</option>
+              <option value="radio" ${f.type === 'radio' ? 'selected' : ''}>单选</option>
+              <option value="checkbox" ${f.type === 'checkbox' ? 'selected' : ''}>多选</option>
+            </select>
+          </div>
+          <div><label>必填</label>
+            <select data-svf="${i}" data-k="required">
+              <option value="1" ${f.required !== false && f.required !== 0 ? 'selected' : ''}>是</option>
+              <option value="0" ${f.required === false || f.required === 0 ? 'selected' : ''}>否</option>
+            </select>
+          </div>
+          <div class="act-field-sort"><label>排序</label>
+            <input data-svf="${i}" data-k="sortOrder" type="number" value="${esc(svFieldSortValue(f, i))}" />
+            <button type="button" data-sv-bump="${i}" data-d="-1">−</button>
+            <button type="button" data-sv-bump="${i}" data-d="1">+</button>
+          </div>
+          <div class="full"><label>占位提示</label><input data-svf="${i}" data-k="placeholder" value="${esc(f.placeholder || '')}" /></div>
+          <div class="full"><label>字段说明</label><input data-svf="${i}" data-k="hint" value="${esc(f.hint || '')}" /></div>
+          <div class="full" style="${showOpts ? '' : 'display:none'}"><label>选项（逗号分隔）</label><input data-svf="${i}" data-k="options" value="${esc(opts)}" placeholder="男,女" /></div>
+          <div class="full"><button type="button" class="ghost" data-del-svf="${i}">删除字段</button></div>
+        </div>`
+          })
+          .join('') || '<p class="muted">暂无字段，请添加</p>')
+      box.querySelectorAll('[data-svf]').forEach((el) => {
+        const sync = (ev) => {
+          const i = Number(el.dataset.svf)
+          const k = el.dataset.k
+          if (!svDraftFields[i]) return
+          if (k === 'required') svDraftFields[i].required = el.value === '1'
+          else if (k === 'sortOrder') {
+            const n = Number(el.value)
+            svDraftFields[i].sortOrder = Number.isFinite(n) ? n : 0
+          } else if (k === 'options') {
+            svDraftFields[i].options = String(el.value || '')
+              .split(/[,，]/)
+              .map((x) => x.trim())
+              .filter(Boolean)
+          } else if (k === 'type') {
+            svDraftFields[i].type = el.value
+            if ((el.value === 'radio' || el.value === 'checkbox') && !Array.isArray(svDraftFields[i].options)) {
+              svDraftFields[i].options = []
+            }
+            renderSvFields()
+          } else {
+            svDraftFields[i][k] = el.value
+            if (ev && ev.type === 'change' && applySvFieldPreset(svDraftFields[i], k, el.value)) {
+              renderSvFields()
+            }
+          }
+        }
+        el.onchange = sync
+        el.onblur = sync
+      })
+      box.querySelectorAll('[data-del-svf]').forEach((b) => {
+        b.onclick = () => {
+          svDraftFields.splice(Number(b.dataset.delSvf), 1)
+          renderSvFields()
+        }
+      })
+      box.querySelectorAll('[data-sv-bump]').forEach((b) => {
+        b.onclick = () => bumpSvFieldSort(Number(b.dataset.svBump), Number(b.dataset.d || 0))
+      })
+      bindSvFieldDrag(box)
+    }
+
+    function absSurveyUrl(url) {
+      const u = String(url || '').trim()
+      if (!u) return ''
+      if (/^https?:\/\//i.test(u)) return u
+      try {
+        return new URL(u, location.origin).href
+      } catch (_) {
+        return u
+      }
+    }
+
+    function setSvPublicUrl(url) {
+      const box = document.getElementById('svPublicUrlBox')
+      const input = document.getElementById('svPublicUrl')
+      const open = document.getElementById('svPublicUrlOpen')
+      const u = absSurveyUrl(url)
+      if (!box) return
+      if (!u) {
+        box.style.display = 'none'
+        return
+      }
+      box.style.display = ''
+      if (input) input.value = u
+      if (open) open.href = u
+    }
+
+    async function loadSurveys() {
+      await ensureBendOrgFilters()
+      const panel = document.getElementById('view-surveys')
+      if (panel) panel.querySelectorAll('.subview').forEach((s) => s.classList.toggle('active', s.dataset.sub === 'list'))
+      const q = (document.getElementById('svQ') || {}).value || ''
+      const params = new URLSearchParams({
+        q: String(q).trim(),
+        page: '1',
+        pageSize: '50',
+      })
+      const orgIds = getOrgMsIds('svOrgMs')
+      if (orgIds && orgIds.length) params.set('organizationIds', orgIds.join(','))
+      const data = await api(`/api/traffic/v1/admin/surveys?${params.toString()}`)
+      const box = document.getElementById('svTable')
+      if (!box) return
+      const list = (data && data.list) || []
+      if (!list.length) {
+        box.innerHTML = '<p class="muted">暂无问卷</p>'
+        return
+      }
+      box.innerHTML = `<table><thead><tr><th>ID</th><th>标题</th><th>组织</th><th>状态</th><th>答卷</th><th>链接</th><th>更新</th><th>操作</th></tr></thead>
+        <tbody>${list
+          .map((r) => {
+            const url = absSurveyUrl(r.publicUrl || '')
+            return `<tr>
+            <td>${esc(r.id)}</td>
+            <td>${esc(r.title || '')}${r.pinned ? ' <span class="muted">置顶</span>' : ''}</td>
+            <td>${esc(r.organizationName || '—')}</td>
+            <td>${r.status === 'on' ? '上架' : '下架'}</td>
+            <td>${esc(r.submissionCount || 0)}</td>
+            <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(url)}">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : '—'}</td>
+            <td class="muted">${esc(r.updatedAt || '')}</td>
+            <td style="white-space:nowrap">
+              <button type="button" class="ghost" data-sv-subs="${esc(r.id)}" data-title="${esc(r.title || '')}">答卷</button>
+              <button type="button" class="ghost" data-sv-edit="${esc(r.id)}">编辑</button>
+              <button type="button" class="ghost" data-sv-toggle="${esc(r.id)}" data-st="${r.status === 'on' ? 'off' : 'on'}">${r.status === 'on' ? '下架' : '上架'}</button>
+              <button type="button" class="ghost" data-sv-del="${esc(r.id)}">删除</button>
+            </td>
+          </tr>`
+          })
+          .join('')}</tbody></table>`
+      box.querySelectorAll('[data-sv-edit]').forEach((b) => {
+        b.onclick = () => openSurveyEdit(Number(b.dataset.svEdit)).catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-sv-subs]').forEach((b) => {
+        b.onclick = () => openSurveySubs(Number(b.dataset.svSubs), b.dataset.title || '').catch((e) => toast(e.message))
+      })
+      box.querySelectorAll('[data-sv-toggle]').forEach((b) => {
+        b.onclick = async () => {
+          await api(`/api/traffic/v1/admin/surveys/${b.dataset.svToggle}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: b.dataset.st }),
+          })
+          toast('已更新状态')
+          loadSurveys().catch((e) => toast(e.message))
+        }
+      })
+      box.querySelectorAll('[data-sv-del]').forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm('确定删除该问卷？已有答卷不可删。')) return
+          try {
+            await api(`/api/traffic/v1/admin/surveys/${b.dataset.svDel}`, { method: 'DELETE' })
+            toast('已删除')
+            loadSurveys().catch((e) => toast(e.message))
+          } catch (e) {
+            toast(e.message || '删除失败')
+          }
+        }
+      })
+    }
+
+    async function openSurveyEdit(id) {
+      showSub('surveys', 'edit')
+      const title = document.getElementById('svEditTitle')
+      if (!id) {
+        if (title) title.textContent = '新建问卷'
+        document.getElementById('svId').value = ''
+        ;['svTitle', 'svDetailHtml', 'svNoticeHtml', 'svSuccessHtml', 'svCover'].forEach((x) => {
+          const el = document.getElementById(x)
+          if (el) el.value = ''
+        })
+        document.getElementById('svPinned').value = '0'
+        document.getElementById('svSort').value = '0'
+        document.getElementById('svDeadline').value = ''
+        document.getElementById('svStatus').value = 'on'
+        setSvPublicUrl('')
+        svDraftFields = [
+          { key: 'name', label: '姓名', type: 'text', required: true, placeholder: '请输入姓名', hint: '', options: [], sortOrder: 0 },
+          { key: 'phone', label: '电话', type: 'phone', required: true, placeholder: '请输入手机号', hint: '', options: [], sortOrder: 1 },
+          { key: 'id_card', label: '身份证号', type: 'idcard', required: false, placeholder: '18位身份证号', hint: '', options: [], sortOrder: 2 },
+        ]
+        renderSvFields()
+        await fillOrganizationSelect('svOrganizationId', 0)
+        document.querySelectorAll('#view-surveys [data-img-input]').forEach((el) => el._sync && el._sync())
+        return
+      }
+      if (title) title.textContent = `编辑问卷 #${id}`
+      const data = await api(`/api/traffic/v1/admin/surveys/${id}`)
+      const a = (data && data.survey) || {}
+      document.getElementById('svId').value = a.id || id
+      document.getElementById('svTitle').value = a.title || ''
+      document.getElementById('svCover').value = a.coverUrlRaw || a.coverUrl || ''
+      document.getElementById('svPinned').value = a.pinned ? '1' : '0'
+      document.getElementById('svSort').value = a.sortOrder || 0
+      document.getElementById('svDeadline').value = toLocalInput(a.submitDeadline)
+      document.getElementById('svStatus').value = a.status || 'on'
+      document.getElementById('svDetailHtml').value = a.detailHtml || ''
+      document.getElementById('svNoticeHtml').value = a.noticeHtml || ''
+      document.getElementById('svSuccessHtml').value = a.successHtml || ''
+      setSvPublicUrl(a.publicUrl || '')
+      await fillOrganizationSelect('svOrganizationId', a.organizationId || 0)
+      svDraftFields = (a.formFields || []).map((f, i) => ({
+        ...f,
+        options: Array.isArray(f.options) ? f.options.slice() : [],
+        sortOrder: Number.isFinite(Number(f.sortOrder)) ? Number(f.sortOrder) : i,
+      }))
+      renderSvFields()
+      document.querySelectorAll('#view-surveys [data-img-input]').forEach((el) => el._sync && el._sync())
+    }
+
+    async function openSurveySubs(surveyId, title) {
+      const aid = Number(surveyId)
+      svSubMeta = { id: aid, title: String(title || ''), formFields: [] }
+      document.getElementById('svSubSurveyId').value = String(aid)
+      const h = document.getElementById('svSubTitle')
+      if (h) h.textContent = `答卷 · ${title || '#' + aid}`
+      showSub('surveys', 'subs')
+      try {
+        const a = await api(`/api/traffic/v1/admin/surveys/${aid}`)
+        svSubMeta.formFields = Array.isArray(a && a.survey && a.survey.formFields) ? a.survey.formFields : []
+      } catch (_) {
+        svSubMeta.formFields = []
+      }
+      await loadSurveySubs()
+    }
+
+    async function loadSurveySubs() {
+      const aid = Number((document.getElementById('svSubSurveyId') || {}).value || svSubMeta.id || 0)
+      if (!aid) return
+      const q = (document.getElementById('svSubQ') || {}).value || ''
+      const data = await api(
+        `/api/traffic/v1/admin/surveys/${aid}/submissions?q=${encodeURIComponent(String(q).trim())}&page=1&pageSize=100`
+      )
+      const box = document.getElementById('svSubTable')
+      const count = document.getElementById('svSubCount')
+      if (count) count.textContent = `共 ${data.total || 0} 条`
+      const fields = svSubMeta.formFields.length
+        ? svSubMeta.formFields
+        : (data.survey && data.survey.formFields) || []
+      const keys = fields.map((f) => f.key).filter(Boolean)
+      ;(data.list || []).forEach((r) => {
+        Object.keys(r.form || {}).forEach((k) => {
+          if (!keys.includes(k)) keys.push(k)
+        })
+      })
+      const labelOf = (k) => {
+        const f = fields.find((x) => x.key === k)
+        return (f && f.label) || k
+      }
+      const formHead = keys.map((k) => `<th>${esc(labelOf(k))}</th>`).join('')
+      box.innerHTML = `<table><thead><tr><th>ID</th><th>时间</th><th>IP</th>${formHead}</tr></thead>
+        <tbody>${(data.list || [])
+          .map((r) => {
+            const form = r.form || {}
+            return `<tr>
+              <td>${esc(r.id)}</td>
+              <td>${esc(r.createdAt || '')}</td>
+              <td class="muted">${esc(r.clientIp || '—')}</td>
+              ${keys
+                .map((k) => {
+                  const v = form[k]
+                  return `<td>${esc(Array.isArray(v) ? v.join('/') : v == null ? '' : v)}</td>`
+                })
+                .join('')}
+            </tr>`
+          })
+          .join('') || '<tr><td colspan="99" class="muted">暂无答卷</td></tr>'}</tbody></table>`
+    }
+
+    async function exportSurveySubsCsv() {
+      const aid = Number((document.getElementById('svSubSurveyId') || {}).value || svSubMeta.id || 0)
+      if (!aid) {
+        toast('请先从列表进入答卷页')
+        return
+      }
+      const q = (document.getElementById('svSubQ') || {}).value || ''
+      const token = typeof getCmsToken === 'function' ? getCmsToken() : ''
+      const url = `/api/traffic/v1/admin/surveys/${aid}/submissions.csv?q=${encodeURIComponent(String(q).trim())}`
+      const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      if (!res.ok) {
+        let msg = '导出失败'
+        try {
+          const j = await res.json()
+          msg = (j && j.msg) || msg
+        } catch (_) {}
+        throw new Error(msg)
+      }
+      const blob = await res.blob()
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      const safe = String(svSubMeta.title || aid).replace(/[\\/:*?"<>|]/g, '_')
+      a.download = `survey-${aid}-${safe}.csv`
+      a.click()
+      URL.revokeObjectURL(a.href)
+      toast('已导出 CSV')
+    }
+
+    document.getElementById('btnSvSearch') &&
+      (document.getElementById('btnSvSearch').onclick = () => loadSurveys().catch((e) => toast(e.message)))
+    document.getElementById('btnSvReload') &&
+      (document.getElementById('btnSvReload').onclick = () => loadSurveys().catch((e) => toast(e.message)))
+    document.getElementById('btnSvNew') &&
+      (document.getElementById('btnSvNew').onclick = () => openSurveyEdit(0).catch((e) => toast(e.message)))
+    document.getElementById('btnSvAddField') &&
+      (document.getElementById('btnSvAddField').onclick = () => {
+        svDraftFields.push({
+          key: '',
+          label: '',
+          type: 'text',
+          required: true,
+          placeholder: '',
+          hint: '',
+          options: [],
+          sortOrder: nextSvFieldSortOrder(),
+        })
+        renderSvFields()
+      })
+    document.getElementById('btnSvSubReload') &&
+      (document.getElementById('btnSvSubReload').onclick = () => loadSurveySubs().catch((e) => toast(e.message)))
+    document.getElementById('btnSvSubExport') &&
+      (document.getElementById('btnSvSubExport').onclick = () => exportSurveySubsCsv().catch((e) => toast(e.message)))
+    document.getElementById('btnSvCopyUrl') &&
+      (document.getElementById('btnSvCopyUrl').onclick = async () => {
+        const v = (document.getElementById('svPublicUrl') || {}).value || ''
+        if (!v) return toast('暂无链接')
+        try {
+          await navigator.clipboard.writeText(v)
+          toast('已复制链接')
+        } catch (_) {
+          toast(v)
+        }
+      })
+    document.getElementById('btnSvSave') &&
+      (document.getElementById('btnSvSave').onclick = async () => {
+        try {
+          const id = Number((document.getElementById('svId') || {}).value || 0)
+          const body = {
+            title: (document.getElementById('svTitle') || {}).value || '',
+            coverUrl: (document.getElementById('svCover') || {}).value || '',
+            pinned: (document.getElementById('svPinned') || {}).value === '1',
+            sortOrder: Number((document.getElementById('svSort') || {}).value || 0),
+            submitDeadline: fromLocalInput((document.getElementById('svDeadline') || {}).value || ''),
+            status: (document.getElementById('svStatus') || {}).value || 'on',
+            organizationId: Number((document.getElementById('svOrganizationId') || {}).value || 0),
+            detailHtml: (document.getElementById('svDetailHtml') || {}).value || '',
+            noticeHtml: (document.getElementById('svNoticeHtml') || {}).value || '',
+            successHtml: (document.getElementById('svSuccessHtml') || {}).value || '',
+            formFields: svDraftFields,
+          }
+          if (!String(body.title).trim()) return toast('请填写标题')
+          if (!svDraftFields.length) return toast('请至少添加一个字段')
+          const out = await (id
+            ? api(`/api/traffic/v1/admin/surveys/${id}`, { method: 'PUT', body: JSON.stringify(body) })
+            : api('/api/traffic/v1/admin/surveys', { method: 'POST', body: JSON.stringify(body) }))
+          const survey = (out && out.survey) || out
+          const url = (survey && survey.publicUrl) || ''
+          if (url) {
+            setSvPublicUrl(url)
+            if (!id) {
+              try {
+                await navigator.clipboard.writeText(url)
+              } catch (_) {}
+              toast(`创建成功，链接已复制：${url}`)
+            } else toast('已保存')
+          } else toast('已保存')
+          if (survey && survey.id) document.getElementById('svId').value = survey.id
+          if (!id) await openSurveyEdit(Number(survey && survey.id) || 0)
+        } catch (e) {
+          toast(e.message || '保存失败')
+        }
+      })
 
     let voteEntryMeta = { id: 0, title: '' }
 
@@ -13020,6 +13618,7 @@
       const mods = (cmsModulesCatalog || []).filter((m) => BEND_DATA_MODULE_KEYS.includes(m.key))
       const fallback = [
         { key: 'activities', label: '活动管理' },
+        { key: 'surveys', label: '调查问卷' },
         { key: 'tradeOrders', label: '交易订单' },
         { key: 'votes', label: '投票' },
       ]
@@ -13215,7 +13814,7 @@
     function bendScopeLabel(u) {
       if (!u || u.isOpsOrg) return '—'
       if (u.bendDataScope === 'company' && (u.bendCompanyModules || []).length) {
-        const map = { activities: '活动', tradeOrders: '订单', votes: '投票' }
+        const map = { activities: '活动', surveys: '问卷', tradeOrders: '订单', votes: '投票' }
         return (u.bendCompanyModules || []).map((k) => map[k] || k).join('、')
       }
       return '仅自己'

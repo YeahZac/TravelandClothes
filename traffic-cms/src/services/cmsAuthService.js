@@ -34,6 +34,7 @@ const MODULES = [
   { key: 'articles', group: '内容与壳层', label: '文章 / 公告' },
   { key: 'copy', group: '内容与壳层', label: '文案合规' },
   { key: 'activities', group: 'B端功能', label: '活动管理' },
+  { key: 'surveys', group: 'B端功能', label: '调查问卷' },
   { key: 'tradeOrders', group: 'B端功能', label: '交易订单' },
   { key: 'votes', group: 'B端功能', label: '投票' },
   { key: 'shell', group: '内容与壳层', label: '品牌 / Tab / 模块' },
@@ -49,7 +50,7 @@ const MODULES = [
 ]
 
 /** B 端业务栏目：公司数据展示权限可多选的模块 */
-const BEND_DATA_MODULE_KEYS = ['activities', 'tradeOrders', 'votes']
+const BEND_DATA_MODULE_KEYS = ['activities', 'surveys', 'tradeOrders', 'votes']
 
 const ALL_MODULE_KEYS = MODULES.map((m) => m.key)
 
@@ -78,6 +79,7 @@ const BUILTIN_ROLES = {
       'articles',
       'copy',
       'activities',
+      'surveys',
       'tradeOrders',
       'votes',
       'shell',
@@ -97,6 +99,7 @@ const BUILTIN_ROLES = {
     modules: [
       'dash',
       'activities',
+      'surveys',
       'tradeOrders',
       'votes',
       'articles',
@@ -1110,6 +1113,7 @@ function moduleForAdminPath(pathname) {
     return 'staff'
   }
   if (rel.startsWith('activities') || rel.startsWith('activity-registrations')) return 'activities'
+  if (rel.startsWith('surveys')) return 'surveys'
   if (rel.startsWith('trade-orders')) return 'tradeOrders'
   // trade-orders/wx-shipping/resync 等同交易订单模块
   if (rel.startsWith('votes') || rel.startsWith('vote-entries')) return 'votes'

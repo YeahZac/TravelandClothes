@@ -353,6 +353,7 @@ async function warmAllSchemasAsync() {
     ['mediaBlob', () => require('./services/mediaBlobService').ensureTableAsync()],
     ['gala', () => require('./services/galaService').ensureSchemaAsync()],
     ['activity', () => require('./services/activityService').ensureSchemaAsync()],
+    ['survey', () => require('./services/surveyService').ensureSchemaAsync()],
     ['vote', () => require('./services/voteService').ensureSchemaAsync()],
     ['cmsAuth', () => require('./services/cmsAuthService').ensureSchemaAsync()],
   ]
@@ -380,6 +381,7 @@ async function warmAllSchemasAsync() {
     () => require('./services/stepsService').ensureTables(),
     () => require('./services/galaService').ensureSchema(),
     () => require('./services/activityService').ensureSchema(),
+    () => require('./services/surveyService').ensureSchema(),
     () => require('./services/promoterService').ensureSchema(),
     () => require('./services/promoterService').ensureSettlementSchema(),
     () => require('./services/riskService').ensureSchema(),
