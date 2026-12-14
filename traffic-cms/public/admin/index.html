@@ -1032,7 +1032,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-survey-fields-only</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-survey-list-fix</div>
   </aside>
 
   <div class="workspace">
@@ -8731,7 +8731,7 @@
         pageSize: '50',
       })
       const orgIds = getOrgMsIds('svOrgMs')
-      if (orgIds && orgIds.length) params.set('organizationIds', orgIds.join(','))
+      if (orgIds) params.set('organizationIds', orgIds)
       const data = await api(`/api/traffic/v1/admin/surveys?${params.toString()}`)
       const box = document.getElementById('svTable')
       if (!box) return
@@ -8966,18 +8966,15 @@
             ? api(`/api/traffic/v1/admin/surveys/${id}`, { method: 'PUT', body: JSON.stringify(body) })
             : api('/api/traffic/v1/admin/surveys', { method: 'POST', body: JSON.stringify(body) }))
           const survey = (out && out.survey) || out
-          const url = (survey && survey.publicUrl) || ''
-          if (url) {
-            setSvPublicUrl(url)
-            if (!id) {
-              try {
-                await navigator.clipboard.writeText(url)
-              } catch (_) {}
-              toast(`创建成功，链接已复制：${url}`)
-            } else toast('已保存')
+          const url = absSurveyUrl((survey && survey.publicUrl) || '')
+          if (!id && url) {
+            try {
+              await navigator.clipboard.writeText(url)
+            } catch (_) {}
+            toast(`创建成功，链接已复制：${url}`)
           } else toast('已保存')
-          if (survey && survey.id) document.getElementById('svId').value = survey.id
-          if (!id) await openSurveyEdit(Number(survey && survey.id) || 0)
+          showSub('surveys', 'list')
+          await loadSurveys()
         } catch (e) {
           toast(e.message || '保存失败')
         }
