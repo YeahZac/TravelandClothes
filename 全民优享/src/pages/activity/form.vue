@@ -53,11 +53,79 @@
         </view>
       </picker>
 
+      <!-- 时间：到分钟 = 日期 + 时间 两个 picker -->
+      <view v-else-if="f.type === 'datetime'" class="dt-row">
+        <picker
+          mode="date"
+          :value="datePart(form[f.key]) || defaultDateValue()"
+          @change="(e) => onDateTimeDate(f.key, e)"
+        >
+          <view class="inp date-inp half" :class="{ placeholder: !datePart(form[f.key]) }">
+            {{ datePart(form[f.key]) || '选择日期' }}
+          </view>
+        </picker>
+        <picker
+          mode="time"
+          :value="timePart(form[f.key]) || '12:00'"
+          @change="(e) => onDateTimeTime(f.key, e)"
+        >
+          <view class="inp date-inp half" :class="{ placeholder: !timePart(form[f.key]) }">
+            {{ timePart(form[f.key]) || '选择时间' }}
+          </view>
+        </picker>
+      </view>
+
+      <!-- 时间范围：开始 / 结束 各一对 date+time -->
+      <view v-else-if="f.type === 'datetimerange'" class="range-block">
+        <view class="range-lab">开始</view>
+        <view class="dt-row">
+          <picker
+            mode="date"
+            :value="datePart(rangeVal(f.key).start) || defaultDateValue()"
+            @change="(e) => onRangeDate(f.key, 'start', e)"
+          >
+            <view class="inp date-inp half" :class="{ placeholder: !datePart(rangeVal(f.key).start) }">
+              {{ datePart(rangeVal(f.key).start) || '日期' }}
+            </view>
+          </picker>
+          <picker
+            mode="time"
+            :value="timePart(rangeVal(f.key).start) || '12:00'"
+            @change="(e) => onRangeTime(f.key, 'start', e)"
+          >
+            <view class="inp date-inp half" :class="{ placeholder: !timePart(rangeVal(f.key).start) }">
+              {{ timePart(rangeVal(f.key).start) || '时间' }}
+            </view>
+          </picker>
+        </view>
+        <view class="range-lab">结束</view>
+        <view class="dt-row">
+          <picker
+            mode="date"
+            :value="datePart(rangeVal(f.key).end) || defaultDateValue()"
+            @change="(e) => onRangeDate(f.key, 'end', e)"
+          >
+            <view class="inp date-inp half" :class="{ placeholder: !datePart(rangeVal(f.key).end) }">
+              {{ datePart(rangeVal(f.key).end) || '日期' }}
+            </view>
+          </picker>
+          <picker
+            mode="time"
+            :value="timePart(rangeVal(f.key).end) || '12:00'"
+            @change="(e) => onRangeTime(f.key, 'end', e)"
+          >
+            <view class="inp date-inp half" :class="{ placeholder: !timePart(rangeVal(f.key).end) }">
+              {{ timePart(rangeVal(f.key).end) || '时间' }}
+            </view>
+          </picker>
+        </view>
+      </view>
+
       <input
         v-else
         class="inp"
         :type="f.type === 'phone' ? 'number' : f.type === 'number' ? 'digit' : 'text'"
-        :maxlength="f.type === 'phone' ? 11 : f.type === 'number' ? 16 : 64"
+        :maxlength="f.type === 'phone' ? 11 : f.type === 'number' ? 16 : f.type === 'idcard' ? 18 : 64"
         v-model="form[f.key]"
         :placeholder="fieldPlaceholder(f)"
       />
@@ -99,6 +167,25 @@ function defaultDateValue() {
   return `${y}-${m}-${day}`
 }
 
+function datePart(s) {
+  const m = String(s || '').trim().match(/^(\d{4}-\d{2}-\d{2})/)
+  return m ? m[1] : ''
+}
+
+function timePart(s) {
+  const m = String(s || '')
+    .trim()
+    .match(/\d{4}-\d{2}-\d{2}[ T](\d{2}):(\d{2})/)
+  return m ? `${m[1]}:${m[2]}` : ''
+}
+
+function joinDateTime(date, time) {
+  const d = String(date || '').trim()
+  const t = String(time || '').trim()
+  if (!d || !t) return d && t ? `${d} ${t}` : d || ''
+  return `${d} ${t.slice(0, 5)}`
+}
+
 function normalizeFormField(raw) {
   const f = { ...(raw || {}) }
   const key = String(f.key || '').trim()
@@ -123,6 +210,12 @@ const ready = ref(false)
 const loadErr = ref('')
 let payload = { activityId: 0, ticketIds: [], qty: 1 }
 
+function rangeVal(key) {
+  const v = form[key]
+  if (v && typeof v === 'object') return v
+  return { start: '', end: '' }
+}
+
 function onRadio(key, e) {
   form[key] = (e && e.detail && e.detail.value) || ''
 }
@@ -133,6 +226,54 @@ function onCheckbox(key, e) {
 
 function onDate(key, e) {
   form[key] = (e && e.detail && e.detail.value) || ''
+}
+
+function onDateTimeDate(key, e) {
+  const d = (e && e.detail && e.detail.value) || ''
+  const t = timePart(form[key]) || '12:00'
+  form[key] = joinDateTime(d, t)
+}
+
+function onDateTimeTime(key, e) {
+  const t = (e && e.detail && e.detail.value) || ''
+  const d = datePart(form[key]) || defaultDateValue()
+  form[key] = joinDateTime(d, t)
+}
+
+function onRangeDate(key, side, e) {
+  const cur = { ...rangeVal(key) }
+  const d = (e && e.detail && e.detail.value) || ''
+  const t = timePart(cur[side]) || '12:00'
+  cur[side] = joinDateTime(d, t)
+  form[key] = cur
+}
+
+function onRangeTime(key, side, e) {
+  const cur = { ...rangeVal(key) }
+  const t = (e && e.detail && e.detail.value) || ''
+  const d = datePart(cur[side]) || defaultDateValue()
+  cur[side] = joinDateTime(d, t)
+  form[key] = cur
+}
+
+function isValidDateDay(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+  const y = Number(s.slice(0, 4))
+  const m = Number(s.slice(5, 7))
+  const d = Number(s.slice(8, 10))
+  const dt = new Date(y, m - 1, d)
+  return dt.getFullYear() === y && dt.getMonth() + 1 === m && dt.getDate() === d
+}
+
+function isValidDateTimeMinute(s) {
+  const m = String(s || '')
+    .trim()
+    .match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})$/)
+  if (!m) return false
+  if (!isValidDateDay(m[1])) return false
+  const hh = Number(m[2])
+  const mm = Number(m[3])
+  return hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59
 }
 
 async function submit() {
@@ -153,6 +294,22 @@ async function submit() {
       if (f.type === 'radio' || f.type === 'date') {
         const v = String(form[f.key] || '').trim()
         if (f.required && !v) throw new Error(`请选择${f.label}`)
+        if (f.type === 'date' && v && !isValidDateDay(v)) throw new Error(`${f.label}请选择有效日期`)
+        continue
+      }
+      if (f.type === 'datetime') {
+        const v = String(form[f.key] || '').trim()
+        if (f.required && !v) throw new Error(`请选择${f.label}`)
+        if (v && !isValidDateTimeMinute(v)) throw new Error(`${f.label}请选择到分钟的时间`)
+        continue
+      }
+      if (f.type === 'datetimerange') {
+        const r = rangeVal(f.key)
+        if (f.required && (!r.start || !r.end)) throw new Error(`请选择${f.label}`)
+        if ((r.start || r.end) && (!r.start || !r.end)) throw new Error(`${f.label}请完整选择开始与结束时间`)
+        if (r.start && !isValidDateTimeMinute(r.start)) throw new Error(`${f.label}开始时间无效`)
+        if (r.end && !isValidDateTimeMinute(r.end)) throw new Error(`${f.label}结束时间无效`)
+        if (r.start && r.end && r.start > r.end) throw new Error(`${f.label}开始时间不能晚于结束时间`)
         continue
       }
       const v = String(form[f.key] || '').trim()
@@ -168,6 +325,8 @@ async function submit() {
     for (const f of fields.value) {
       if (f.type === 'checkbox') {
         formOut[f.key] = Array.isArray(form[f.key]) ? form[f.key] : []
+      } else if (f.type === 'datetimerange') {
+        formOut[f.key] = { ...rangeVal(f.key) }
       } else {
         formOut[f.key] = form[f.key]
       }
@@ -221,7 +380,9 @@ onLoad(async (q) => {
       })
       .map(normalizeFormField)
     fields.value.forEach((f) => {
-      form[f.key] = f.type === 'checkbox' ? [] : ''
+      if (f.type === 'checkbox') form[f.key] = []
+      else if (f.type === 'datetimerange') form[f.key] = { start: '', end: '' }
+      else form[f.key] = ''
     })
     ready.value = true
   } catch (e) {
@@ -249,6 +410,14 @@ onLoad(async (q) => {
   display: flex; align-items: center; color: #222;
 }
 .date-inp.placeholder { color: #999; }
+.dt-row {
+  margin-top: 12rpx; display: flex; gap: 12rpx;
+}
+.dt-row .half {
+  margin-top: 0; flex: 1; min-width: 0;
+}
+.range-block { margin-top: 8rpx; }
+.range-lab { margin-top: 12rpx; font-size: 24rpx; color: #666; }
 .area { min-height: 160rpx; padding: 16rpx 20rpx; }
 .choice-group { margin-top: 12rpx; display: flex; flex-direction: column; gap: 16rpx; }
 .choice { display: flex; align-items: center; gap: 12rpx; font-size: 28rpx; color: #333; }

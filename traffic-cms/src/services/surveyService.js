@@ -5,7 +5,12 @@
 const crypto = require('crypto')
 const dbMod = require('../db')
 const mediaUrl = require('../mediaUrl')
-const { FORM_FIELD_PRESETS, FORM_FIELD_TYPES, isValidCnIdCard } = require('./formFieldPresets')
+const {
+  FORM_FIELD_PRESETS,
+  FORM_FIELD_TYPES,
+  isValidCnIdCard,
+  normalizeTemporalValue,
+} = require('./formFieldPresets')
 
 let schemaReady = false
 
@@ -498,6 +503,10 @@ function validateForm(fields, form) {
       out[f.key] = arr
       continue
     }
+    if (f.type === 'date' || f.type === 'datetime' || f.type === 'datetimerange') {
+      out[f.key] = normalizeTemporalValue(f.type, v, f.label, !!f.required)
+      continue
+    }
     const s = v == null ? '' : String(v).trim()
     if (f.required && !s) {
       throw new Error(f.type === 'radio' ? `请选择${f.label}` : `请填写${f.label}`)
@@ -625,7 +634,14 @@ function buildCsv(surveyId, { q = '', actor = null } = {}) {
         r.id,
         r.createdAt || '',
         r.clientIp || '',
-        ...keys.map((k) => (Array.isArray(form[k]) ? form[k].join('/') : form[k] == null ? '' : form[k])),
+        ...keys.map((k) => {
+          const val = form[k]
+          if (Array.isArray(val)) return val.join('/')
+          if (val && typeof val === 'object' && (val.start != null || val.end != null)) {
+            return `${val.start || ''} ~ ${val.end || ''}`
+          }
+          return val == null ? '' : val
+        }),
       ]
         .map(escape)
         .join(',')
@@ -710,12 +726,23 @@ textarea{min-height:88px;resize:vertical}
       ctl='<div class="opts">'+(f.options||[]).map(function(o){return '<label><input type="radio" name="f'+i+'" value="'+esc(o)+'" '+common+'/> <span>'+esc(o)+'</span></label>'}).join('')+'</div>';
     } else if(f.type==='checkbox'){
       ctl='<div class="opts">'+(f.options||[]).map(function(o){return '<label><input type="checkbox" value="'+esc(o)+'" '+common+'/> <span>'+esc(o)+'</span></label>'}).join('')+'</div>';
+    } else if(f.type==='datetimerange'){
+      ctl='<div style="display:flex;flex-direction:column;gap:8px">'
+        +'<input type="datetime-local" step="60" '+common+' data-range="start" placeholder="开始"/>'
+        +'<input type="datetime-local" step="60" '+common+' data-range="end" placeholder="结束"/>'
+        +'</div>';
     } else {
-      var typ=f.type==='phone'?'tel':(f.type==='number'?'number':(f.type==='date'?'date':'text'));
+      var typ=f.type==='phone'?'tel':(f.type==='number'?'number':(f.type==='date'?'date':(f.type==='datetime'?'datetime-local':'text')));
       var inputmode=f.type==='idcard'||f.key==='id_card'?' inputmode="text" maxlength="18"':'';
-      ctl='<input type="'+typ+'" '+common+inputmode+' placeholder="'+ph+'"/>';
+      var step=f.type==='datetime'?' step="60"':'';
+      ctl='<input type="'+typ+'" '+common+inputmode+step+' placeholder="'+ph+'"/>';
     }
     return '<label class="field"><div class="lab">'+esc(f.label)+req+'</div>'+hint+ctl+'</label>';
+  }
+  function normDtLocal(v){
+    var s=String(v||'').trim().replace('T',' ');
+    var m=s.match(/^(\\d{4}-\\d{2}-\\d{2})[ ](\\d{2}):(\\d{2})/);
+    return m ? (m[1]+' '+m[2]+':'+m[3]) : '';
   }
   function collect(){
     var form={};
@@ -732,6 +759,14 @@ textarea{min-height:88px;resize:vertical}
         if(el.type==='radio' && el.checked) form[k]=el.value;
         return;
       }
+      if(typ==='datetimerange'){
+        if(!form[k] || typeof form[k]!=='object') form[k]={start:'',end:''};
+        var side=el.getAttribute('data-range');
+        if(side==='start') form[k].start=normDtLocal(el.value);
+        if(side==='end') form[k].end=normDtLocal(el.value);
+        return;
+      }
+      if(typ==='datetime'){ form[k]=normDtLocal(el.value); return; }
       form[k]=el.value;
     });
     return form;

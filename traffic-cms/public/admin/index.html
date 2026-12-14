@@ -1032,7 +1032,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-survey-list-fix</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-datetime-fields</div>
   </aside>
 
   <div class="workspace">
@@ -1735,7 +1735,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。排序：数字越小越靠前（0、1、2…；可改数字、点 ±，或拖左侧 ⋮⋮）。勾选适用票种。类型含文本 / 数字 / 手机 / 日期 / 多行 / 单选 / 多选。</p>
+            <p class="hint">默认 1 项，可继续添加。排序：数字越小越靠前（0、1、2…；可改数字、点 ±，或拖左侧 ⋮⋮）。勾选适用票种。类型含文本 / 数字 / 手机 / 日期 / 时间 / 时间范围 / 多行 / 单选 / 多选。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -7695,6 +7695,8 @@
               <option value="phone" ${f.type === 'phone' ? 'selected' : ''}>手机号</option>
               <option value="idcard" ${f.type === 'idcard' ? 'selected' : ''}>身份证号</option>
               <option value="date" ${f.type === 'date' ? 'selected' : ''}>日期</option>
+              <option value="datetime" ${f.type === 'datetime' ? 'selected' : ''}>时间</option>
+              <option value="datetimerange" ${f.type === 'datetimerange' ? 'selected' : ''}>时间范围</option>
               <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>多行文本</option>
               <option value="radio" ${f.type === 'radio' ? 'selected' : ''}>单选</option>
               <option value="checkbox" ${f.type === 'checkbox' ? 'selected' : ''}>多选</option>
@@ -8288,6 +8290,10 @@
     function formatActFormValue(v) {
       if (v == null || v === '') return '—'
       if (Array.isArray(v)) return v.length ? v.join('/') : '—'
+      if (v && typeof v === 'object' && (v.start != null || v.end != null)) {
+        const s = `${v.start || ''} ~ ${v.end || ''}`.trim()
+        return s === '~' ? '—' : s
+      }
       return String(v)
     }
 
@@ -8502,7 +8508,12 @@
           refundLab(r.refundStatus) || r.refundStatus || '',
           Number(r.refundCent) > 0 ? (Number(r.refundCent) / 100).toFixed(2) : '',
           r.createdAt || '',
-          ...formKeys.map((k) => (Array.isArray(form[k]) ? form[k].join('/') : (form[k] == null ? '' : form[k]))),
+          ...formKeys.map((k) => {
+            const v = form[k]
+            if (Array.isArray(v)) return v.join('/')
+            if (v && typeof v === 'object' && (v.start != null || v.end != null)) return `${v.start || ''} ~ ${v.end || ''}`
+            return v == null ? '' : v
+          }),
         ])
       })
       const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
@@ -8629,6 +8640,8 @@
               <option value="idcard" ${f.type === 'idcard' ? 'selected' : ''}>身份证号</option>
               <option value="number" ${f.type === 'number' ? 'selected' : ''}>数字</option>
               <option value="date" ${f.type === 'date' ? 'selected' : ''}>日期</option>
+              <option value="datetime" ${f.type === 'datetime' ? 'selected' : ''}>时间</option>
+              <option value="datetimerange" ${f.type === 'datetimerange' ? 'selected' : ''}>时间范围</option>
               <option value="textarea" ${f.type === 'textarea' ? 'selected' : ''}>多行</option>
               <option value="radio" ${f.type === 'radio' ? 'selected' : ''}>单选</option>
               <option value="checkbox" ${f.type === 'checkbox' ? 'selected' : ''}>多选</option>
@@ -8881,7 +8894,11 @@
               ${keys
                 .map((k) => {
                   const v = form[k]
-                  return `<td>${esc(Array.isArray(v) ? v.join('/') : v == null ? '' : v)}</td>`
+                  let show = ''
+                  if (Array.isArray(v)) show = v.join('/')
+                  else if (v && typeof v === 'object' && (v.start != null || v.end != null)) show = `${v.start || ''} ~ ${v.end || ''}`
+                  else show = v == null ? '' : v
+                  return `<td>${esc(show)}</td>`
                 })
                 .join('')}
             </tr>`

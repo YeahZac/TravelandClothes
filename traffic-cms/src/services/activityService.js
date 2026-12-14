@@ -2355,6 +2355,15 @@ function validateForm(activityId, form, selectedTicketIds = null) {
       out[f.key] = arr
       continue
     }
+    if (f.type === 'date' || f.type === 'datetime' || f.type === 'datetimerange') {
+      out[f.key] = require('./formFieldPresets').normalizeTemporalValue(
+        f.type,
+        v,
+        f.label,
+        !!f.required
+      )
+      continue
+    }
     const s = v == null ? '' : String(v).trim()
     if (f.required && !s) throw new Error(f.type === 'radio' ? `请选择${f.label}` : `请填写${f.label}`)
     if (f.key === 'phone' || f.type === 'phone') {

@@ -17,6 +17,7 @@ const FORM_FIELD_PRESETS = [
   { key: 'id_card', label: '身份证号', type: 'idcard' },
 ]
 
+/** 表单字段类型（活动报名 + 调查问卷共用） */
 const FORM_FIELD_TYPES = new Set([
   'text',
   'phone',
@@ -24,9 +25,14 @@ const FORM_FIELD_TYPES = new Set([
   'textarea',
   'radio',
   'checkbox',
-  'date',
+  'date', // 日期：日精度 YYYY-MM-DD
+  'datetime', // 时间：到分钟 YYYY-MM-DD HH:mm
+  'datetimerange', // 时间范围：{ start, end } 均为到分钟
   'idcard',
 ])
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const DATETIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/
 
 /**
  * 中国大陆 18 位身份证号校验（含校验位）。
@@ -51,8 +57,101 @@ function isValidCnIdCard(raw) {
   return true
 }
 
+function isValidDateDay(raw) {
+  const s = String(raw || '').trim()
+  if (!DATE_RE.test(s)) return false
+  const y = Number(s.slice(0, 4))
+  const m = Number(s.slice(5, 7))
+  const d = Number(s.slice(8, 10))
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() + 1 === m && dt.getUTCDate() === d
+}
+
+/** 规范为 YYYY-MM-DD HH:mm（接受 T 分隔、可带秒） */
+function normalizeDateTimeMinute(raw) {
+  const s = String(raw || '')
+    .trim()
+    .replace('T', ' ')
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})[ ](\d{2}):(\d{2})(?::\d{2})?$/)
+  if (!m) return ''
+  if (!isValidDateDay(m[1])) return ''
+  const hh = Number(m[2])
+  const mm = Number(m[3])
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return ''
+  return `${m[1]} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+}
+
+function parseDateTimeRange(raw) {
+  if (raw == null || raw === '') return { start: '', end: '' }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    return {
+      start: normalizeDateTimeMinute(raw.start || raw.from || raw.begin || ''),
+      end: normalizeDateTimeMinute(raw.end || raw.to || raw.until || ''),
+    }
+  }
+  const s = String(raw).trim()
+  const parts = s.split(/\s*[~～\-–—]\s*|\s+至\s+/)
+  if (parts.length >= 2) {
+    return {
+      start: normalizeDateTimeMinute(parts[0]),
+      end: normalizeDateTimeMinute(parts.slice(1).join(' ')),
+    }
+  }
+  return { start: '', end: '' }
+}
+
+function dateTimeToSortKey(s) {
+  const n = normalizeDateTimeMinute(s)
+  return n ? n.replace(' ', 'T') : ''
+}
+
+/**
+ * 校验并规范化时间类字段值。
+ * @returns 规范化后的值（date/datetime 为字符串；datetimerange 为 {start,end}）
+ */
+function normalizeTemporalValue(type, raw, label, required) {
+  const lab = String(label || '该项')
+  if (type === 'date') {
+    const s = String(raw == null ? '' : raw).trim()
+    if (!s) {
+      if (required) throw new Error(`请选择${lab}`)
+      return ''
+    }
+    if (!isValidDateDay(s)) throw new Error(`${lab}请选择有效日期`)
+    return s
+  }
+  if (type === 'datetime') {
+    const s = normalizeDateTimeMinute(raw)
+    if (!s) {
+      if (required || String(raw == null ? '' : raw).trim()) {
+        if (!String(raw == null ? '' : raw).trim() && required) throw new Error(`请选择${lab}`)
+        if (String(raw == null ? '' : raw).trim()) throw new Error(`${lab}请选择到分钟的时间`)
+      }
+      return ''
+    }
+    return s
+  }
+  if (type === 'datetimerange') {
+    const range = parseDateTimeRange(raw)
+    if (!range.start && !range.end) {
+      if (required) throw new Error(`请选择${lab}`)
+      return { start: '', end: '' }
+    }
+    if (!range.start || !range.end) throw new Error(`${lab}请完整选择开始与结束时间`)
+    if (dateTimeToSortKey(range.start) > dateTimeToSortKey(range.end)) {
+      throw new Error(`${lab}开始时间不能晚于结束时间`)
+    }
+    return range
+  }
+  return raw
+}
+
 module.exports = {
   FORM_FIELD_PRESETS,
   FORM_FIELD_TYPES,
   isValidCnIdCard,
+  isValidDateDay,
+  normalizeDateTimeMinute,
+  parseDateTimeRange,
+  normalizeTemporalValue,
 }
