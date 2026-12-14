@@ -264,6 +264,15 @@ function ensureSchema() {
       `TEXT NOT NULL DEFAULT '[]'`
     )
   } catch (_) {}
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'activity_form_field',
+      'show_when_json',
+      `TEXT`,
+      `TEXT NOT NULL DEFAULT ''`
+    )
+  } catch (_) {}
   schemaReady = true
 }
 
@@ -433,6 +442,9 @@ async function ensureSchemaAsync() {
   }
   try {
     await run(`ALTER TABLE activity_form_field ADD COLUMN ticket_ids_json TEXT`)
+  } catch (_) {}
+  try {
+    await run(`ALTER TABLE activity_form_field ADD COLUMN show_when_json TEXT`)
   } catch (_) {}
   schemaReady = true
   try {
@@ -718,6 +730,7 @@ function fieldAppliesToTickets(field, selectedTicketIds) {
 
 function mapField(row) {
   if (!row) return null
+  const { normalizeShowWhen } = require('./formFieldPresets')
   return {
     id: row.id,
     activityId: row.activity_id,
@@ -729,6 +742,7 @@ function mapField(row) {
     placeholder: row.placeholder || '',
     options: parseJson(row.options_json, []) || [],
     forTicketIds: normalizeForTicketIds(parseJson(row.ticket_ids_json, []) || []),
+    showWhen: normalizeShowWhen(parseJson(row.show_when_json, null) || row.show_when_json),
     sortOrder: Number(row.sort_order) || 0,
   }
 }
@@ -1442,6 +1456,9 @@ function replaceFormFields(activityId, formFields) {
     }
     const options = JSON.stringify(opts)
     const ticketIdsJson = JSON.stringify(normalizeForTicketIds(f.forTicketIds || f.forTickets || []))
+    const { normalizeShowWhen } = require('./formFieldPresets')
+    const showWhen = normalizeShowWhen(f.showWhen || f.show_when)
+    const showWhenJson = showWhen ? JSON.stringify(showWhen) : ''
     // sortOrder=0 必须保留（越小越靠前）；勿用 || i 把 0 吃掉
     const sortRaw = f.sortOrder != null ? f.sortOrder : f.sort_order != null ? f.sort_order : i
     const sortNum = Number(sortRaw)
@@ -1452,15 +1469,23 @@ function replaceFormFields(activityId, formFields) {
         try {
           db()
             .prepare(
-              `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, ticket_ids_json=?, sort_order=?, updated_at=? WHERE id=?`
+              `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, ticket_ids_json=?, show_when_json=?, sort_order=?, updated_at=? WHERE id=?`
             )
-            .run(key, label, fieldType, required, hint, placeholder, options, ticketIdsJson, sort, now, fid)
+            .run(key, label, fieldType, required, hint, placeholder, options, ticketIdsJson, showWhenJson, sort, now, fid)
         } catch (_) {
-          db()
-            .prepare(
-              `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, sort_order=?, updated_at=? WHERE id=?`
-            )
-            .run(key, label, fieldType, required, hint, placeholder, options, sort, now, fid)
+          try {
+            db()
+              .prepare(
+                `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, ticket_ids_json=?, sort_order=?, updated_at=? WHERE id=?`
+              )
+              .run(key, label, fieldType, required, hint, placeholder, options, ticketIdsJson, sort, now, fid)
+          } catch (__) {
+            db()
+              .prepare(
+                `UPDATE activity_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, sort_order=?, updated_at=? WHERE id=?`
+              )
+              .run(key, label, fieldType, required, hint, placeholder, options, sort, now, fid)
+          }
         }
         keep.push(fid)
         continue
@@ -1470,20 +1495,45 @@ function replaceFormFields(activityId, formFields) {
       const info = db()
         .prepare(
           `INSERT INTO activity_form_field
-           (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, ticket_ids_json, sort_order, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+           (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, ticket_ids_json, show_when_json, sort_order, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
         )
-        .run(activityId, key, label, fieldType, required, hint, placeholder, options, ticketIdsJson, sort, now, now)
+        .run(
+          activityId,
+          key,
+          label,
+          fieldType,
+          required,
+          hint,
+          placeholder,
+          options,
+          ticketIdsJson,
+          showWhenJson,
+          sort,
+          now,
+          now
+        )
       keep.push(Number(info.lastInsertRowid))
     } catch (_) {
-      const info = db()
-        .prepare(
-          `INSERT INTO activity_form_field
-           (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, sort_order, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)`
-        )
-        .run(activityId, key, label, fieldType, required, hint, placeholder, options, sort, now, now)
-      keep.push(Number(info.lastInsertRowid))
+      try {
+        const info = db()
+          .prepare(
+            `INSERT INTO activity_form_field
+             (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, ticket_ids_json, sort_order, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+          )
+          .run(activityId, key, label, fieldType, required, hint, placeholder, options, ticketIdsJson, sort, now, now)
+        keep.push(Number(info.lastInsertRowid))
+      } catch (__) {
+        const info = db()
+          .prepare(
+            `INSERT INTO activity_form_field
+             (activity_id, field_key, label, field_type, required, hint, placeholder, options_json, sort_order, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+          )
+          .run(activityId, key, label, fieldType, required, hint, placeholder, options, sort, now, now)
+        keep.push(Number(info.lastInsertRowid))
+      }
     }
   }
   const all = db().prepare(`SELECT id FROM activity_form_field WHERE activity_id=?`).all(activityId)
@@ -2339,8 +2389,10 @@ function setActivityAuditAdmin(id, auditStatus, actor = null) {
 }
 
 function validateForm(activityId, form, selectedTicketIds = null) {
-  const fields = fieldsOf(activityId).filter((f) => fieldAppliesToTickets(f, selectedTicketIds))
+  const allFields = fieldsOf(activityId).filter((f) => fieldAppliesToTickets(f, selectedTicketIds))
   const data = form && typeof form === 'object' ? form : {}
+  const { isFieldVisible } = require('./formFieldPresets')
+  const fields = allFields.filter((f) => isFieldVisible(f, data, allFields))
   const out = {}
   for (const f of fields) {
     const v = data[f.key]

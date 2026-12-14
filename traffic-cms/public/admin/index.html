@@ -1032,7 +1032,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-datetime-fields</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-show-when-radio</div>
   </aside>
 
   <div class="workspace">
@@ -1735,7 +1735,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">报名表单字段</h3>
-            <p class="hint">默认 1 项，可继续添加。排序：数字越小越靠前（0、1、2…；可改数字、点 ±，或拖左侧 ⋮⋮）。勾选适用票种。类型含文本 / 数字 / 手机 / 日期 / 时间 / 时间范围 / 多行 / 单选 / 多选。</p>
+            <p class="hint">默认 1 项，可继续添加。排序：数字越小越靠前（0、1、2…；可改数字、点 ±，或拖左侧 ⋮⋮）。勾选适用票种。可配置「显示条件」：依赖<strong>上方某单选</strong>选中选项后才显示（隐藏时必填不校验）。</p>
             <div id="actFieldEditor"></div>
             <button type="button" class="ghost" id="btnActAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -1799,7 +1799,7 @@
             </div>
 
             <h3 style="margin:18px 0 8px">表单字段</h3>
-            <p class="hint">内置字段下拉与<strong>活动报名</strong>同一列表（含身份证号，18 位校验）。排序可改数字 / ± / 拖左侧 ⋮⋮。</p>
+            <p class="hint">内置字段下拉与<strong>活动报名</strong>同一列表。可配置「显示条件」：依赖上方某<strong>单选</strong>选项后显示；隐藏字段提交时不强制必填。</p>
             <div id="svFieldEditor"></div>
             <button type="button" class="ghost" id="btnSvAddField" style="margin-top:8px">+ 添加字段</button>
 
@@ -7522,6 +7522,78 @@
       })
     }
 
+    /** 规范化显示条件：依赖单选字段的选项 */
+    function normalizeShowWhenDraft(raw) {
+      if (!raw || typeof raw !== 'object') return null
+      const key = String(raw.key || '').trim()
+      if (!key) return null
+      let list = Array.isArray(raw.in) ? raw.in : Array.isArray(raw.values) ? raw.values : []
+      if (!list.length && raw.equals != null) list = [raw.equals]
+      list = [...new Set(list.map((x) => String(x == null ? '' : x).trim()).filter(Boolean))]
+      if (!list.length) return null
+      return { key, in: list }
+    }
+
+    function priorRadioFields(draftList, index) {
+      const list = Array.isArray(draftList) ? draftList : []
+      const out = []
+      for (let i = 0; i < index; i++) {
+        const f = list[i]
+        if (!f || f.type !== 'radio') continue
+        const key = String(f.key || '').trim()
+        if (!key) continue
+        const opts = Array.isArray(f.options) ? f.options.map((x) => String(x || '').trim()).filter(Boolean) : []
+        out.push({ key, label: String(f.label || key), options: opts })
+      }
+      return out
+    }
+
+    function showWhenEditorHtml(draftList, index, prefix) {
+      const f = draftList[index] || {}
+      // 编辑态保留「已选 key、尚未勾选项」的草稿，不能用 normalizeShowWhenDraft（空 in 会抹掉 key）
+      const raw = f.showWhen && typeof f.showWhen === 'object' ? f.showWhen : null
+      const selKey = raw ? String(raw.key || '').trim() : ''
+      const radios = priorRadioFields(draftList, index)
+      if (!radios.length) {
+        return `<div class="full"><label>显示条件</label><p class="hint" style="margin:4px 0 0">上方暂无单选字段；添加单选后可在此配置联动显隐。</p></div>`
+      }
+      const hit = radios.find((r) => r.key === selKey) || null
+      const opts = hit ? hit.options : []
+      const selected = new Set(
+        Array.isArray(raw && raw.in) ? raw.in.map((x) => String(x == null ? '' : x).trim()).filter(Boolean) : []
+      )
+      return `<div class="full">
+        <label>显示条件（依赖上方单选）</label>
+        <select data-${prefix}="${index}" data-k="showWhenKey">
+          <option value="">始终显示</option>
+          ${radios
+            .map(
+              (r) =>
+                `<option value="${esc(r.key)}" ${r.key === selKey ? 'selected' : ''}>${esc(r.label)}（${esc(r.key)}）</option>`
+            )
+            .join('')}
+        </select>
+        ${
+          selKey
+            ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">
+            ${
+              opts.length
+                ? opts
+                    .map(
+                      (o) =>
+                        `<label style="display:inline-flex;align-items:center;gap:4px;font-weight:400"><input type="checkbox" data-${prefix}-swopt="${index}" value="${esc(o)}" ${
+                          selected.has(o) ? 'checked' : ''
+                        }/> <span>选「${esc(o)}」时显示</span></label>`
+                    )
+                    .join('')
+                : '<span class="muted">该单选尚未配置选项</span>'
+            }
+          </div>`
+            : '<p class="hint" style="margin:6px 0 0">不选则始终显示；选中单选后勾选触发选项。</p>'
+        }
+      </div>`
+    }
+
     /** 活动报名 / 调查问卷共用内置字段（与 formFieldPresets.js 保持一致） */
     const ACT_FIELD_PRESETS = [
       { key: 'name', label: '姓名', type: 'text' },
@@ -7711,6 +7783,7 @@
           <div><label>说明</label><input data-af="${i}" data-k="hint" value="${esc(f.hint || '')}" /></div>
           <div><label>占位</label><input data-af="${i}" data-k="placeholder" value="${esc(f.placeholder || '')}" /></div>
           ${needOpts ? `<div class="full"><label>选项（每行一个，或逗号分隔）</label><textarea data-af="${i}" data-k="options" rows="2">${esc(optsText)}</textarea></div>` : ''}
+          ${showWhenEditorHtml(actDraftFields, i, 'af')}
           <div><button type="button" class="ghost" data-del-af="${i}">删除</button></div>
           ${ticketScopeHtml(f, i)}
         </div>`
@@ -7735,6 +7808,18 @@
               .split(/[\n,，]/)
               .map((s) => s.trim())
               .filter(Boolean)
+            if (ev && ev.type === 'change') renderActFields()
+          } else if (k === 'showWhenKey') {
+            const key = String(el.value || '').trim()
+            if (!key) actDraftFields[i].showWhen = null
+            else {
+              const prev = actDraftFields[i].showWhen
+              const prevKey = prev && typeof prev === 'object' ? String(prev.key || '').trim() : ''
+              const prevIn = prev && prevKey === key && Array.isArray(prev.in) ? prev.in.slice() : []
+              actDraftFields[i].showWhen = { key, in: prevIn }
+            }
+            renderActFields()
+            return
           } else if (k === 'type') {
             actDraftFields[i].type = el.value
             if ((el.value === 'radio' || el.value === 'checkbox') && !Array.isArray(actDraftFields[i].options)) {
@@ -7749,10 +7834,22 @@
               renderActFields()
               return
             }
+            if (ev && ev.type === 'change' && k === 'key') renderActFields()
           } else actDraftFields[i][k] = el.value
         }
         el.oninput = (ev) => syncField(ev)
         el.onchange = (ev) => syncField(ev)
+      })
+      box.querySelectorAll('[data-af-swopt]').forEach((el) => {
+        el.onchange = () => {
+          const i = Number(el.dataset.afSwopt)
+          if (!actDraftFields[i]) return
+          const raw = actDraftFields[i].showWhen
+          const key = raw && typeof raw === 'object' ? String(raw.key || '').trim() : ''
+          if (!key) return
+          const checked = [...box.querySelectorAll(`[data-af-swopt="${i}"]:checked`)].map((x) => x.value)
+          actDraftFields[i].showWhen = { key, in: checked }
+        }
       })
       box.querySelectorAll('[data-af-sort-bump]').forEach((b) => {
         b.onclick = () => {
@@ -8268,6 +8365,7 @@
         forTicketIds: Array.isArray(f.forTicketIds)
           ? f.forTicketIds.map((x) => String(x))
           : [],
+        showWhen: normalizeShowWhenDraft(f.showWhen || f.show_when),
         sortOrder: Number.isFinite(Number(f.sortOrder)) ? Number(f.sortOrder) : i * 10,
       }))
       {
@@ -8661,6 +8759,7 @@
           <div class="full"><label>占位提示</label><input data-svf="${i}" data-k="placeholder" value="${esc(f.placeholder || '')}" /></div>
           <div class="full"><label>字段说明</label><input data-svf="${i}" data-k="hint" value="${esc(f.hint || '')}" /></div>
           <div class="full" style="${showOpts ? '' : 'display:none'}"><label>选项（逗号分隔）</label><input data-svf="${i}" data-k="options" value="${esc(opts)}" placeholder="男,女" /></div>
+          ${showWhenEditorHtml(svDraftFields, i, 'svf')}
           <div class="full"><button type="button" class="ghost" data-del-svf="${i}">删除字段</button></div>
         </div>`
           })
@@ -8679,6 +8778,18 @@
               .split(/[,，]/)
               .map((x) => x.trim())
               .filter(Boolean)
+            if (ev && ev.type === 'change') renderSvFields()
+          } else if (k === 'showWhenKey') {
+            const key = String(el.value || '').trim()
+            if (!key) svDraftFields[i].showWhen = null
+            else {
+              const prev = svDraftFields[i].showWhen
+              const prevKey = prev && typeof prev === 'object' ? String(prev.key || '').trim() : ''
+              const prevIn = prev && prevKey === key && Array.isArray(prev.in) ? prev.in.slice() : []
+              svDraftFields[i].showWhen = { key, in: prevIn }
+            }
+            renderSvFields()
+            return
           } else if (k === 'type') {
             svDraftFields[i].type = el.value
             if ((el.value === 'radio' || el.value === 'checkbox') && !Array.isArray(svDraftFields[i].options)) {
@@ -8689,11 +8800,24 @@
             svDraftFields[i][k] = el.value
             if (ev && ev.type === 'change' && applySvFieldPreset(svDraftFields[i], k, el.value)) {
               renderSvFields()
+            } else if (ev && ev.type === 'change' && (k === 'key' || k === 'label')) {
+              renderSvFields()
             }
           }
         }
         el.onchange = sync
         el.onblur = sync
+      })
+      box.querySelectorAll('[data-svf-swopt]').forEach((el) => {
+        el.onchange = () => {
+          const i = Number(el.dataset.svfSwopt)
+          if (!svDraftFields[i]) return
+          const raw = svDraftFields[i].showWhen
+          const key = raw && typeof raw === 'object' ? String(raw.key || '').trim() : ''
+          if (!key) return
+          const checked = [...box.querySelectorAll(`[data-svf-swopt="${i}"]:checked`)].map((x) => x.value)
+          svDraftFields[i].showWhen = { key, in: checked }
+        }
       })
       box.querySelectorAll('[data-del-svf]').forEach((b) => {
         b.onclick = () => {
@@ -8838,6 +8962,7 @@
       svDraftFields = (a.formFields || []).map((f, i) => ({
         ...f,
         options: Array.isArray(f.options) ? f.options.slice() : [],
+        showWhen: normalizeShowWhenDraft(f.showWhen || f.show_when),
         sortOrder: Number.isFinite(Number(f.sortOrder)) ? Number(f.sortOrder) : i,
       }))
       renderSvFields()
@@ -8975,7 +9100,10 @@
           const id = Number((document.getElementById('svId') || {}).value || 0)
           const body = {
             title: (document.getElementById('svTitle') || {}).value || '',
-            formFields: svDraftFields,
+            formFields: svDraftFields.map((f) => ({
+              ...f,
+              showWhen: normalizeShowWhenDraft(f.showWhen),
+            })),
           }
           if (!String(body.title).trim()) return toast('请填写标题')
           if (!svDraftFields.length) return toast('请至少添加一个字段')
@@ -9564,7 +9692,10 @@
           contactName: document.getElementById('actContactName').value.trim(),
           contactHint: document.getElementById('actContactHint').value.trim(),
           tickets: actDraftTickets,
-          formFields: actDraftFields,
+          formFields: actDraftFields.map((f) => ({
+            ...f,
+            showWhen: normalizeShowWhenDraft(f.showWhen),
+          })),
           displayPriceMin: (document.getElementById('actDisplayPriceMin') || {}).value,
           displayPriceMax: (document.getElementById('actDisplayPriceMax') || {}).value,
         }

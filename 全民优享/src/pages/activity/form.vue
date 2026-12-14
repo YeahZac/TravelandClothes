@@ -1,7 +1,7 @@
 <template>
   <view class="page" v-if="ready">
     <view v-if="!fields.length" class="empty-tip">本活动无需填写额外信息，确认后提交报名</view>
-    <view v-for="f in fields" :key="f.key" class="field">
+    <view v-for="f in fields" :key="f.key" v-show="isFieldVisible(f)" class="field">
       <view class="lab">
         <text>{{ f.label }}</text>
         <text v-if="f.required" class="req">*</text>
@@ -186,6 +186,29 @@ function joinDateTime(date, time) {
   return `${d} ${t.slice(0, 5)}`
 }
 
+function normalizeShowWhen(raw) {
+  if (raw == null || raw === '' || raw === false) return null
+  let obj = raw
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw)
+    } catch (_) {
+      return null
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null
+  const key = String(obj.key || obj.fieldKey || obj.field_key || '').trim()
+  if (!key) return null
+  let list = []
+  if (Array.isArray(obj.in)) list = obj.in
+  else if (Array.isArray(obj.values)) list = obj.values
+  else if (obj.equals != null && obj.equals !== '') list = [obj.equals]
+  else if (obj.value != null && obj.value !== '') list = [obj.value]
+  list = [...new Set(list.map((x) => String(x == null ? '' : x).trim()).filter(Boolean))]
+  if (!list.length) return null
+  return { key, in: list }
+}
+
 function normalizeFormField(raw) {
   const f = { ...(raw || {}) }
   const key = String(f.key || '').trim()
@@ -200,7 +223,7 @@ function normalizeFormField(raw) {
     type = 'date'
   }
 
-  return { ...f, key, label, type, options }
+  return { ...f, key, label, type, options, showWhen: normalizeShowWhen(f.showWhen || f.show_when) }
 }
 
 const fields = ref([])
@@ -216,8 +239,36 @@ function rangeVal(key) {
   return { start: '', end: '' }
 }
 
+function isFieldVisible(field, visiting = null) {
+  const sw = field && field.showWhen
+  if (!sw || !sw.key) return true
+  const seen = visiting || new Set()
+  const selfKey = String((field && field.key) || '')
+  if (selfKey) {
+    if (seen.has(selfKey)) return true
+    seen.add(selfKey)
+  }
+  const parent = fields.value.find((f) => f && String(f.key || '') === sw.key)
+  if (parent && parent.key !== selfKey && !isFieldVisible(parent, seen)) return false
+  if (parent && String(parent.type || '') !== 'radio') return false
+  const cur = form[sw.key]
+  const curStr = cur == null ? '' : String(cur).trim()
+  if (!curStr) return false
+  return (sw.in || []).map(String).includes(curStr)
+}
+
+function clearHiddenFields() {
+  for (const f of fields.value) {
+    if (isFieldVisible(f)) continue
+    if (f.type === 'checkbox') form[f.key] = []
+    else if (f.type === 'datetimerange') form[f.key] = { start: '', end: '' }
+    else form[f.key] = ''
+  }
+}
+
 function onRadio(key, e) {
   form[key] = (e && e.detail && e.detail.value) || ''
+  clearHiddenFields()
 }
 
 function onCheckbox(key, e) {
@@ -285,7 +336,9 @@ async function submit() {
   }
   busy.value = true
   try {
-    for (const f of fields.value) {
+    clearHiddenFields()
+    const visible = fields.value.filter((f) => isFieldVisible(f))
+    for (const f of visible) {
       if (f.type === 'checkbox') {
         const arr = Array.isArray(form[f.key]) ? form[f.key] : []
         if (f.required && !arr.length) throw new Error(`请选择${f.label}`)
@@ -322,7 +375,7 @@ async function submit() {
       }
     }
     const formOut = {}
-    for (const f of fields.value) {
+    for (const f of visible) {
       if (f.type === 'checkbox') {
         formOut[f.key] = Array.isArray(form[f.key]) ? form[f.key] : []
       } else if (f.type === 'datetimerange') {

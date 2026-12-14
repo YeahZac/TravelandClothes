@@ -146,6 +146,66 @@ function normalizeTemporalValue(type, raw, label, required) {
   return raw
 }
 
+/**
+ * 条件显隐：依赖「某单选字段」选中选项后才显示。
+ * 规范形态：null | { key: string, in: string[] }
+ * - 无 key 或 in 为空 → 始终显示
+ * - 支持链式：父字段自身也受 showWhen 控制时，子字段一并隐藏
+ */
+function normalizeShowWhen(raw) {
+  if (raw == null || raw === '' || raw === false) return null
+  let obj = raw
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw)
+    } catch (_) {
+      return null
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null
+  const key = String(obj.key || obj.fieldKey || obj.field_key || '').trim()
+  if (!key) return null
+  let list = []
+  if (Array.isArray(obj.in)) list = obj.in
+  else if (Array.isArray(obj.values)) list = obj.values
+  else if (obj.equals != null && obj.equals !== '') list = [obj.equals]
+  else if (obj.value != null && obj.value !== '') list = [obj.value]
+  list = [...new Set(list.map((x) => String(x == null ? '' : x).trim()).filter(Boolean))]
+  if (!list.length) return null
+  return { key, in: list }
+}
+
+function isFieldVisible(field, formValues, allFields, visiting = null) {
+  const sw = normalizeShowWhen(field && (field.showWhen || field.show_when))
+  if (!sw) return true
+  const seen = visiting || new Set()
+  const selfKey = String((field && field.key) || '')
+  if (selfKey) {
+    if (seen.has(selfKey)) return true
+    seen.add(selfKey)
+  }
+  const fields = Array.isArray(allFields) ? allFields : []
+  const parent = fields.find((f) => f && String(f.key || '') === sw.key)
+  if (parent && parent.key !== selfKey && !isFieldVisible(parent, formValues, fields, seen)) {
+    return false
+  }
+  if (parent && String(parent.type || '') !== 'radio') {
+    // 仅允许依赖单选；配置错误时视为始终隐藏以免误校验
+    return false
+  }
+  const data = formValues && typeof formValues === 'object' ? formValues : {}
+  const cur = data[sw.key]
+  const curStr = cur == null ? '' : String(cur).trim()
+  if (!curStr) return false
+  return sw.in.map(String).includes(curStr)
+}
+
+/** 过滤当前可见字段（保留原顺序） */
+function visibleFields(fields, formValues) {
+  const list = Array.isArray(fields) ? fields : []
+  return list.filter((f) => isFieldVisible(f, formValues, list))
+}
+
 module.exports = {
   FORM_FIELD_PRESETS,
   FORM_FIELD_TYPES,
@@ -154,4 +214,7 @@ module.exports = {
   normalizeDateTimeMinute,
   parseDateTimeRange,
   normalizeTemporalValue,
+  normalizeShowWhen,
+  isFieldVisible,
+  visibleFields,
 }

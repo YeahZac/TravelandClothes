@@ -10,6 +10,8 @@ const {
   FORM_FIELD_TYPES,
   isValidCnIdCard,
   normalizeTemporalValue,
+  normalizeShowWhen,
+  isFieldVisible,
 } = require('./formFieldPresets')
 
 let schemaReady = false
@@ -99,6 +101,7 @@ function ensureSchema() {
       hint TEXT NOT NULL DEFAULT '',
       placeholder TEXT NOT NULL DEFAULT '',
       options_json TEXT NOT NULL DEFAULT '[]',
+      show_when_json TEXT NOT NULL DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -114,6 +117,15 @@ function ensureSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_survey_sub_sid ON survey_submission(survey_id, id);
   `)
+  try {
+    dbMod.addColumnIfMissing(
+      d,
+      'survey_form_field',
+      'show_when_json',
+      `TEXT`,
+      `TEXT NOT NULL DEFAULT ''`
+    )
+  } catch (_) {}
   schemaReady = true
 }
 
@@ -154,6 +166,7 @@ async function ensureSchemaAsync() {
     hint VARCHAR(255) NOT NULL DEFAULT '',
     placeholder VARCHAR(128) NOT NULL DEFAULT '',
     options_json TEXT,
+    show_when_json TEXT,
     sort_order INT NOT NULL DEFAULT 0,
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,
@@ -168,6 +181,9 @@ async function ensureSchemaAsync() {
     created_at VARCHAR(40) NOT NULL,
     KEY idx_survey_sub_sid (survey_id, id)
   )`)
+  try {
+    await run(`ALTER TABLE survey_form_field ADD COLUMN show_when_json TEXT`)
+  } catch (_) {}
   schemaReady = true
 }
 
@@ -227,6 +243,7 @@ function mapField(row) {
     hint: row.hint || '',
     placeholder: row.placeholder || '',
     options: parseJson(row.options_json, []) || [],
+    showWhen: normalizeShowWhen(parseJson(row.show_when_json, null) || row.show_when_json),
     sortOrder: Number(row.sort_order) || 0,
   }
 }
@@ -304,6 +321,8 @@ function replaceFormFields(surveyId, formFields) {
       throw new Error(`问卷字段「${label}」为单选/多选时请配置选项`)
     }
     const options = JSON.stringify(opts)
+    const showWhen = normalizeShowWhen(f.showWhen || f.show_when)
+    const showWhenJson = showWhen ? JSON.stringify(showWhen) : ''
     const sortRaw = f.sortOrder != null ? f.sortOrder : f.sort_order != null ? f.sort_order : i
     const sortNum = Number(sortRaw)
     const sort = Number.isFinite(sortNum) ? sortNum : i
@@ -312,23 +331,42 @@ function replaceFormFields(surveyId, formFields) {
         .prepare(`SELECT id FROM survey_form_field WHERE id=? AND survey_id=?`)
         .get(fid, surveyId)
       if (exist) {
-        db()
-          .prepare(
-            `UPDATE survey_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, sort_order=?, updated_at=? WHERE id=?`
-          )
-          .run(key, label, fieldType, required, hint, placeholder, options, sort, now, fid)
+        try {
+          db()
+            .prepare(
+              `UPDATE survey_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, show_when_json=?, sort_order=?, updated_at=? WHERE id=?`
+            )
+            .run(key, label, fieldType, required, hint, placeholder, options, showWhenJson, sort, now, fid)
+        } catch (_) {
+          db()
+            .prepare(
+              `UPDATE survey_form_field SET field_key=?, label=?, field_type=?, required=?, hint=?, placeholder=?, options_json=?, sort_order=?, updated_at=? WHERE id=?`
+            )
+            .run(key, label, fieldType, required, hint, placeholder, options, sort, now, fid)
+        }
         keep.push(fid)
         continue
       }
     }
-    const info = db()
-      .prepare(
-        `INSERT INTO survey_form_field
-         (survey_id, field_key, label, field_type, required, hint, placeholder, options_json, sort_order, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`
-      )
-      .run(surveyId, key, label, fieldType, required, hint, placeholder, options, sort, now, now)
-    keep.push(Number(info.lastInsertRowid || info.insertId))
+    try {
+      const info = db()
+        .prepare(
+          `INSERT INTO survey_form_field
+           (survey_id, field_key, label, field_type, required, hint, placeholder, options_json, show_when_json, sort_order, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(surveyId, key, label, fieldType, required, hint, placeholder, options, showWhenJson, sort, now, now)
+      keep.push(Number(info.lastInsertRowid || info.insertId))
+    } catch (_) {
+      const info = db()
+        .prepare(
+          `INSERT INTO survey_form_field
+           (survey_id, field_key, label, field_type, required, hint, placeholder, options_json, sort_order, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(surveyId, key, label, fieldType, required, hint, placeholder, options, sort, now, now)
+      keep.push(Number(info.lastInsertRowid || info.insertId))
+    }
   }
   const all = db().prepare(`SELECT id FROM survey_form_field WHERE survey_id=?`).all(surveyId)
   for (const r of all) {
@@ -489,8 +527,10 @@ function getPublicByToken(token, { bumpView = false } = {}) {
 
 function validateForm(fields, form) {
   const data = form && typeof form === 'object' ? form : {}
+  const allFields = Array.isArray(fields) ? fields : []
+  const visible = allFields.filter((f) => isFieldVisible(f, data, allFields))
   const out = {}
-  for (const f of fields || []) {
+  for (const f of visible) {
     const v = data[f.key]
     if (f.type === 'checkbox') {
       const arr = Array.isArray(v)
@@ -715,6 +755,7 @@ textarea{min-height:88px;resize:vertical}
   var toastEl=document.getElementById('toast');
   function toast(m){toastEl.textContent=m;toastEl.style.display='block';clearTimeout(toastEl._t);toastEl._t=setTimeout(function(){toastEl.style.display='none'},2200)}
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]})}
+  var ALL_FIELDS=[];
   function fieldHtml(f,i){
     var req=f.required?'<span class="req">*</span>':'';
     var hint=f.hint?'<div class="hint">'+esc(f.hint)+'</div>':'';
@@ -737,16 +778,19 @@ textarea{min-height:88px;resize:vertical}
       var step=f.type==='datetime'?' step="60"':'';
       ctl='<input type="'+typ+'" '+common+inputmode+step+' placeholder="'+ph+'"/>';
     }
-    return '<label class="field"><div class="lab">'+esc(f.label)+req+'</div>'+hint+ctl+'</label>';
+    var sw=f.showWhen&&f.showWhen.key?(' data-sw-key="'+esc(f.showWhen.key)+'" data-sw-in="'+esc((f.showWhen.in||[]).join('\\u0001'))+'"'):'';
+    return '<div class="field" data-field-wrap="'+esc(f.key)+'"'+sw+'><div class="lab">'+esc(f.label)+req+'</div>'+hint+ctl+'</div>';
   }
   function normDtLocal(v){
     var s=String(v||'').trim().replace('T',' ');
     var m=s.match(/^(\\d{4}-\\d{2}-\\d{2})[ ](\\d{2}):(\\d{2})/);
     return m ? (m[1]+' '+m[2]+':'+m[3]) : '';
   }
-  function collect(){
+  function collectRaw(){
     var form={};
     app.querySelectorAll('[data-key]').forEach(function(el){
+      var wrap=el.closest('[data-field-wrap]');
+      if(wrap && wrap.style.display==='none') return;
       var k=el.getAttribute('data-key');
       var typ=el.getAttribute('data-type');
       if(typ==='checkbox'){
@@ -771,6 +815,33 @@ textarea{min-height:88px;resize:vertical}
     });
     return form;
   }
+  function isVisible(f, form){
+    var sw=f&&f.showWhen;
+    if(!sw||!sw.key) return true;
+    var parent=ALL_FIELDS.find(function(x){return x&&x.key===sw.key});
+    if(parent && !isVisible(parent, form)) return false;
+    if(parent && parent.type!=='radio') return false;
+    var cur=form[sw.key];
+    var curStr=cur==null?'':String(cur).trim();
+    if(!curStr) return false;
+    return (sw.in||[]).map(String).indexOf(curStr)>=0;
+  }
+  function syncVisibility(){
+    var form=collectRaw();
+    ALL_FIELDS.forEach(function(f){
+      var el=app.querySelector('[data-field-wrap="'+String(f.key).replace(/"/g,'')+'"]');
+      if(!el) return;
+      var on=isVisible(f, form);
+      el.style.display=on?'':'none';
+      if(!on){
+        el.querySelectorAll('input,textarea,select').forEach(function(inp){
+          if(inp.type==='radio'||inp.type==='checkbox') inp.checked=false;
+          else inp.value='';
+        });
+      }
+    });
+  }
+  function collect(){ syncVisibility(); return collectRaw(); }
   function showDone(html){
     app.innerHTML='<div class="card msg ok"><h1>提交成功</h1>'+(html?('<div class="detail">'+html+'</div>'):'<p>感谢您的填写</p>')+'</div>';
   }
@@ -780,8 +851,9 @@ textarea{min-height:88px;resize:vertical}
     var s=data && data.survey;
     if(!s || (j && j.code && j.code!==0)){ app.innerHTML='<div class="card msg err">'+(esc((j&&j.msg)||'问卷不存在或已下架'))+'</div>'; return; }
     document.title=s.title||'调查问卷';
+    ALL_FIELDS=s.formFields||[];
     var cover=s.coverUrl?'<div class="hero"><img src="'+esc(s.coverUrl)+'" alt=""/></div>':'';
-    var fields=(s.formFields||[]).map(fieldHtml).join('');
+    var fields=ALL_FIELDS.map(fieldHtml).join('');
     var closed=!s.open;
     app.innerHTML=cover+'<div class="card"><h1>'+esc(s.title)+'</h1>'
       +(s.submitDeadline?'<div class="meta">截止：'+esc(s.submitDeadline)+'</div>':'')
@@ -791,6 +863,11 @@ textarea{min-height:88px;resize:vertical}
       +(closed?('<div class="msg err">'+(esc(s.closedReason)||'暂不可提交')+'</div>')
         :(fields+'<button class="btn" id="btnSubmit" type="button">提交</button>'))
       +'</div>';
+    syncVisibility();
+    app.addEventListener('change', function(ev){
+      var t=ev.target;
+      if(t && t.getAttribute && t.getAttribute('data-type')==='radio') syncVisibility();
+    });
     var btn=document.getElementById('btnSubmit');
     if(!btn) return;
     btn.onclick=function(){
