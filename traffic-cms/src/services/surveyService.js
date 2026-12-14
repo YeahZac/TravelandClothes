@@ -725,17 +725,20 @@ h1{font-size:22px;line-height:1.35;margin:0 0 8px}
 .meta{font-size:12px;color:var(--sub);margin-bottom:10px}
 .detail,.notice{font-size:14px;line-height:1.7;color:#3d3832;word-break:break-word}
 .notice{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);color:var(--sub);font-size:13px}
-label.field{display:block;margin:0 0 14px}
-label.field .lab{display:flex;align-items:baseline;gap:4px;font-size:14px;font-weight:600;margin-bottom:6px}
-label.field .lab .req{color:var(--accent)}
-label.field .hint{font-size:12px;color:var(--sub);font-weight:400;margin-top:2px}
-input[type=text],input[type=tel],input[type=number],input[type=date],textarea,select{
-  width:100%;padding:12px 12px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff;color:var(--ink)
+.field{display:block;margin:0 0 14px}
+.field .lab{display:flex;align-items:baseline;gap:4px;font-size:14px;font-weight:600;margin-bottom:6px}
+.field .lab .req{color:var(--accent)}
+.field .hint{font-size:12px;color:var(--sub);font-weight:400;margin:2px 0 8px}
+.field .range{display:flex;flex-direction:column;gap:10px}
+input[type=text],input[type=tel],input[type=number],input[type=date],input[type=datetime-local],textarea,select{
+  width:100%;min-height:44px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;font-size:16px;line-height:1.35;background:#fff;color:var(--ink);-webkit-appearance:none;appearance:none
 }
+input[type=date],input[type=datetime-local]{display:block}
+select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%237a736a' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;padding-right:36px}
 textarea{min-height:88px;resize:vertical}
 .opts{display:flex;flex-direction:column;gap:8px}
 .opts label{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;background:#faf8f5}
-.opts input{width:auto}
+.opts input{width:auto;min-height:0;padding:0}
 .btn{display:block;width:100%;padding:14px;border:0;border-radius:12px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:16px;font-weight:700;margin-top:8px}
 .btn:disabled{opacity:.55}
 .msg{text-align:center;padding:28px 12px}
@@ -764,13 +767,14 @@ textarea{min-height:88px;resize:vertical}
     var ctl='';
     if(f.type==='textarea') ctl='<textarea '+common+' placeholder="'+ph+'"></textarea>';
     else if(f.type==='radio'){
-      ctl='<div class="opts">'+(f.options||[]).map(function(o){return '<label><input type="radio" name="f'+i+'" value="'+esc(o)+'" '+common+'/> <span>'+esc(o)+'</span></label>'}).join('')+'</div>';
+      var opts=(f.options||[]).map(function(o){return '<option value="'+esc(o)+'">'+esc(o)+'</option>'}).join('');
+      ctl='<select '+common+'><option value="">'+(ph||'请选择')+'</option>'+opts+'</select>';
     } else if(f.type==='checkbox'){
       ctl='<div class="opts">'+(f.options||[]).map(function(o){return '<label><input type="checkbox" value="'+esc(o)+'" '+common+'/> <span>'+esc(o)+'</span></label>'}).join('')+'</div>';
     } else if(f.type==='datetimerange'){
-      ctl='<div style="display:flex;flex-direction:column;gap:8px">'
-        +'<input type="datetime-local" step="60" '+common+' data-range="start" placeholder="开始"/>'
-        +'<input type="datetime-local" step="60" '+common+' data-range="end" placeholder="结束"/>'
+      ctl='<div class="range">'
+        +'<input type="datetime-local" step="60" '+common+' data-range="start" aria-label="开始时间"/>'
+        +'<input type="datetime-local" step="60" '+common+' data-range="end" aria-label="结束时间"/>'
         +'</div>';
     } else {
       var typ=f.type==='phone'?'tel':(f.type==='number'?'number':(f.type==='date'?'date':(f.type==='datetime'?'datetime-local':'text')));
@@ -800,6 +804,7 @@ textarea{min-height:88px;resize:vertical}
         return;
       }
       if(typ==='radio'){
+        if(el.tagName==='SELECT'){ form[k]=el.value; return; }
         if(el.type==='radio' && el.checked) form[k]=el.value;
         return;
       }
