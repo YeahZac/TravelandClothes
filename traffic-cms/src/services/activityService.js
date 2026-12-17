@@ -122,6 +122,7 @@ function ensureSchema() {
       stock INTEGER NOT NULL DEFAULT 9999,
       status TEXT NOT NULL DEFAULT 'on',
       sort_order INTEGER NOT NULL DEFAULT 0,
+      sales_end_at TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -250,6 +251,7 @@ function ensureSchema() {
     ['ticket_kind', `VARCHAR(16) NOT NULL DEFAULT 'normal'`, `TEXT NOT NULL DEFAULT 'normal'`],
     ['group_min_qty', `INT NOT NULL DEFAULT 1`, `INTEGER NOT NULL DEFAULT 1`],
     ['group_max_qty', `INT NOT NULL DEFAULT 1`, `INTEGER NOT NULL DEFAULT 1`],
+    ['sales_end_at', `VARCHAR(40) NOT NULL DEFAULT ''`, `TEXT NOT NULL DEFAULT ''`],
   ].forEach(([col, my, lite]) => {
     try {
       dbMod.addColumnIfMissing(d, 'activity_ticket', col, my, lite)
@@ -336,6 +338,7 @@ async function ensureSchemaAsync() {
     stock INT NOT NULL DEFAULT 9999,
     status VARCHAR(16) NOT NULL DEFAULT 'on',
     sort_order INT NOT NULL DEFAULT 0,
+    sales_end_at VARCHAR(40) NOT NULL DEFAULT '',
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,
     KEY idx_act_ticket_aid (activity_id)
@@ -435,6 +438,7 @@ async function ensureSchemaAsync() {
     `ticket_kind VARCHAR(16) NOT NULL DEFAULT 'normal'`,
     `group_min_qty INT NOT NULL DEFAULT 1`,
     `group_max_qty INT NOT NULL DEFAULT 1`,
+    `sales_end_at VARCHAR(40) NOT NULL DEFAULT ''`,
   ]) {
     try {
       await run(`ALTER TABLE activity_ticket ADD COLUMN ${col}`)
@@ -679,6 +683,22 @@ function isGroupTicketRow(row) {
   return normalizeTicketKind(row && (row.ticket_kind || row.ticketKind)) === 'group'
 }
 
+/** 票种销售截止：空=不限制；到期后 C 端不展示且下单拒绝 */
+function normalizeSalesEndAt(raw) {
+  return String(raw == null ? '' : raw).trim()
+}
+
+function isTicketSalesEnded(row) {
+  const s = normalizeSalesEndAt(row && (row.sales_end_at != null ? row.sales_end_at : row.salesEndAt))
+  if (!s) return false
+  const dl = Date.parse(s)
+  return Number.isFinite(dl) && Date.now() > dl
+}
+
+function isTicketOnSale(row) {
+  return !isTicketSalesEnded(row)
+}
+
 function mapTicket(row) {
   if (!row) return null
   const kind = normalizeTicketKind(row.ticket_kind)
@@ -700,6 +720,7 @@ function mapTicket(row) {
     isGroup: kind === 'group',
     groupMinQty: kind === 'group' ? minQ : 1,
     groupMaxQty: kind === 'group' ? maxQ : 1,
+    salesEndAt: normalizeSalesEndAt(row.sales_end_at),
   }
 }
 
@@ -879,7 +900,12 @@ function mapActivityListItem(row, { forAdmin = false } = {}) {
 
 function mapActivityDetail(row, { userId = 0, forAdmin = false } = {}) {
   const media = forAdmin ? adminMedia : clientMedia
-  const tickets = ticketsOf(row.id).filter((t) => t.status === 'on')
+  // 运营台保留已截止票种以便改期；C 端隐藏已过销售截止时间的票种
+  const tickets = ticketsOf(row.id).filter((t) => {
+    if (t.status !== 'on') return false
+    if (forAdmin) return true
+    return isTicketOnSale(t)
+  })
   const fields = fieldsOf(row.id)
   const n = regCount(row.id)
   const auto = computeAutoBadge(row, n)
@@ -1369,6 +1395,7 @@ function replaceTickets(activityId, tickets) {
     const status = String(t.status || 'on') === 'off' ? 'off' : 'on'
     const sort = Number(t.sortOrder ?? t.sort_order ?? i) || i
     const kind = normalizeTicketKind(t.ticketKind || t.ticket_kind || (t.isGroup ? 'group' : 'normal'))
+    const salesEndAt = normalizeSalesEndAt(t.salesEndAt != null ? t.salesEndAt : t.sales_end_at)
     let groupMin = Math.max(1, Number(t.groupMinQty ?? t.group_min_qty) || 1)
     let groupMax = Math.max(groupMin, Number(t.groupMaxQty ?? t.group_max_qty) || groupMin)
     if (kind !== 'group') {
@@ -1382,15 +1409,23 @@ function replaceTickets(activityId, tickets) {
         try {
           db()
             .prepare(
-              `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, ticket_kind=?, group_min_qty=?, group_max_qty=?, updated_at=? WHERE id=?`
+              `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, ticket_kind=?, group_min_qty=?, group_max_qty=?, sales_end_at=?, updated_at=? WHERE id=?`
             )
-            .run(name, price, needAudit, auditHint, stock, status, sort, kind, groupMin, groupMax, now, tid)
+            .run(name, price, needAudit, auditHint, stock, status, sort, kind, groupMin, groupMax, salesEndAt, now, tid)
         } catch (_) {
-          db()
-            .prepare(
-              `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, updated_at=? WHERE id=?`
-            )
-            .run(name, price, needAudit, auditHint, stock, status, sort, now, tid)
+          try {
+            db()
+              .prepare(
+                `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, ticket_kind=?, group_min_qty=?, group_max_qty=?, updated_at=? WHERE id=?`
+              )
+              .run(name, price, needAudit, auditHint, stock, status, sort, kind, groupMin, groupMax, now, tid)
+          } catch (__) {
+            db()
+              .prepare(
+                `UPDATE activity_ticket SET name=?, price_yuan=?, need_audit=?, audit_hint=?, stock=?, status=?, sort_order=?, updated_at=? WHERE id=?`
+              )
+              .run(name, price, needAudit, auditHint, stock, status, sort, now, tid)
+          }
         }
         savedId = tid
         keep.push(tid)
@@ -1402,20 +1437,46 @@ function replaceTickets(activityId, tickets) {
       const info = db()
         .prepare(
           `INSERT INTO activity_ticket
-           (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, ticket_kind, group_min_qty, group_max_qty, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+           (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, ticket_kind, group_min_qty, group_max_qty, sales_end_at, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
         )
-        .run(activityId, name, price, needAudit, auditHint, stock, status, sort, kind, groupMin, groupMax, now, now)
+        .run(
+          activityId,
+          name,
+          price,
+          needAudit,
+          auditHint,
+          stock,
+          status,
+          sort,
+          kind,
+          groupMin,
+          groupMax,
+          salesEndAt,
+          now,
+          now
+        )
       savedId = Number(info.lastInsertRowid)
     } catch (_) {
-      const info = db()
-        .prepare(
-          `INSERT INTO activity_ticket
-           (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?)`
-        )
-        .run(activityId, name, price, needAudit, auditHint, stock, status, sort, now, now)
-      savedId = Number(info.lastInsertRowid)
+      try {
+        const info = db()
+          .prepare(
+            `INSERT INTO activity_ticket
+             (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, ticket_kind, group_min_qty, group_max_qty, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+          )
+          .run(activityId, name, price, needAudit, auditHint, stock, status, sort, kind, groupMin, groupMax, now, now)
+        savedId = Number(info.lastInsertRowid)
+      } catch (__) {
+        const info = db()
+          .prepare(
+            `INSERT INTO activity_ticket
+             (activity_id, name, price_yuan, need_audit, audit_hint, stock, status, sort_order, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?)`
+          )
+          .run(activityId, name, price, needAudit, auditHint, stock, status, sort, now, now)
+        savedId = Number(info.lastInsertRowid)
+      }
     }
     keep.push(savedId)
     idByDraftIndex[i] = savedId
@@ -2453,11 +2514,13 @@ function createRegistration(userId, body = {}) {
   if (!ticketIds.length) return { ok: false, msg: '请选择票种' }
   if (mode === 'single' && ticketIds.length > 1) return { ok: false, msg: '本活动票种仅支持单选' }
 
-  const tickets = ticketIds.map((tid) => {
+  const tickets = []
+  for (const tid of ticketIds) {
     const t = db().prepare(`SELECT * FROM activity_ticket WHERE id=? AND activity_id=?`).get(tid, activityId)
-    if (!t || t.status !== 'on') throw new Error('票种不可用')
-    return t
-  })
+    if (!t || t.status !== 'on') return { ok: false, msg: '票种不可用' }
+    if (isTicketSalesEnded(t)) return { ok: false, msg: `「${t.name || '票种'}」已停止销售` }
+    tickets.push(t)
+  }
   const groupTickets = tickets.filter(isGroupTicketRow)
   if (groupTickets.length && tickets.length > 1) {
     return { ok: false, msg: '团购票不可与其他票种同时购买' }

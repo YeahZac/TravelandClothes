@@ -1032,7 +1032,7 @@
         <button class="nav" data-view="staff">账号与权限</button>
       </div>
     </div>
-    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-14-h5-select-date-h</div>
+    <div class="cms-build" id="cmsBuildStamp" title="用于核对云托管是否已吃到最新前端">CMS_UI 2026-12-17-ticket-sales-end</div>
   </aside>
 
   <div class="workspace">
@@ -1680,7 +1680,7 @@
               </div>
               <div class="full act-ticket-block">
                 <h3>票种与价格</h3>
-                <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。团购票填<strong>单价</strong>，总价=单价×数量。支付金额始终按票种单价计算。</p>
+                <p class="hint">每个票种填「价格(元)」：<b>0 = 免费</b>（小程序显示免费、无需微信支付）；&gt;0 则按该价格发起微信支付。团购票填<strong>单价</strong>，总价=单价×数量。支付金额始终按票种单价计算。可选「销售截止时间」：到点后小程序不再展示该票种，服务端亦拒绝购买（留空=不限制）。</p>
                 <div id="actTicketEditor"></div>
                 <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">
                   <button type="button" class="ghost" id="btnActAddTicket">+ 添加票种</button>
@@ -7467,6 +7467,7 @@
             </select>
           </div>
           <div><label>库存数量</label><input data-at="${i}" data-k="stock" type="number" value="${Number(t.stock) || 9999}" /></div>
+          <div class="full"><label>销售截止时间</label><input data-at="${i}" data-k="salesEndAt" type="datetime-local" value="${toLocalInput(t.salesEndAt || '')}" /><p class="hint" style="margin:4px 0 0">留空=不限制；到点后小程序隐藏该票种，且服务端拒绝购买。</p></div>
           ${t.needAudit ? `<div class="full"><label>审核提示（小程序票种下展示）</label><input data-at="${i}" data-k="auditHint" value="${esc(t.auditHint || '订购此票种需要主办方审核')}" placeholder="订购此票种需要主办方审核" /></div>` : ''}
           <div><button type="button" class="ghost" data-del-at="${i}">删除</button></div>
         </div>`
@@ -7482,6 +7483,7 @@
             </select>
           </div>
           <div><label>库存</label><input data-at="${i}" data-k="stock" type="number" value="${Number(t.stock) || 9999}" /></div>
+          <div class="full"><label>销售截止时间</label><input data-at="${i}" data-k="salesEndAt" type="datetime-local" value="${toLocalInput(t.salesEndAt || '')}" /><p class="hint" style="margin:4px 0 0">留空=不限制；到点后小程序隐藏该票种，且服务端拒绝购买。</p></div>
           ${t.needAudit ? `<div class="full"><label>审核提示（小程序票种下展示）</label><input data-at="${i}" data-k="auditHint" value="${esc(t.auditHint || '订购此票种需要主办方审核')}" placeholder="订购此票种需要主办方审核" /></div>` : ''}
           <div><button type="button" class="ghost" data-del-at="${i}">删除</button></div>
         </div>`
@@ -7496,6 +7498,10 @@
             if (!actDraftTickets[i].needAudit) actDraftTickets[i].auditHint = ''
             else if (!actDraftTickets[i].auditHint) actDraftTickets[i].auditHint = '订购此票种需要主办方审核'
             renderActTickets()
+            return
+          }
+          if (k === 'salesEndAt') {
+            actDraftTickets[i].salesEndAt = fromLocalInput(el.value)
             return
           }
           if (k === 'priceYuan' || k === 'stock' || k === 'groupMinQty' || k === 'groupMaxQty') {
@@ -8300,7 +8306,7 @@
         document.getElementById('actOrgFans').value = '0'
         document.getElementById('actServices').value = '代售,有条件退,主办方开票'
         clearActDisplayPrice()
-        actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999, ticketKind: 'normal', groupMinQty: 1, groupMaxQty: 1 }]
+        actDraftTickets = [{ name: '门票', priceYuan: 0, needAudit: false, auditHint: '', stock: 9999, ticketKind: 'normal', groupMinQty: 1, groupMaxQty: 1, salesEndAt: '' }]
         actDraftFields = [
           {
             key: 'name',
@@ -8358,6 +8364,7 @@
         ticketKind: t.ticketKind === 'group' || t.isGroup ? 'group' : 'normal',
         groupMinQty: Math.max(1, Number(t.groupMinQty) || 1),
         groupMaxQty: Math.max(1, Number(t.groupMaxQty) || Number(t.groupMinQty) || 1),
+        salesEndAt: t.salesEndAt || t.sales_end_at || '',
       }))
       actDraftFields = (a.formFields || []).map((f, i) => ({
         ...f,
@@ -9590,6 +9597,7 @@
         ticketKind: 'normal',
         groupMinQty: 1,
         groupMaxQty: 1,
+        salesEndAt: '',
       })
       renderActTickets()
       renderActFields()
@@ -9605,6 +9613,7 @@
         isGroup: true,
         groupMinQty: 2,
         groupMaxQty: 10,
+        salesEndAt: '',
       })
       renderActTickets()
       renderActFields()

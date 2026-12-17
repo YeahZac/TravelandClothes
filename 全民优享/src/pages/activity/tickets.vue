@@ -5,7 +5,7 @@
       <text>该主办方已进行企业实名认证，请放心购买！</text>
     </view>
     <view
-      v-for="t in activity.tickets"
+      v-for="t in saleTickets"
       :key="t.id"
       class="ticket"
       :class="{ on: selected.includes(t.id) }"
@@ -55,6 +55,19 @@ let actId = 0
 
 const mode = computed(() => (activity.value && activity.value.ticketSelectMode) || 'single')
 
+/** 销售截止后不展示；空 salesEndAt = 不限制（服务端也会过滤/拒购） */
+function isTicketOnSale(t) {
+  const s = String((t && t.salesEndAt) || '').trim()
+  if (!s) return true
+  const dl = Date.parse(s)
+  return !(Number.isFinite(dl) && Date.now() > dl)
+}
+
+const saleTickets = computed(() => {
+  const list = (activity.value && activity.value.tickets) || []
+  return list.filter(isTicketOnSale)
+})
+
 function isGroupTicket(t) {
   return !!(t && (t.isGroup || t.ticketKind === 'group'))
 }
@@ -82,9 +95,8 @@ function ticketPriceLabel(t) {
 }
 
 const selectedTicket = computed(() => {
-  if (!activity.value || !selected.value.length) return null
-  const tickets = activity.value.tickets || []
-  return tickets.find((x) => x.id === selected.value[0]) || null
+  if (!selected.value.length) return null
+  return saleTickets.value.find((x) => x.id === selected.value[0]) || null
 })
 
 const qtyBounds = computed(() => {
@@ -107,10 +119,9 @@ const qtyHint = computed(() => {
 })
 
 const payText = computed(() => {
-  if (!activity.value || !selected.value.length) return '免费'
-  const tickets = activity.value.tickets || []
+  if (!selected.value.length) return '免费'
   const unit = selected.value.reduce((s, id) => {
-    const t = tickets.find((x) => x.id === id)
+    const t = saleTickets.value.find((x) => x.id === id)
     return s + (t ? Number(t.priceYuan) || 0 : 0)
   }, 0)
   const total = unit * qty.value
@@ -191,11 +202,13 @@ onLoad(async (q) => {
   try {
     const data = await request(`/api/traffic/v1/activities/${actId}`, { method: 'GET', noCache: true })
     activity.value = data.activity
-    const tickets = (data.activity && data.activity.tickets) || []
+    const tickets = ((data.activity && data.activity.tickets) || []).filter(isTicketOnSale)
     const first = tickets[0]
     if (first) {
       selected.value = [first.id]
       qty.value = isGroupTicket(first) ? groupMin(first) : 1
+    } else {
+      selected.value = []
     }
     // 仅一种普通票：直接进填表；团购票需确认数量，留在本页
     if (tickets.length === 1 && first && first.id && !isGroupTicket(first)) {

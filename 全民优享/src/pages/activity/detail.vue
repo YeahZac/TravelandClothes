@@ -219,9 +219,20 @@ function goOrganizer() {
   uni.navigateTo({ url: `/pages/activity/organizer?id=${oid}` })
 }
 
+function isTicketOnSale(t) {
+  const s = String((t && t.salesEndAt) || '').trim()
+  if (!s) return true
+  const dl = Date.parse(s)
+  return !(Number.isFinite(dl) && Date.now() > dl)
+}
+
 function goRegister() {
   if (!requireAuth(`/pages/activity/detail?id=${actId}`, '请先登录后再报名')) return
-  const tickets = (activity.value && activity.value.tickets) || []
+  const tickets = ((activity.value && activity.value.tickets) || []).filter(isTicketOnSale)
+  if (!tickets.length) {
+    uni.showToast({ title: '暂无可售票种', icon: 'none' })
+    return
+  }
   const only = tickets.length === 1 ? tickets[0] : null
   const onlyIsGroup = !!(only && (only.isGroup || only.ticketKind === 'group'))
   // 仅一种普通票：跳过选票页；团购票需选数量，进入选票页
