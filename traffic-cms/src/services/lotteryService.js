@@ -709,6 +709,7 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
   }
 
   let drawId = 0
+  let stockReserved = false
   const tx = d.transaction(() => {
     const tdb = db()
     if (actionId) {
@@ -721,12 +722,30 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
       const spent = currency.spendEnergy(userId, energyCost, { note: 'lottery' })
       if (!spent.ok) throw new Error(spent.msg || '能量值不足')
     }
+    // 实物先扣 product.stock，再扣奖池件数，避免「中了无货」幽灵中奖
+    if (hit.prize_type === 'physical' && hit.product_id) {
+      const pr = tdb
+        .prepare(`UPDATE product SET stock=stock-1, updated_at=? WHERE id=? AND stock>0`)
+        .run(now(), hit.product_id)
+      if (!pr.changes) {
+        hit = emptyPrizeFallback(tdb.prepare(`SELECT * FROM lottery_prize WHERE status='on'`).all())
+        stockReserved = false
+      } else {
+        stockReserved = true
+      }
+    }
     if (hit.stock > 0) {
       const r = tdb
         .prepare(`UPDATE lottery_prize SET stock=stock-1, updated_at=? WHERE id=? AND stock>0`)
         .run(now(), hit.id)
       if (!r.changes) {
         // 最后一件被并发抽走：本次降级为谢谢参与，不超发
+        if (stockReserved && hit.product_id) {
+          tdb
+            .prepare(`UPDATE product SET stock=stock+1, updated_at=? WHERE id=?`)
+            .run(now(), hit.product_id)
+          stockReserved = false
+        }
         hit = emptyPrizeFallback(tdb.prepare(`SELECT * FROM lottery_prize WHERE status='on'`).all())
       }
     }
@@ -779,6 +798,7 @@ function draw(userId, { actionId = '', poolId = 'default', riskSnap = null, lott
         productId: hit.product_id,
         prizeName: hit.name,
         drawId,
+        stockAlreadyReserved: stockReserved,
       })
       if (created && created.ok) orderNo = created.orderNo || ''
     } catch (e) {
@@ -1007,17 +1027,56 @@ function grantActivityPhysicalClaim({
   const prizeId = `${String(source).slice(0, 24)}:${String(sourceKey || sku).slice(0, 40)}`
   let drawId = 0
   let claim = null
-  const tx = d.transaction(() => {
-    const info = d
-      .prepare(
-        `INSERT INTO lottery_draw (user_id,prize_id,prize_name,cost_cent,created_at,action_id,prize_type,product_id)
-         VALUES (?,?,?,?,?,?,?,?)`
+  let stockReserved = false
+  try {
+    const tx = d.transaction(() => {
+      // 与抽奖共用 action 锁，防并发双发签到/步数实物凭证
+      d.prepare(`INSERT INTO lottery_action_lock (user_id, action_id, created_at) VALUES (?,?,?)`).run(
+        uid,
+        aid,
+        now()
       )
-      .run(uid, prizeId, giftName.slice(0, 120), 0, now(), aid, 'physical', sku)
-    drawId = Number(info.lastInsertRowid || info.insertId || 0)
-    claim = insertClaim(drawId, uid, prizeId, sku)
-  })
-  tx()
+      const prod = d.prepare(`SELECT id, stock, status FROM product WHERE id=?`).get(sku)
+      if (prod && String(prod.status) === 'on') {
+        const pr = d
+          .prepare(`UPDATE product SET stock=stock-1, updated_at=? WHERE id=? AND stock>0`)
+          .run(now(), sku)
+        if (!pr.changes) throw Object.assign(new Error('礼品库存不足'), { code: 'STOCK_SHORT' })
+        stockReserved = true
+      }
+      const info = d
+        .prepare(
+          `INSERT INTO lottery_draw (user_id,prize_id,prize_name,cost_cent,created_at,action_id,prize_type,product_id)
+           VALUES (?,?,?,?,?,?,?,?)`
+        )
+        .run(uid, prizeId, giftName.slice(0, 120), 0, now(), aid, 'physical', sku)
+      drawId = Number(info.lastInsertRowid || info.insertId || 0)
+      claim = insertClaim(drawId, uid, prizeId, sku)
+    })
+    tx()
+  } catch (e) {
+    const dup =
+      e && (e.code === 'ER_DUP_ENTRY' || /UNIQUE|Duplicate|PRIMARY/i.test(String(e.message || '')))
+    if (dup) {
+      const exist2 = d.prepare(`SELECT id FROM lottery_draw WHERE user_id=? AND action_id=?`).get(uid, aid)
+      if (exist2) {
+        const c = d
+          .prepare(`SELECT claim_token, status, order_no FROM lottery_win_claim WHERE draw_id=? AND user_id=?`)
+          .get(exist2.id, uid)
+        return {
+          ok: true,
+          idempotent: true,
+          drawId: exist2.id,
+          claimToken: c && c.status === 'open' ? c.claim_token : '',
+          claimStatus: (c && c.status) || '',
+          orderNo: (c && c.order_no) || '',
+          productId: sku,
+        }
+      }
+    }
+    if (e && e.code === 'STOCK_SHORT') return { ok: false, msg: e.message || '礼品库存不足' }
+    throw e
+  }
   let orderNo = ''
   if (claim && claim.claimId) {
     try {
@@ -1028,6 +1087,7 @@ function grantActivityPhysicalClaim({
         productId: sku,
         prizeName: giftName,
         drawId,
+        stockAlreadyReserved: stockReserved,
       })
       if (created && created.ok) orderNo = created.orderNo || ''
     } catch (e) {
@@ -1379,8 +1439,9 @@ async function drawAsync(userId, opts = {}) {
     if (isEmptyPrize(hit)) hit = emptyPrizeFallback([hit])
 
     let drawId = 0
+    let stockReserved = false
     try {
-      drawId = await dbMod.withTransactionAsync(async ({ query }) => {
+      const txResult = await dbMod.withTransactionAsync(async ({ query }) => {
         if (actionId) {
           await query(
             `INSERT INTO lottery_action_lock (user_id, action_id, created_at) VALUES (?,?,?)`,
@@ -1408,12 +1469,34 @@ async function drawAsync(userId, opts = {}) {
             )
           } catch (_) {}
         }
+        let reserved = false
+        // 实物先扣 product.stock，避免并发超发
+        if (hit.prize_type === 'physical' && hit.product_id) {
+          const [pr] = await query(
+            `UPDATE product SET stock=stock-1, updated_at=? WHERE id=? AND stock>0`,
+            [now(), hit.product_id]
+          )
+          if (!Number((pr && (pr.affectedRows || pr.changes)) || 0)) {
+            const [again] = await query(`SELECT * FROM lottery_prize WHERE status='on'`)
+            hit = emptyPrizeFallback(again || [])
+            reserved = false
+          } else {
+            reserved = true
+          }
+        }
         if (hit.stock > 0) {
           const [r] = await query(
             `UPDATE lottery_prize SET stock=stock-1, updated_at=? WHERE id=? AND stock>0`,
             [now(), hit.id]
           )
           if (!Number((r && (r.affectedRows || r.changes)) || 0)) {
+            if (reserved && hit.product_id) {
+              await query(`UPDATE product SET stock=stock+1, updated_at=? WHERE id=?`, [
+                now(),
+                hit.product_id,
+              ])
+              reserved = false
+            }
             const [again] = await query(`SELECT * FROM lottery_prize WHERE status='on'`)
             hit = emptyPrizeFallback(again || [])
           }
@@ -1466,8 +1549,26 @@ async function drawAsync(userId, opts = {}) {
             hit.product_id || '',
           ]
         )
-        return Number((info && (info.insertId || info.lastInsertRowid)) || 0)
+        return {
+          drawId: Number((info && (info.insertId || info.lastInsertRowid)) || 0),
+          reserved,
+          hitSnapshot: {
+            id: hit.id,
+            name: hit.name,
+            prize_type: hit.prize_type,
+            prize_value: hit.prize_value,
+            product_id: hit.product_id,
+            image_url: hit.image_url,
+            rarity: hit.rarity,
+            stock: hit.stock,
+          },
+        }
       })
+      drawId = txResult.drawId
+      stockReserved = !!txResult.reserved
+      if (txResult.hitSnapshot) {
+        hit = { ...hit, ...txResult.hitSnapshot }
+      }
     } catch (e) {
       if (e && e.code === 'ENERGY_SHORT') {
         return {
@@ -1517,6 +1618,7 @@ async function drawAsync(userId, opts = {}) {
             productId: hit.product_id,
             prizeName: hit.name,
             drawId,
+            stockAlreadyReserved: stockReserved,
           })
         )
         if (created && created.ok) orderNo = created.orderNo || ''

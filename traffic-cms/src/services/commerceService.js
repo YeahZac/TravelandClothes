@@ -483,6 +483,8 @@ function createPendingLotteryOrderFromClaim({
   productId,
   prizeName = '',
   drawId = 0,
+  /** 开奖事务内已扣 product.stock 时传 true，避免二次扣减 / 静默超发单 */
+  stockAlreadyReserved = false,
 } = {}) {
   ensureOrderExtras()
   const d = db()
@@ -525,13 +527,13 @@ function createPendingLotteryOrderFromClaim({
     const fresh = d.prepare(`SELECT * FROM lottery_win_claim WHERE id=? AND status='open'`).get(cid)
     if (!fresh) throw new Error('中奖凭证已使用或失效')
     let stockDeducted = false
-    if (prod) {
-      try {
-        deductStockOrThrow(d, sku, 1, t)
-        stockDeducted = true
-      } catch (_) {
-        stockDeducted = false
-      }
+    if (stockAlreadyReserved) {
+      // 开奖路径已条件扣减；此处只记账，禁止再扣
+      stockDeducted = true
+    } else if (prod) {
+      // 有 SKU 必须扣到库存；扣失败整笔回滚，禁止生成「中奖但无货」幽灵单
+      deductStockOrThrow(d, sku, 1, t)
+      stockDeducted = true
     }
     addrJson.stockDeducted = stockDeducted
     const cols = d.prepare('PRAGMA table_info(redeem_order)').all().map((c) => c.name)

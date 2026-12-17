@@ -1657,6 +1657,44 @@ function mapParticipant(row) {
   }
 }
 
+function findParticipantForCheckin(eventId, openid, userId) {
+  const d = db()
+  let row = openid
+    ? d.prepare(`SELECT * FROM gala_participant WHERE event_id=? AND openid=?`).get(eventId, openid)
+    : null
+  // 无 openid 时曾用 uid:N 占位；用户补上真实 openid 后须合并，避免同人双行上墙
+  if (!row && userId) {
+    row = d
+      .prepare(
+        `SELECT * FROM gala_participant WHERE event_id=? AND user_id=? ORDER BY id ASC LIMIT 1`
+      )
+      .get(eventId, userId)
+  }
+  if (!row && userId) {
+    row = d
+      .prepare(`SELECT * FROM gala_participant WHERE event_id=? AND openid=?`)
+      .get(eventId, `uid:${userId}`)
+  }
+  return row || null
+}
+
+function updateExistingParticipant(old, { nick, avatar, realName, userId, openid }) {
+  // 已签到：只更新资料，不刷新 checked_in_at（避免大屏把复签当成新人）
+  db()
+    .prepare(
+      `UPDATE gala_participant SET nick_name=?, avatar_url=?, real_name=?, user_id=?, openid=? WHERE id=?`
+    )
+    .run(
+      nick,
+      avatar,
+      realName || old.real_name,
+      userId || old.user_id,
+      openid || old.openid,
+      old.id
+    )
+  return mapParticipant(db().prepare(`SELECT * FROM gala_participant WHERE id=?`).get(old.id))
+}
+
 function checkin(eventIdOrCode, user, profile = {}) {
   ensureSchema()
   let ev =
@@ -1680,34 +1718,44 @@ function checkin(eventIdOrCode, user, profile = {}) {
     String(user.openid || profile.openid || '').trim() || (userId ? `uid:${userId}` : '')
   if (!openid) throw new Error('缺少用户标识，请重新登录')
   const now = nowIso()
-  const old = db()
-    .prepare(`SELECT * FROM gala_participant WHERE event_id=? AND openid=?`)
-    .get(ev.id, openid)
+
+  const old = findParticipantForCheckin(ev.id, openid, userId)
   if (old) {
-    db()
-      .prepare(
-        `UPDATE gala_participant SET nick_name=?, avatar_url=?, real_name=?, user_id=?, checked_in_at=? WHERE id=?`
-      )
-      .run(nick, avatar, realName || old.real_name, userId || old.user_id, now, old.id)
     return {
       ok: true,
       already: true,
       event: mapEvent(ev, prizeCountOf(ev.id)),
-      participant: mapParticipant(db().prepare(`SELECT * FROM gala_participant WHERE id=?`).get(old.id)),
+      participant: updateExistingParticipant(old, { nick, avatar, realName, userId, openid }),
     }
   }
-  const info = db()
-    .prepare(
-      `INSERT INTO gala_participant (event_id, user_id, openid, nick_name, avatar_url, real_name, checked_in_at)
-       VALUES (?,?,?,?,?,?,?)`
-    )
-    .run(ev.id, userId, openid, nick, avatar, realName, now)
-  const id = info.lastInsertRowid || info.insertId
-  return {
-    ok: true,
-    already: false,
-    event: mapEvent(ev, prizeCountOf(ev.id)),
-    participant: mapParticipant(db().prepare(`SELECT * FROM gala_participant WHERE id=?`).get(id)),
+
+  try {
+    const info = db()
+      .prepare(
+        `INSERT INTO gala_participant (event_id, user_id, openid, nick_name, avatar_url, real_name, checked_in_at)
+         VALUES (?,?,?,?,?,?,?)`
+      )
+      .run(ev.id, userId, openid, nick, avatar, realName, now)
+    const id = info.lastInsertRowid || info.insertId
+    return {
+      ok: true,
+      already: false,
+      event: mapEvent(ev, prizeCountOf(ev.id)),
+      participant: mapParticipant(db().prepare(`SELECT * FROM gala_participant WHERE id=?`).get(id)),
+    }
+  } catch (e) {
+    // 多端同人并发扫码：UNIQUE(event_id, openid) 撞车 → 幂等复签，禁止 500
+    const dup =
+      e && (e.code === 'ER_DUP_ENTRY' || /UNIQUE|Duplicate|PRIMARY/i.test(String(e.message || '')))
+    if (!dup) throw e
+    const row = findParticipantForCheckin(ev.id, openid, userId)
+    if (!row) throw e
+    return {
+      ok: true,
+      already: true,
+      event: mapEvent(ev, prizeCountOf(ev.id)),
+      participant: updateExistingParticipant(row, { nick, avatar, realName, userId, openid }),
+    }
   }
 }
 
@@ -1892,8 +1940,24 @@ function pickRandom(arr, n) {
   return out
 }
 
+/** 同轮次进程内防双开（MySQL SyncGate 仍可能在 await/deasync 间隙交错） */
+const roundDrawLocks = new Set()
+
 function drawRound(accountId, eventId, roundId, { redraw = false } = {}) {
   ensureSchema()
+  const lockKey = `${Number(eventId)}:${Number(roundId)}`
+  if (roundDrawLocks.has(lockKey)) {
+    throw new Error('本轮开奖处理中，请稍候再试')
+  }
+  roundDrawLocks.add(lockKey)
+  try {
+    return drawRoundLocked(accountId, eventId, roundId, { redraw })
+  } finally {
+    roundDrawLocks.delete(lockKey)
+  }
+}
+
+function drawRoundLocked(accountId, eventId, roundId, { redraw = false } = {}) {
   const ev = assertEventOwner(eventId, accountId)
   assertEventOpen(ev, { forDraw: true })
   const testMode = !!Number(ev.test_mode)
@@ -2051,6 +2115,19 @@ function setScreenMode(accountId, eventId, mode, roundId) {
 
 /* ---------- screen snapshot ---------- */
 
+function participantCount(eventId) {
+  ensureSchema()
+  try {
+    return (
+      Number(
+        db().prepare(`SELECT COUNT(*) AS n FROM gala_participant WHERE event_id=?`).get(eventId).n
+      ) || 0
+    )
+  } catch (_) {
+    return 0
+  }
+}
+
 function screenSnapshot(eventIdOrCode) {
   ensureSchema()
   let ev =
@@ -2064,6 +2141,7 @@ function screenSnapshot(eventIdOrCode) {
   const prizes = listPrizes(ev.id)
   const rounds = listRounds(ev.id)
   const participants = listParticipants(ev.id, { limit: 120 })
+  const checkinCount = participantCount(ev.id)
   const danmaku = listDanmaku(ev.id, { limit: 40 })
   const currentRoundId = Number(ev.current_round_id) || 0
   const currentRound = rounds.find((r) => r.id === currentRoundId) || rounds.find((r) => r.status === 'pending') || rounds[0] || null
@@ -2077,7 +2155,8 @@ function screenSnapshot(eventIdOrCode) {
     danmaku,
     currentRound,
     winners,
-    checkinCount: participants.length,
+    // 人数用 COUNT(*)：上墙列表有 limit，绝不能用 participants.length 冒充全场签到数
+    checkinCount,
     themeMode: event.themeMode,
   }
 }
@@ -2148,6 +2227,7 @@ module.exports = {
   syncRoundsFromPrizes,
   checkin,
   listParticipants,
+  participantCount,
   postDanmaku,
   listDanmaku,
   drawRound,
