@@ -181,6 +181,11 @@ app.use('/soqi', express.static(path.join(ROOT, 'public/soqi')))
 app.get('/soqi', (_req, res) => {
   res.redirect(301, '/soqi/')
 })
+/** 悦生活方案高保真原型（单文件，资源内嵌 data URI） */
+app.use('/sc', express.static(path.join(ROOT, 'public/sc')))
+app.get('/sc', (_req, res) => {
+  res.redirect(301, '/sc/')
+})
 app.get(['/admin', '/admin/'], (_req, res) => {
   res.redirect(301, '/qmyx/')
 })
