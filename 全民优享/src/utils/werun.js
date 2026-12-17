@@ -3,7 +3,29 @@
  * - 真机：申请 scope.werun → getWeRunData
  * - 未授权：明确 needSetting，禁止静默“同步成功”
  * - 开发者工具：getWeRunData 常失败，仅在明确 mock 且调用方允许时返回模拟步数
+ * - 用户关闭/拒绝授权后写入本地 deferred，自动路径不再弹系统授权/设置页；仅「步数同步」强制再问
  */
+
+const WERUN_PROMPT_DEFER_KEY = 'qmyx_werun_prompt_deferred'
+
+export function isWeRunPromptDeferred() {
+  try {
+    return !!uni.getStorageSync(WERUN_PROMPT_DEFER_KEY)
+  } catch (_) {
+    return false
+  }
+}
+
+export function setWeRunPromptDeferred(deferred = true) {
+  try {
+    if (deferred) uni.setStorageSync(WERUN_PROMPT_DEFER_KEY, 1)
+    else uni.removeStorageSync(WERUN_PROMPT_DEFER_KEY)
+  } catch (_) {}
+}
+
+export function clearWeRunPromptDeferred() {
+  setWeRunPromptDeferred(false)
+}
 
 function mockSteps() {
   try {
@@ -35,10 +57,10 @@ function platformHint() {
       }
       return _hintCache
     }
-    _hintCache = { isIOS: false, tip: '请授权微信运动，打开小程序将自动同步步数' }
+    _hintCache = { isIOS: false, tip: '请点「步数同步」授权微信运动' }
     return _hintCache
   } catch (e) {
-    _hintCache = { isIOS: false, tip: '请授权微信运动，打开小程序将自动同步步数' }
+    _hintCache = { isIOS: false, tip: '请点「步数同步」授权微信运动' }
     return _hintCache
   }
 }
@@ -65,15 +87,19 @@ export function openWeRunSetting() {
     uni.openSetting({
       success(res) {
         const granted = !!(res.authSetting && res.authSetting['scope.werun'])
+        if (granted) clearWeRunPromptDeferred()
+        else setWeRunPromptDeferred(true)
         resolve({ ok: granted, granted })
       },
       fail() {
+        setWeRunPromptDeferred(true)
         resolve({ ok: false, granted: false })
       },
     })
     return
     // #endif
     // #ifndef MP-WEIXIN
+    setWeRunPromptDeferred(true)
     resolve({ ok: false, granted: false })
     // #endif
   })
@@ -101,18 +127,33 @@ export function isWeRunGranted() {
 
 /**
  * 申请运动步数权限（首次弹系统授权）
+ * @param {{ force?: boolean }} [opts] force=true 时忽略 deferred，用于「步数同步」显式点击
  */
-export function authorizeWeRun() {
+export function authorizeWeRun(opts = {}) {
+  const force = !!opts.force
   return new Promise((resolve) => {
     // #ifdef MP-WEIXIN
+    if (!force && isWeRunPromptDeferred()) {
+      resolve({
+        ok: false,
+        needSetting: true,
+        deferred: true,
+        msg: '未开启运动步数权限',
+        ...platformHint(),
+      })
+      return
+    }
     uni.getSetting({
       success(setting) {
         const auth = setting.authSetting || {}
         if (auth['scope.werun'] === true) {
+          clearWeRunPromptDeferred()
           resolve({ ok: true, authorized: true, ...platformHint() })
           return
         }
         if (auth['scope.werun'] === false) {
+          // 曾拒绝：authorize 不会再弹，需 openSetting；自动路径勿循环进设置
+          setWeRunPromptDeferred(true)
           resolve({
             ok: false,
             needSetting: true,
@@ -121,13 +162,25 @@ export function authorizeWeRun() {
           })
           return
         }
-        // 未询问过：主动弹授权
+        if (!force && isWeRunPromptDeferred()) {
+          resolve({
+            ok: false,
+            needSetting: true,
+            deferred: true,
+            msg: '未开启运动步数权限',
+            ...platformHint(),
+          })
+          return
+        }
+        // 未询问过：主动弹授权（仅 force 或尚未 deferred）
         uni.authorize({
           scope: 'scope.werun',
           success() {
+            clearWeRunPromptDeferred()
             resolve({ ok: true, authorized: true, ...platformHint() })
           },
           fail() {
+            setWeRunPromptDeferred(true)
             resolve({
               ok: false,
               needSetting: true,
@@ -138,12 +191,23 @@ export function authorizeWeRun() {
         })
       },
       fail() {
+        if (!force && isWeRunPromptDeferred()) {
+          resolve({
+            ok: false,
+            needSetting: true,
+            deferred: true,
+            ...platformHint(),
+          })
+          return
+        }
         uni.authorize({
           scope: 'scope.werun',
           success() {
+            clearWeRunPromptDeferred()
             resolve({ ok: true, authorized: true, ...platformHint() })
           },
           fail() {
+            setWeRunPromptDeferred(true)
             resolve({ ok: false, needSetting: true, ...platformHint() })
           },
         })
@@ -222,22 +286,35 @@ function readWeRunData(hint) {
 
 /**
  * 读取今日步数载荷
- * @param {{ allowMock?: boolean, skipAuthorize?: boolean }} opts
+ * @param {{ allowMock?: boolean, skipAuthorize?: boolean, forceAuthorize?: boolean }} opts
  *   skipAuthorize：自动同步路径只读已授权，不弹系统授权框
+ *   forceAuthorize：显式「步数同步」时强制再申请授权（忽略 deferred）
  */
 export async function getWeRunPayload(opts = {}) {
   const hint = platformHint()
   const allowMock = opts.allowMock === true || (opts.allowMock !== false && isDevtools())
 
   // #ifdef MP-WEIXIN
+  // 自动路径：用户曾关闭/拒绝后不再触达 getWeRunData（部分机型会再弹「开启微信运动」）
+  if (opts.skipAuthorize && !opts.forceAuthorize && isWeRunPromptDeferred()) {
+    return {
+      ok: false,
+      needSetting: true,
+      deferred: true,
+      msg: '未开启运动步数权限',
+      tip: hint.tip,
+      isIOS: hint.isIOS,
+    }
+  }
+
   let auth
-  if (opts.skipAuthorize) {
+  if (opts.skipAuthorize && !opts.forceAuthorize) {
     const granted = await isWeRunGranted()
     auth = granted
       ? { ok: true, authorized: true, ...hint }
       : { ok: false, needSetting: true, msg: '未开启运动步数权限', ...hint }
   } else {
-    auth = await authorizeWeRun()
+    auth = await authorizeWeRun({ force: !!opts.forceAuthorize })
   }
   if (!auth.ok) {
     if (allowMock && isDevtools()) {
@@ -255,6 +332,7 @@ export async function getWeRunPayload(opts = {}) {
     return {
       ok: false,
       needSetting: true,
+      deferred: !!auth.deferred,
       msg: auth.msg || '请开启运动步数权限',
       tip: auth.tip || hint.tip,
       isIOS: !!auth.isIOS,
@@ -262,7 +340,10 @@ export async function getWeRunPayload(opts = {}) {
   }
 
   const data = await readWeRunData(hint)
-  if (data.ok) return data
+  if (data.ok) {
+    clearWeRunPromptDeferred()
+    return data
+  }
 
   if (allowMock && isDevtools()) {
     return {
@@ -275,6 +356,8 @@ export async function getWeRunPayload(opts = {}) {
       isIOS: hint.isIOS,
     }
   }
+
+  if (data.needSetting) setWeRunPromptDeferred(true)
 
   return {
     ok: false,

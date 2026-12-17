@@ -85,7 +85,7 @@
     </view>
 
     <view class="tip yx-muted">
-      登录后自动同步微信运动步数，达标后点领取
+      已授权时自动同步步数；未授权请到首页点「步数同步」，达标后点领取
     </view>
   </view>
 </template>
@@ -183,7 +183,7 @@ const stepsToday = computed(() => stepsState.steps || session.user.stepsToday ||
 
 const stepsHint = computed(() => {
   if (stepsState.claimableEnergy > 0) return '今日步数 · 已达标可领取'
-  if (!stepsState.source) return '今日步数 · 打开小程序自动同步'
+  if (!stepsState.source) return '今日步数 · 首页可点「步数同步」'
   if (stepsState.source === 'werun' || stepsState.source === 'werun_health') {
     return '今日步数 · 已自动同步'
   }

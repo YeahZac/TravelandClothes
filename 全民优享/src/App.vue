@@ -116,7 +116,7 @@ export default {
     // 从后台回前台 / 扫码热启动时也要补跳签到页
     captureGalaFromLaunch(options, { navigate: true })
     ensureShareMenuVisible()
-    // 登录后每次打开 / 回前台：官方链路自动同步微信运动（无手动按钮）
+    // 回前台静默同步（已授权才读；拒绝/关闭后不弹授权，靠首页「步数同步」）
     try {
       if (getTokenSafe() && isLoggedIn()) {
         maybeAutoSyncSteps({
