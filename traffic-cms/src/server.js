@@ -186,6 +186,11 @@ app.use('/sc', express.static(path.join(ROOT, 'public/sc')))
 app.get('/sc', (_req, res) => {
   res.redirect(301, '/sc/')
 })
+/** 美业品牌示意 H5 原型：小程序端 + 管理后台 */
+app.use('/my', express.static(path.join(ROOT, 'public/my')))
+app.get('/my', (_req, res) => {
+  res.redirect(301, '/my/')
+})
 app.get(['/admin', '/admin/'], (_req, res) => {
   res.redirect(301, '/qmyx/')
 })

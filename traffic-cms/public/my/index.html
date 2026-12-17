@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>美业品牌示意 · 小程序高保真原型</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;min-height:100dvh;background:radial-gradient(circle at 12% 8%,rgba(24,198,240,.22),transparent 40%),radial-gradient(circle at 88% 92%,rgba(231,195,107,.18),transparent 42%),linear-gradient(135deg,#0B1E5B 0%,#16368F 55%,#0E5AA8 100%);color:#fff;display:flex;align-items:center;justify-content:center;padding:28px 18px}
+.wrap{width:100%;max-width:860px}
+.top{text-align:center;margin-bottom:34px}
+.logo{width:58px;height:58px;margin:0 auto 16px;border-radius:16px;background:linear-gradient(135deg,var(--c,#18C6F0),#fff);display:flex;align-items:center;justify-content:center;color:#0B1E5B;font-weight:900;font-size:22px;box-shadow:0 10px 30px rgba(0,0,0,.22)}
+h1{font-size:26px;letter-spacing:1px;margin-bottom:8px}
+.top p{font-size:12px;opacity:.78;line-height:1.8}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.card{display:block;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);border-radius:20px;padding:28px 24px;color:#fff;backdrop-filter:blur(10px);transition:.25s;text-decoration:none}
+.card:hover{transform:translateY(-5px);background:rgba(255,255,255,.17);box-shadow:0 18px 44px rgba(0,0,0,.22)}
+.card .ic{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,#18C6F0,#1B5BC4);display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+.card:nth-child(2) .ic{background:linear-gradient(135deg,#E7C36B,#B8892F)}
+.card h2{font-size:18px;margin-bottom:8px}
+.card p{font-size:11px;opacity:.82;line-height:1.8}
+.card .go{display:inline-block;margin-top:16px;font-size:11px;font-weight:800;background:rgba(255,255,255,.18);padding:7px 14px;border-radius:14px}
+.note{margin-top:26px;font-size:10px;opacity:.62;text-align:center;line-height:1.9}
+@media(max-width:640px){.cards{grid-template-columns:1fr}h1{font-size:22px}.card{padding:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="logo">美</div>
+    <h1>美业品牌示意 · 小程序高保真原型</h1>
+    <p>品牌名称为示意占位，人物为 AI 生成虚拟形象，页面与数据均为演示用途</p>
+  </div>
+  <div class="cards">
+    <a class="card" href="mobile.html">
+      <div class="ic">📱</div>
+      <h2>小程序端 H5</h2>
+      <p>首页 / 商城 / 服务 / 创业加盟 / 我的，兼容手机浏览器直接打开，底部菜单固定，内容完整可滚动。</p>
+      <span class="go">打开手机端 ›</span>
+    </a>
+    <a class="card" href="admin.html">
+      <div class="ic">🗂</div>
+      <h2>管理后台</h2>
+      <p> CRM 客户档案、门店与员工、订单发货、财务统计等 14 个板块，桌面与手机浏览器均可查看。</p>
+      <span class="go">打开后台 ›</span>
+    </a>
+  </div>
+  <div class="note">提示：本原型为自包含演示稿，表单提交为模拟提示，不接入真实数据。</div>
+</div>
+</body>
+</html>
