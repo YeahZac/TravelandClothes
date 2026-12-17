@@ -144,6 +144,34 @@
       letter-spacing: 0.08em;
       color: rgba(255, 244, 230, 0.72);
     }
+    .wall-stats {
+      margin-top: 18px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      flex-wrap: wrap;
+    }
+    .wall-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 14px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em;
+      color: oklch(94% 0.03 85);
+      background: oklch(18% 0.05 25 / 0.45);
+      border: 1px solid oklch(84% 0.08 85 / 0.28);
+      backdrop-filter: blur(8px);
+    }
+    .wall-pill.is-backlog {
+      color: oklch(28% 0.06 50);
+      background: oklch(90% 0.08 85 / 0.92);
+      border-color: oklch(78% 0.1 75 / 0.55);
+      font-weight: 600;
+    }
+    .wall-empty {
+      position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%);
+      z-index: 3; text-align: center; pointer-events: none;
+      color: rgba(255, 244, 230, 0.55);
+      font-size: 15px; letter-spacing: 0.12em;
+      transition: opacity 320ms var(--ease-out);
+    }
+    .wall-empty.is-hidden { opacity: 0; }
     .load-banner {
       position: fixed;
       top: 18px;
@@ -483,11 +511,19 @@
     .photo-slot.is-flipping .photo-frame {
       animation: pageFlip 160ms var(--ease-in-out, cubic-bezier(0.77, 0, 0.175, 1));
     }
+    /* 群像滚动：避免每格 rotateX 造成投影机卡顿 */
+    .photo-slot.is-flipping.is-crowd .photo-frame {
+      animation: reelSoft 200ms linear;
+    }
     @keyframes pageFlip {
       0% { transform: rotateX(0deg); }
       46% { transform: rotateX(-90deg); opacity: 0.55; }
       54% { transform: rotateX(90deg); opacity: 0.55; }
       100% { transform: rotateX(0deg); opacity: 1; }
+    }
+    @keyframes reelSoft {
+      from { transform: translateY(16%); opacity: 0.4; }
+      to   { transform: none; opacity: 1; }
     }
     .photo-name {
       max-width: 100%;
@@ -632,6 +668,7 @@
       .fw { animation-duration: 12s !important; }
       .crystal { animation: crystalBreathe 14s ease-in-out infinite !important; }
       .photo-slot.is-flipping .photo-frame,
+      .photo-slot.is-flipping.is-crowd .photo-frame,
       .photo-slot.is-result.reveal-in .photo-frame {
         animation: none !important;
         opacity: 1 !important;
@@ -646,7 +683,7 @@
 </head>
 <body>
   <div id="loadBanner" class="load-banner" role="status"></div>
-  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-03-board-cadence-v1</div>
+  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-17-wall-queue-v2</div>
   <div id="app" class="mode-checkin">
     <div class="fx-fireworks" aria-hidden="true">
       <span class="fw fw1"></span>
@@ -670,12 +707,17 @@
         <span class="kicker" id="checkinKicker">签到墙</span>
         <h1 id="checkinTitle">扫码签到送祝福</h1>
         <p class="sub" id="checkinSub">微信扫码，祝福上墙</p>
+        <div class="wall-stats" id="wallStats" aria-live="polite">
+          <span class="wall-pill" id="checkinCountPill">已签到 0 人</span>
+          <span class="wall-pill is-backlog hidden" id="wallBacklogPill">上墙排队 0</span>
+        </div>
       </div>
       <div class="qr-box">
         <img id="qrImg" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" alt="签到小程序码" />
         <div class="t" id="qrHint">微信扫码参与本场</div>
         <div class="code" id="codeLabel"></div>
       </div>
+      <div class="wall-empty" id="wallEmpty">等待嘉宾扫码签到</div>
       <div class="lantern-stage" id="lanternStage"></div>
     </div>
 
@@ -773,12 +815,20 @@
     /** 开奖滚动中：点「停止抽奖」揭晓 */
     let pendingWinners = null
     let stopDrawResolvers = []
+    let lastResultDomSig = ''
+    let pollBusy = false
+    let pollQueued = false
     /** 速度倍率：越小越慢（时长 = 基准 / factor） */
     const LANTERN_SPEED = 0.75
     const DM_SPEED = 0.65
+    const LANTERN_LANES = 8
+    const DM_LANES = 9
     /** 同人冷却：飘出后多久才允许再上屏 */
     const lanternCooldownUntil = new Map()
     const dmPersonCooldownUntil = new Map()
+    /** 灯笼/弹幕车道占用到何时（防叠影） */
+    const lanternLaneUntil = new Array(LANTERN_LANES).fill(0)
+    const dmLaneUntil = new Array(DM_LANES).fill(0)
 
     function authHeaders() {
       const h = {}
@@ -787,64 +837,115 @@
     }
 
     /**
-     * 公平轮播队列：优先最新未播；否则在本轮未播过的里随机，保证每人至少播过一遍后再重置。
+     * 上墙显示队列：
+     * - pending：尚未首播（灯笼 newest-first；祝福 FIFO），失败 defer 到队尾，不静默丢
+     * - ambient：已首播后的循环池，随机轮转
      */
-    function createFairCarousel(keyFn) {
+    function createDisplayQueue(keyFn, { pendingOrder = 'newest' } = {}) {
       const byKey = new Map()
-      const unseen = new Set()
+      const pending = []
+      const pendingSet = new Set()
+      const ambient = []
+      const ambientSet = new Set()
       const roundBag = new Set()
       return {
-        sync(list) {
+        sync(list, { dropMissing = false } = {}) {
           const incoming = list || []
           const seen = new Set()
+          const fresh = []
           incoming.forEach((item) => {
             const k = keyFn(item)
             if (k == null || k === '') return
             seen.add(k)
             const prev = byKey.get(k)
             byKey.set(k, item)
-            if (!prev) unseen.add(k)
+            if (!prev && !ambientSet.has(k) && !pendingSet.has(k)) fresh.push(k)
           })
-          // 不删旧人：签到墙要能循环历史嘉宾；弹幕同理保留已见过的条目
+          if (pendingOrder === 'fifo') {
+            fresh.sort((a, b) => (Number(byKey.get(a)._rank) || 0) - (Number(byKey.get(b)._rank) || 0))
+          } else {
+            fresh.sort((a, b) => (Number(byKey.get(b)._rank) || 0) - (Number(byKey.get(a)._rank) || 0))
+          }
+          fresh.forEach((k) => {
+            pending.push(k)
+            pendingSet.add(k)
+          })
+          if (dropMissing) {
+            ;[...byKey.keys()].forEach((k) => {
+              if (seen.has(k)) return
+              byKey.delete(k)
+              if (pendingSet.has(k)) {
+                pendingSet.delete(k)
+                const i = pending.indexOf(k)
+                if (i >= 0) pending.splice(i, 1)
+              }
+              if (ambientSet.has(k)) {
+                ambientSet.delete(k)
+                const i = ambient.indexOf(k)
+                if (i >= 0) ambient.splice(i, 1)
+              }
+              roundBag.delete(k)
+            })
+          }
         },
         size() { return byKey.size },
-        next() {
-          if (!byKey.size) return null
-          if (unseen.size) {
-            let best = null
-            let bestRank = -Infinity
-            unseen.forEach((k) => {
-              const item = byKey.get(k)
-              const rank = Number(item && (item.id || item._rank)) || 0
-              if (rank >= bestRank) { bestRank = rank; best = k }
-            })
-            if (best == null) best = [...unseen][0]
-            unseen.delete(best)
-            roundBag.add(best)
-            return byKey.get(best)
+        pendingCount() { return pending.length },
+        peekNext(skipKeys) {
+          const skip = skipKeys || new Set()
+          for (let i = 0; i < pending.length; i++) {
+            const k = pending[i]
+            if (!byKey.has(k)) {
+              pending.splice(i, 1)
+              pendingSet.delete(k)
+              i -= 1
+              continue
+            }
+            if (skip.has(k)) continue
+            return { key: k, item: byKey.get(k), first: true }
           }
-          const keys = [...byKey.keys()]
-          let pool = keys.filter((k) => !roundBag.has(k))
+          if (!ambient.length) return null
+          let pool = ambient.filter((k) => !roundSeen.has(k) && byKey.has(k) && !skip.has(k))
           if (!pool.length) {
-            roundBag.clear()
-            pool = keys.slice()
+            roundSeen.clear()
+            pool = ambient.filter((k) => byKey.has(k) && !skip.has(k))
           }
-          const pick = pool[Math.floor(Math.random() * pool.length)]
-          roundBag.add(pick)
-          return byKey.get(pick)
+          if (!pool.length) return null
+          const k = pool[Math.floor(Math.random() * pool.length)]
+          return { key: k, item: byKey.get(k), first: false }
+        },
+        commit(key) {
+          if (!key || !byKey.has(key)) return
+          if (pendingSet.has(key)) {
+            pendingSet.delete(key)
+            const i = pending.indexOf(key)
+            if (i >= 0) pending.splice(i, 1)
+          }
+          if (!ambientSet.has(key)) {
+            ambientSet.add(key)
+            ambient.push(key)
+          }
+          roundSeen.add(key)
+        },
+        /** 首播暂不能上屏（冷却/同屏）：转到队尾，不丢、不堵死队首 */
+        defer(key) {
+          if (!key || !pendingSet.has(key)) return
+          const i = pending.indexOf(key)
+          if (i < 0) return
+          pending.splice(i, 1)
+          pending.push(key)
         },
       }
     }
 
     const lanternKeyOf = (p) => String((p && (p.id || p.openid || p.nickName)) || '')
-    const lanternQueue = createFairCarousel(lanternKeyOf)
-    const danmakuQueue = createFairCarousel((d) => String(d.id))
+    const danmakuKeyOf = (d) => String((d && d.id) || '')
+    const lanternQueue = createDisplayQueue(lanternKeyOf, { pendingOrder: 'newest' })
+    const danmakuQueue = createDisplayQueue(danmakuKeyOf, { pendingOrder: 'fifo' })
     let lanternTimer = null
     let danmakuTimer = null
     let lanternInFlight = 0
     let danmakuInFlight = 0
     let animBudgetSig = ''
-    let dmLane = 0
     /** 屏上每人灯笼数量 */
     const lanternOnScreen = new Map()
     /** 屏上已出现的「同人同文」弹幕，避免重复飘 */
@@ -861,16 +962,37 @@
     }
 
     function dmPersonKey(d) {
-      return String((d && (d.participantId || d.nickName || d.id)) || '').trim()
+      const pid = Number(d && d.participantId) || 0
+      if (pid) return 'p' + pid
+      return String((d && (d.nickName || d.id)) || '').trim()
+    }
+
+    function pickLane(untilArr, holdMs) {
+      const now = Date.now()
+      let best = 0
+      let bestAt = Infinity
+      for (let i = 0; i < untilArr.length; i++) {
+        const t = Number(untilArr[i]) || 0
+        if (t <= now) {
+          untilArr[i] = now + holdMs
+          return i
+        }
+        if (t < bestAt) {
+          bestAt = t
+          best = i
+        }
+      }
+      untilArr[best] = Math.max(bestAt, now) + holdMs
+      return best
     }
 
     /**
      * 按签到人数自适应密度：
      * - 人少：慢发、同屏更少、同人严格 1 盏，冷却更长
-     * - 人多：略加密但仍控峰值，避免刷屏感
+     * - 人多：略加密但仍控峰值，避免刷屏感（百人级靠排队 + 计数，不靠狂丢）
      */
     function animBudget() {
-      const n = Math.max(lanternQueue.size(), 0)
+      const n = Math.max(Number(snap && snap.checkinCount) || lanternQueue.size(), 0)
       if (n <= 1) {
         return { maxLanterns: 1, perPerson: 1, lanternMs: 4500, maxDm: 2, dmPerPerson: 1, dmMs: 5200, cooldown: 16000 }
       }
@@ -878,12 +1000,15 @@
         return { maxLanterns: Math.min(3, n), perPerson: 1, lanternMs: 3000, maxDm: 4, dmPerPerson: 1, dmMs: 3800, cooldown: 12000 }
       }
       if (n <= 20) {
-        return { maxLanterns: 5, perPerson: 1, lanternMs: 2000, maxDm: 6, dmPerPerson: 1, dmMs: 3000, cooldown: 9000 }
+        return { maxLanterns: 5, perPerson: 1, lanternMs: 2000, maxDm: 5, dmPerPerson: 1, dmMs: 3000, cooldown: 9000 }
       }
       if (n <= 60) {
-        return { maxLanterns: 7, perPerson: 1, lanternMs: 1600, maxDm: 8, dmPerPerson: 1, dmMs: 2400, cooldown: 7000 }
+        return { maxLanterns: 6, perPerson: 1, lanternMs: 1700, maxDm: 6, dmPerPerson: 1, dmMs: 2600, cooldown: 7500 }
       }
-      return { maxLanterns: 8, perPerson: 1, lanternMs: 1400, maxDm: 10, dmPerPerson: 1, dmMs: 2000, cooldown: 5500 }
+      if (n <= 150) {
+        return { maxLanterns: 7, perPerson: 1, lanternMs: 1500, maxDm: 7, dmPerPerson: 1, dmMs: 2300, cooldown: 6500 }
+      }
+      return { maxLanterns: 8, perPerson: 1, lanternMs: 1400, maxDm: 8, dmPerPerson: 1, dmMs: 2100, cooldown: 5500 }
     }
 
     function inCooldown(map, key) {
@@ -1063,7 +1188,26 @@
       if (el) el.textContent = '扫码签到送祝福'
       if (sub) sub.textContent = '微信扫码，祝福上墙'
       document.getElementById('codeLabel').textContent = '场次 ' + ((snap.event && snap.event.code) || code)
+      updateWallStats()
       ensureQr()
+    }
+
+    function updateWallStats() {
+      const count = Number((snap && snap.checkinCount) || ((snap && snap.participants) || []).length || 0)
+      const pill = document.getElementById('checkinCountPill')
+      if (pill) pill.textContent = '已签到 ' + count + ' 人'
+      const backlog = lanternQueue.pendingCount() + danmakuQueue.pendingCount()
+      const back = document.getElementById('wallBacklogPill')
+      if (back) {
+        if (backlog > 0) {
+          back.textContent = '上墙排队 ' + backlog
+          back.classList.remove('hidden')
+        } else {
+          back.classList.add('hidden')
+        }
+      }
+      const empty = document.getElementById('wallEmpty')
+      if (empty) empty.classList.toggle('is-hidden', count > 0)
     }
 
     async function ensureQr(force) {
@@ -1108,22 +1252,23 @@
       }
     }
 
-    function spawnLantern(p) {
+    function spawnLantern(p, key) {
       if (!p) return false
-      const key = lanternKeyOf(p)
-      if (!key) return false
+      const personKey = key || lanternKeyOf(p)
+      if (!personKey) return false
       const budget = animBudget()
-      const onScreen = Number(lanternOnScreen.get(key) || 0)
+      const onScreen = Number(lanternOnScreen.get(personKey) || 0)
       if (onScreen >= budget.perPerson) return false
-      if (inCooldown(lanternCooldownUntil, key)) return false
+      if (inCooldown(lanternCooldownUntil, personKey)) return false
       const stage = document.getElementById('lanternStage')
       if (!stage) return false
       lanternInFlight += 1
-      lanternOnScreen.set(key, onScreen + 1)
+      lanternOnScreen.set(personKey, onScreen + 1)
       const el = document.createElement('div')
       el.className = 'lantern'
-      el.dataset.person = key
-      const left = 4 + Math.random() * 82
+      el.dataset.person = personKey
+      const lane = pickLane(lanternLaneUntil, 2200)
+      const left = 5 + (lane / Math.max(1, LANTERN_LANES - 1)) * 78 + (Math.random() * 3 - 1.5)
       const dur = (11 + Math.random() * 5) / LANTERN_SPEED
       el.style.left = left + '%'
       el.style.animationDuration = dur.toFixed(2) + 's'
@@ -1135,10 +1280,11 @@
       el.addEventListener('animationend', () => {
         el.remove()
         lanternInFlight = Math.max(0, lanternInFlight - 1)
-        const leftN = Math.max(0, Number(lanternOnScreen.get(key) || 1) - 1)
-        if (leftN) lanternOnScreen.set(key, leftN)
-        else lanternOnScreen.delete(key)
-        markCooldown(lanternCooldownUntil, key, animBudget().cooldown)
+        const leftN = Math.max(0, Number(lanternOnScreen.get(personKey) || 1) - 1)
+        if (leftN) lanternOnScreen.set(personKey, leftN)
+        else lanternOnScreen.delete(personKey)
+        markCooldown(lanternCooldownUntil, personKey, animBudget().cooldown)
+        updateWallStats()
       })
       return true
     }
@@ -1157,10 +1303,10 @@
       dmOnScreen.add(fp)
       if (personKey) dmPersonOnScreen.set(personKey, Number(dmPersonOnScreen.get(personKey) || 0) + 1)
       danmakuInFlight += 1
-      dmLane = (dmLane + 1) % 9
+      const lane = pickLane(dmLaneUntil, 2800)
       const el = document.createElement('div')
       el.className = 'dm'
-      el.style.top = (12 + dmLane * 8) + 'vh'
+      el.style.top = (12 + lane * 8) + 'vh'
       const dur = (15 + Math.random() * 6) / DM_SPEED
       el.style.animationDuration = dur.toFixed(2) + 's'
       const name = d.nickName || '嘉宾'
@@ -1177,6 +1323,7 @@
           markCooldown(dmPersonCooldownUntil, personKey, animBudget().cooldown)
         }
         danmakuInFlight = Math.max(0, danmakuInFlight - 1)
+        updateWallStats()
       })
       return true
     }
@@ -1186,12 +1333,18 @@
       const budget = animBudget()
       if (lanternInFlight >= budget.maxLanterns) return
       if (!lanternQueue.size()) return
-      // 最多尝试一轮队列：冷却中 / 同人已在屏则跳过
-      const tries = Math.max(1, lanternQueue.size())
+      const tried = new Set()
+      const tries = Math.max(1, Math.min(12, lanternQueue.size()))
       for (let i = 0; i < tries; i++) {
-        const next = lanternQueue.next()
+        const next = lanternQueue.peekNext(tried)
         if (!next) return
-        if (spawnLantern(next)) return
+        tried.add(next.key)
+        if (spawnLantern(next.item, next.key)) {
+          lanternQueue.commit(next.key)
+          updateWallStats()
+          return
+        }
+        if (next.first) lanternQueue.defer(next.key)
       }
     }
 
@@ -1200,11 +1353,18 @@
       const budget = animBudget()
       if (danmakuInFlight >= budget.maxDm) return
       if (!danmakuQueue.size()) return
-      const tries = Math.max(1, danmakuQueue.size())
+      const tried = new Set()
+      const tries = Math.max(1, Math.min(16, danmakuQueue.size()))
       for (let i = 0; i < tries; i++) {
-        const next = danmakuQueue.next()
+        const next = danmakuQueue.peekNext(tried)
         if (!next) return
-        if (spawnDanmaku(next)) return
+        tried.add(next.key)
+        if (spawnDanmaku(next.item)) {
+          danmakuQueue.commit(next.key)
+          updateWallStats()
+          return
+        }
+        if (next.first) danmakuQueue.defer(next.key)
       }
     }
 
@@ -1228,7 +1388,7 @@
 
     function syncAnimPools() {
       const parts = (snap && snap.participants) || []
-      // 新签到优先：给较新的更高 _rank（列表通常新→旧，反转序号）
+      // 新签到优先：id 越大越新
       const rankedParts = parts.map((p, i) => ({
         ...p,
         _rank: Number(p.id) || (parts.length - i),
@@ -1236,12 +1396,17 @@
       lanternQueue.sync(rankedParts)
 
       const dms = (snap && snap.danmaku) || []
-      danmakuQueue.sync(dms.map((d) => ({ ...d, _rank: Number(d.id) || 0 })))
-      // 签到也可作为弹幕素材，保证无人发弹幕时仍有飘屏
-      if (!dms.length && rankedParts.length) {
+      if (dms.length) {
+        // 真实祝福：FIFO 首播；丢弃旧的合成「已签到」占位，避免冲淡祝福
+        danmakuQueue.sync(
+          dms.map((d) => ({ ...d, _rank: Number(d.id) || 0 })),
+          { dropMissing: true }
+        )
+      } else if (rankedParts.length) {
         danmakuQueue.sync(
           rankedParts.map((p) => ({
             id: 'p' + p.id,
+            participantId: p.id,
             nickName: p.nickName,
             avatarUrl: p.avatarUrl,
             content: (p.realName ? p.realName + ' · ' : '') + '已签到上墙',
@@ -1249,6 +1414,7 @@
           }))
         )
       }
+      updateWallStats()
       ensureAnimLoops()
     }
 
@@ -1351,9 +1517,11 @@
       }
       if (rollTimer) return
       const tick = () => {
-        if (usesCrowd(currentRound())) renderCrowd(true, [])
+        const isCrowd = usesCrowd(currentRound())
+        if (isCrowd) renderCrowd(true, [])
         else renderBlueSlots([], true)
-        rollTimer = setTimeout(tick, 170)
+        // 群像格多：放慢 tick，减轻投影机整页重绘抖动
+        rollTimer = setTimeout(tick, isCrowd ? 280 : 170)
       }
       tick()
     }
@@ -1395,10 +1563,11 @@
     }
 
     /** 竖版圆角照片卡：滚动翻页 / 揭晓结果共用 */
-    function photoSlotHtml(person, { flipping = false, reveal = false } = {}) {
+    function photoSlotHtml(person, { flipping = false, reveal = false, crowd = false } = {}) {
       const cls = [
         'photo-slot',
         flipping ? 'is-flipping' : '',
+        flipping && crowd ? 'is-crowd' : '',
         reveal ? 'is-result reveal-in' : (!flipping ? 'is-result' : ''),
       ].filter(Boolean).join(' ')
       return `<div class="${cls}">
@@ -1407,6 +1576,13 @@
         </div>
         ${nameBlockHtml(person, flipping ? '抽取中' : '')}
       </div>`
+    }
+
+    function resultDomSig(list) {
+      return (list || [])
+        .filter((w) => !w.voided)
+        .map((w) => [w.winId, w.avatarUrl, displayName(w), w.nickName || ''].join('~'))
+        .join('|')
     }
 
     function awardTitleOf(round) {
@@ -1601,7 +1777,7 @@
       for (let i = 0; i < n; i++) {
         if (spinningNow && pool.length) {
           const p = pool[(rollCursor + i) % pool.length] || {}
-          cells.push(photoSlotHtml(p, { flipping: true }))
+          cells.push(photoSlotHtml(p, { flipping: true, crowd: true }))
         } else {
           cells.push(
             `<div class="crowd-cell"><img class="box-art" src="./assets/box-closed.png" alt="" /></div>`
@@ -1617,6 +1793,7 @@
       stopAvatarRoll()
       setDrawButton('idle')
       markCtrl('draw')
+      lastResultDomSig = ''
       const crowd = usesCrowd(currentRound())
       setMode(crowd ? 'dark' : 'blue')
       if (crowd) renderCrowd(false, [])
@@ -1631,17 +1808,26 @@
       el.classList.add('stage-in')
     }
 
-    function showResult(winners) {
+    function showResult(winners, opts) {
       stopAvatarRoll()
       setDrawButton('idle')
       markCtrl('result')
       const list = (winners || []).filter((w) => !w.voided)
+      const animate = !!(opts && opts.reveal)
+      const sig = resultDomSig(list)
+      // 轮询刷新：同一结果不重播揭晓动画、不整页重绘（避免每 2s 闪一次）
+      if (!animate && sig && sig === lastResultDomSig) {
+        const app = document.getElementById('app')
+        const onResult = app && (app.classList.contains('mode-blue') || app.classList.contains('mode-dark'))
+        if (onResult && !app.classList.contains('mode-board')) return
+      }
+      lastResultDomSig = sig
       if (usesCrowd(currentRound(), list)) {
         setMode('dark')
-        renderCrowd(false, list, { reveal: true })
+        renderCrowd(false, list, { reveal: animate })
       } else {
         setMode('blue')
-        renderBlueSlots(list, false, { reveal: true })
+        renderBlueSlots(list, false, { reveal: animate })
       }
     }
 
@@ -1659,7 +1845,8 @@
       spinning = false
       pendingWinners = null
       setDrawButton('idle')
-      showResult(winners)
+      lastResultDomSig = ''
+      showResult(winners, { reveal: true })
       const round = currentRound()
       try {
         await setScreenMode('result', round && round.id)
@@ -1679,7 +1866,8 @@
       const picked = winnersForSelected()
       presentedKey = winnerKey(picked)
       holdStandby = !picked.length
-      if (picked.length) showResult(picked)
+      lastResultDomSig = ''
+      if (picked.length) showResult(picked, { reveal: false })
       else showStandby()
     }
 
@@ -1723,7 +1911,7 @@
         return
       }
       presentedKey = key
-      showResult(picked)
+      showResult(picked, { reveal: false })
     }
 
     async function setScreenMode(mode, roundId) {
@@ -1773,7 +1961,8 @@
         await stopPromise
         await fetchSnap()
         presentedKey = winnerKey(winners)
-        showResult(winners)
+        lastResultDomSig = ''
+        showResult(winners, { reveal: true })
         await setScreenMode('result', round.id)
       } catch (e) {
         stopAvatarRoll()
@@ -1847,6 +2036,12 @@
     }
 
     async function loop() {
+      // 慢网/重绘时合并轮询，避免重叠 fetch 互相打断揭晓态
+      if (pollBusy) {
+        pollQueued = true
+        return
+      }
+      pollBusy = true
       try {
         await fetchSnap()
         setLoadBanner('')
@@ -1863,6 +2058,12 @@
         document.getElementById('checkinTitle').textContent = '扫码签到送祝福'
         document.getElementById('checkinSub').textContent = '大屏暂时连不上，请从主办台重新打开'
         setLoadBanner('大屏数据未取到：' + reason + ' · 场次 ' + code + ' · API ' + API)
+      } finally {
+        pollBusy = false
+        if (pollQueued) {
+          pollQueued = false
+          setTimeout(loop, 120)
+        }
       }
     }
 

@@ -1821,6 +1821,7 @@ function listDanmaku(eventId, { afterId = 0, limit = 50 } = {}) {
         .reverse()
   return rows.map((r) => ({
     id: r.id,
+    participantId: Number(r.participant_id) || 0,
     nickName: r.nick_name,
     avatarUrl: absMedia(r.avatar_url),
     content: r.content,
@@ -2140,9 +2141,10 @@ function screenSnapshot(eventIdOrCode) {
   const event = mapEvent(ev, prizeCountOf(ev.id))
   const prizes = listPrizes(ev.id)
   const rounds = listRounds(ev.id)
-  const participants = listParticipants(ev.id, { limit: 120 })
+  // 大屏滚动池略放大：高并发场次仍有多样头像，同时限制单次 payload
+  const participants = listParticipants(ev.id, { limit: 200 })
   const checkinCount = participantCount(ev.id)
-  const danmaku = listDanmaku(ev.id, { limit: 40 })
+  const danmaku = listDanmaku(ev.id, { limit: 80 })
   const currentRoundId = Number(ev.current_round_id) || 0
   const currentRound = rounds.find((r) => r.id === currentRoundId) || rounds.find((r) => r.status === 'pending') || rounds[0] || null
   // 全场未作废中奖：大屏按 selectedRoundId 过滤，避免切奖项只看到当前 round 空名单
