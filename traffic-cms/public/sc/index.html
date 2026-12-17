@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=5, user-scalable=yes">
-<meta name="sc-stamp" content="sc-mobile-20261217">
+<meta name="sc-stamp" content="sc-plays-20261217">
 <title>悦生活商城 · 全案交互原型（单文件版）</title>
 <style>
 /* 悦生活小程序 HTML 高保真原型 */
@@ -114,6 +114,35 @@ button, input, select, textarea { font-family: inherit; }
 .h-ebadge { position: absolute; top: -5px; right: -9px; background: #E8394A; color: #fff; font-size: 8px; padding: 1.5px 4px; border-radius: 7px; white-space: nowrap; }
 .h-etitle { font-size: 10.5px; font-weight: 700; margin-top: 6px; white-space: nowrap; }
 .h-edesc { font-size: 9px; color: #A79A95; margin-top: 1px; white-space: nowrap; }
+
+/* ---- 首页玩法：拼团 / 秒杀 / 步数 ---- */
+.h-plays { margin: 10px 12px 0; display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; }
+.h-play { border-radius: 11px; padding: 12px 11px; color: #fff; cursor: pointer; position: relative; overflow: hidden; min-height: 78px; }
+.h-play.group { background: linear-gradient(135deg, #9E2B4E, #C13A61); }
+.h-play.flash { background: linear-gradient(135deg, #E85D3B, #F0973A); }
+.h-play.steps { background: linear-gradient(135deg, #2F8F5B, #5FBE84); grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; min-height: 56px; }
+.h-play-kicker { font-size: 10px; opacity: .85; letter-spacing: .5px; }
+.h-play-title { font-size: 15px; font-weight: 800; margin-top: 3px; }
+.h-play-sub { font-size: 10.5px; opacity: .9; margin-top: 3px; }
+.h-play-cta { display: inline-block; margin-top: 8px; background: rgba(255,255,255,.22); border-radius: 12px; padding: 3px 9px; font-size: 10.5px; font-weight: 700; }
+.h-play.steps .h-play-cta { margin-top: 0; }
+.h-glist { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.h-glist::-webkit-scrollbar { display: none; }
+.h-gitem { flex: 0 0 118px; background: #fff; border-radius: 10px; overflow: hidden; border: 1px solid #F3ECE8; cursor: pointer; }
+.h-gimg { height: 88px; background: #F7F2F0; position: relative; }
+.h-gimg img { width: 100%; height: 100%; object-fit: cover; }
+.h-gtag { position: absolute; left: 6px; top: 6px; background: #9E2B4E; color: #fff; font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 8px; }
+.h-gbody { padding: 7px 8px 9px; }
+.h-gname { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h-gmeta { font-size: 10px; color: #A09691; margin-top: 3px; }
+.h-gprice { margin-top: 5px; display: flex; align-items: baseline; gap: 4px; }
+.gb-need { font-size: 10px; color: #9E2B4E; background: #FBEDF1; border-radius: 8px; padding: 2px 6px; }
+.gb-avatars { display: flex; }
+.gb-avatars span { width: 22px; height: 22px; border-radius: 50%; background: #F0E9E5; border: 2px solid #fff; margin-left: -6px; font-size: 9px; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #9E2B4E; }
+.gb-avatars span:first-child { margin-left: 0; }
+.fs-stock { height: 5px; background: #F0E9E5; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+.fs-stock > i { display: block; height: 100%; background: linear-gradient(90deg, #E85D3B, #F0973A); border-radius: 4px; }
+
 .h-flash { background: #fff; border-radius: 11px; padding: 12px 10px; }
 .h-fhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
 .h-fheadl { display: flex; align-items: center; gap: 4px; }
@@ -628,7 +657,7 @@ body { background:#EDEAE8; }
     <button id="swAdmin" onclick="switchView('admin')">管理后台</button>
   </div>
   <div class="shell-spacer"></div>
-  <div class="shell-tag">● 单文件 · 离线可用 · sc-mobile-20261217</div>
+  <div class="shell-tag">● 单文件 · 离线可用 · sc-plays-20261217</div>
   <div class="shell-note">15 个小程序页面 + 20 个后台模块 · 数据实时互通</div>
 </header>
 
@@ -1005,11 +1034,11 @@ function switchView(v){
   const pages = window.ProtoPages = {};
 
   const ENTRIES = [
-    { key: 'invite', title: '邀请奖励', desc: '邀友得佣金', icon: 'gift', color: 'rose', bg: '#FDE8EF', badge: '最高¥88' },
-    { key: 'partner', title: '合伙人入驻', desc: '共创事业', icon: 'handshake', color: 'rose', bg: '#E9F1FD', badge: '热招' },
+    { key: 'groupbuy', title: '拼团', desc: '人多更划算', icon: 'handshake', color: 'rose', bg: '#FDE8EF', badge: '2人团' },
+    { key: 'flashsale', title: '秒杀', desc: '限时低价抢', icon: 'flame', color: 'rose', bg: '#FFF0EB', badge: '热抢' },
+    { key: 'steps', title: '步数兑换', desc: '走路换好礼', icon: 'shoes', color: 'green', bg: '#E7F5EA', badge: '今日' },
     { key: 'lottery', title: '幸运抽奖', desc: '每日免费抽', icon: 'trophy', color: 'gold', bg: '#FDF1DE', badge: '免费' },
-    { key: 'steps', title: '步数兑换', desc: '走路换好礼', icon: 'shoes', color: 'green', bg: '#E7F5EA', badge: '能赚钱' },
-    { key: 'franchise', title: '创业加盟', desc: '开店当老板', icon: 'store', color: 'rose', bg: '#F0EBFB', badge: '扶持' },
+    { key: 'invite', title: '邀请奖励', desc: '邀友得佣金', icon: 'gift', color: 'rose', bg: '#E9F1FD', badge: '最高¥88' },
   ];
   const SERVICES = [
     { icon: 'truck', color: 'green', title: '急速发货', desc: '16:00前下单当日发出' },
@@ -1025,6 +1054,7 @@ function switchView(v){
     const b = banners[S.bannerIdx % Math.max(1, banners.length)] || { badge: '新人专享', title: '宠爱自己每一天', subtitle: '新人首单立减 30 元', color: '#9E2B4E' };
     const prods = P.products();
     const flash = prods.slice().sort((a, c) => (P.orig(c) - c.price) - (P.orig(a) - a.price)).slice(0, 4);
+    const group = prods.slice(0, 6);
     const guess = prods.slice(0, 8);
     const heroImg = (b.image || (prods[0] && prods[0].image) || A('assets/products/gift-bag.jpg'));
     return `<div class="p-page">
@@ -1039,8 +1069,16 @@ function switchView(v){
       <div class="h-notice"><img class="ic-20" src="${P.icon('bell', 'dark')}"><span class="h-ntag">公告</span><span class="h-ntext">【公告】新人注册即领 30 元无门槛券，下单立减</span><span style="color:#B0A39D">›</span></div>
       <div class="h-coupon" data-go="invite"><img class="ic-20" src="${P.icon('ticket', 'gold')}"><span class="h-ctext">新人专享 30 元无门槛券</span><span class="h-cbtn">立即领取 ›</span></div>
       <div class="h-entries">${ENTRIES.map((e) => `<div class="h-entry" data-go="${e.key}"><div class="h-eic" style="background:${e.bg}"><img src="${P.icon(e.icon, e.color)}"><span class="h-ebadge">${e.badge}</span></div><span class="h-etitle">${e.title}</span><span class="h-edesc">${e.desc}</span></div>`).join('')}</div>
-      <div class="p-sec"><div class="h-flash"><div class="h-fhead"><div class="h-fheadl"><img class="ic-20" src="${P.icon('flame', 'rose')}"><span class="h-ftitle">限时秒杀</span><span class="h-cd">02</span><span class="h-cd">45</span><span class="h-cd">18</span></div><span class="p-sec-more" data-go="mall">更多 ›</span></div>
-        <div class="h-flist">${flash.map((p) => `<div class="h-fitem" data-go="product" data-id="${p.id}"><div class="h-fimg"><img src="${P.esc(A(p.image))}"><span class="h-foff">省${P.orig(p) - p.price}元</span></div><div class="h-fname">${P.esc(p.name)}</div><span class="p-price" style="font-size:13px">¥${p.price}</span><span class="p-old">¥${P.orig(p)}</span><div class="h-fbar"><div class="h-fbarin" style="width:${Math.min(95, Math.round(p.sales / 160))}%"></div></div></div>`).join('')}</div>
+      <div class="h-plays">
+        <div class="h-play group" data-go="groupbuy"><div class="h-play-kicker">人气玩法</div><div class="h-play-title">拼团特惠</div><div class="h-play-sub">2 人成团 · 立减更多</div><span class="h-play-cta">去开团 ›</span></div>
+        <div class="h-play flash" data-go="flashsale"><div class="h-play-kicker">整点开抢</div><div class="h-play-title">限时秒杀</div><div class="h-play-sub">倒计时抢低价</div><span class="h-play-cta">去秒杀 ›</span></div>
+        <div class="h-play steps" data-go="steps"><div><div class="h-play-kicker">健康福利</div><div class="h-play-title">步数兑换 · 今日 ${P.state.steps.toLocaleString()} 步</div><div class="h-play-sub">走路换积分 / 券 / 礼品</div></div><span class="h-play-cta">去兑换 ›</span></div>
+      </div>
+      <div class="p-sec"><div class="p-sec-head"><span class="p-sec-title">人气拼团</span><span class="p-sec-more" data-go="groupbuy">全部 ›</span></div>
+        <div class="h-glist">${group.map((p) => { const need = 2; const got = (P.state.groupJoined[p.id] || 0); const left = Math.max(0, need - got); const gprice = Math.max(1, Math.round(p.price * 0.82)); return `<div class="h-gitem" data-go="groupbuy" data-id="${p.id}"><div class="h-gimg"><img src="${P.esc(A(p.image))}"><span class="h-gtag">${got > 0 ? '拼团中' : '2人团'}</span></div><div class="h-gbody"><div class="h-gname">${P.esc(p.name)}</div><div class="h-gmeta">${got > 0 ? `已有 ${got} 人 · 还差 ${left} 人` : '开团立减 · 隐私配送'}</div><div class="h-gprice"><span class="p-price" style="font-size:13px">¥${gprice}</span><span class="p-old">¥${p.price}</span></div></div></div>`; }).join('')}</div>
+      </div>
+      <div class="p-sec"><div class="h-flash"><div class="h-fhead"><div class="h-fheadl"><img class="ic-20" src="${P.icon('flame', 'rose')}"><span class="h-ftitle">限时秒杀</span><span class="h-cd">02</span><span class="h-cd">45</span><span class="h-cd">18</span></div><span class="p-sec-more" data-go="flashsale">更多 ›</span></div>
+        <div class="h-flist">${flash.map((p) => { const fp = Math.max(1, Math.round(p.price * 0.68)); const sold = Math.min(95, Math.round(p.sales / 160)); return `<div class="h-fitem" data-go="flashsale" data-id="${p.id}"><div class="h-fimg"><img src="${P.esc(A(p.image))}"><span class="h-foff">秒杀价</span></div><div class="h-fname">${P.esc(p.name)}</div><span class="p-price" style="font-size:13px">¥${fp}</span><span class="p-old">¥${p.price}</span><div class="h-fbar"><div class="h-fbarin" style="width:${sold}%"></div></div></div>`; }).join('')}</div>
       </div></div>
       <div class="p-sec"><div class="p-sec-head"><span class="p-sec-title">健康好物</span><span class="p-sec-more" data-go="mall">进入频道 ›</span></div>
         <div class="h-topics">
@@ -1218,6 +1256,63 @@ function switchView(v){
     </div>`;
   };
 
+
+  // ============ 拼团 ============
+  pages.groupbuy = function () {
+    const P = Q(), S = P.state;
+    const prods = P.products().slice(0, 8);
+    const focusId = S.params.id || (prods[0] && prods[0].id);
+    const focus = P.findProduct(focusId) || prods[0];
+    const need = 2;
+    const got = focus ? (S.groupJoined[focus.id] || 0) : 0;
+    const left = Math.max(0, need - got);
+    const done = got >= need;
+    const gprice = focus ? Math.max(1, Math.round(focus.price * 0.82)) : 0;
+    return `<div class="p-page"><div class="mk-hero" style="background:linear-gradient(135deg,#9E2B4E,#C13A61)"><div class="mk-tag"><img class="ic-16" src="${P.icon('handshake', 'white')}">人气拼团</div><div class="mk-title">人多更划算</div><div class="mk-sub">2 人成团 · 成团后按拼团价结算 · 演示可反复开团</div></div>
+      ${focus ? `<div class="mk-card"><div class="mk-ct">当前团品</div>
+        <div class="od-item" style="border:0;padding:0;cursor:default"><img src="${P.esc(A(focus.image))}" style="width:72px;height:72px;border-radius:10px;object-fit:cover"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:700">${P.esc(focus.name)}</div>
+          <div style="font-size:11px;color:#A09691;margin-top:4px">${P.esc(focus.category)} · 拼团价</div>
+          <div style="margin-top:8px"><span class="p-price" style="font-size:18px">¥${gprice}</span><span class="p-old">¥${focus.price}</span> <span class="gb-need">${done ? '已成团' : `还差 ${left} 人`}</span></div></div></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px">
+          <div class="gb-avatars">${Array.from({length: Math.min(need, Math.max(got, 1))}).map((_,i)=>`<span>${i===0?'我':('友'+(i))}</span>`).join('')}${!done?`<span style="background:#FBEDF1;color:#9E2B4E;border-style:dashed">+</span>`:''}</div>
+          <div class="p-btn" style="width:132px;height:36px;font-size:13px" data-act="${done ? 'group-reset' : 'group-join'}" data-id="${focus.id}">${done ? '再开一团' : (got ? '邀请好友参团' : '我要开团')}</div>
+        </div>
+        <div style="font-size:11px;color:#8B7C76;line-height:1.7;margin-top:12px">${done ? '🎉 成团成功（原型演示）。可点「再开一团」体验完整流程。' : '开团后分享给好友，满 2 人自动成团；超时未成团将自动取消（演示不倒计时）。'}</div>
+      </div>` : ''}
+      <div class="mk-card"><div class="mk-ct">更多拼团 <span class="p-sec-more" data-go="mall" style="font-weight:600">去商城 ›</span></div>
+        ${prods.map((p) => { const g = Math.max(1, Math.round(p.price * 0.82)); const j = S.groupJoined[p.id] || 0; return `<div class="mk-reward" style="cursor:pointer" data-go="groupbuy" data-id="${p.id}"><div class="mk-ric" style="padding:0;overflow:hidden"><img src="${P.esc(A(p.image))}" style="width:40px;height:40px;object-fit:cover"></div>
+          <div class="mk-rinfo"><div class="mk-rname">${P.esc(p.name)}</div><div class="mk-rsub">拼团价 ¥${g} · ${j ? `已有 ${j} 人` : '2人成团'}</div></div>
+          <div class="mk-rbtn" data-act="group-join" data-id="${p.id}">${j >= 2 ? '已成团' : '参团'}</div></div>`; }).join('')}
+      </div>
+    </div>`;
+  };
+
+  // ============ 秒杀 ============
+  pages.flashsale = function () {
+    const P = Q(), S = P.state;
+    const prods = P.products().slice().sort((a, c) => (P.orig(c) - c.price) - (P.orig(a) - a.price)).slice(0, 8);
+    const focusId = S.params.id;
+    const focus = focusId ? P.findProduct(focusId) : null;
+    const cd = S.flashCd || { h: '02', m: '45', s: '18' };
+    return `<div class="p-page"><div class="mk-hero" style="background:linear-gradient(135deg,#E85D3B,#F0973A)"><div class="mk-tag"><img class="ic-16" src="${P.icon('flame', 'rose')}">限时秒杀</div><div class="mk-title">整点低价抢</div><div class="mk-sub">场次倒计时 · 抢完即止 · 原型可反复秒杀</div>
+      <div style="display:flex;justify-content:center;gap:6px;margin-top:14px"><span class="h-cd" style="background:rgba(0,0,0,.25);padding:6px 8px;border-radius:8px;font-size:14px">${cd.h}</span><span style="align-self:center">:</span><span class="h-cd" style="background:rgba(0,0,0,.25);padding:6px 8px;border-radius:8px;font-size:14px">${cd.m}</span><span style="align-self:center">:</span><span class="h-cd" style="background:rgba(0,0,0,.25);padding:6px 8px;border-radius:8px;font-size:14px">${cd.s}</span></div></div>
+      ${focus ? (() => { const fp = Math.max(1, Math.round(focus.price * 0.68)); const left = S.flashStock[focus.id] != null ? S.flashStock[focus.id] : 36; return `<div class="mk-card"><div class="mk-ct">本场主推</div>
+        <div class="od-item" style="border:0;padding:0"><img src="${P.esc(A(focus.image))}" style="width:84px;height:84px;border-radius:10px;object-fit:cover"><div style="flex:1"><div style="font-size:13px;font-weight:700">${P.esc(focus.name)}</div>
+          <div style="margin-top:8px"><span class="p-price" style="font-size:20px">¥${fp}</span><span class="p-old">¥${focus.price}</span></div>
+          <div class="fs-stock"><i style="width:${Math.min(96, 100 - left)}%"></i></div>
+          <div style="font-size:10.5px;color:#A09691;margin-top:4px">剩余 ${left} 件 · 已抢 ${Math.max(0, 100 - left)}%</div></div></div>
+        <div style="display:flex;gap:8px;margin-top:12px"><div class="p-btn line" style="flex:1;height:38px" data-act="flash-remind" data-id="${focus.id}">${S.flashRemind[focus.id] ? '已设提醒' : '提醒我'}</div>
+          <div class="p-btn" style="flex:1.2;height:38px;background:linear-gradient(135deg,#E85D3B,#F0973A)" data-act="flash-buy" data-id="${focus.id}">立即秒杀</div></div></div>`; })() : ''}
+      <div class="mk-card"><div class="mk-ct">本场秒杀清单</div>
+        ${prods.map((p) => { const fp = Math.max(1, Math.round(p.price * 0.68)); const left = S.flashStock[p.id] != null ? S.flashStock[p.id] : Math.max(8, 60 - Math.round(p.sales / 200)); const pct = Math.min(96, 100 - left); return `<div class="mk-reward"><div class="mk-ric" style="padding:0;overflow:hidden;width:48px;height:48px"><img src="${P.esc(A(p.image))}" style="width:48px;height:48px;object-fit:cover"></div>
+          <div class="mk-rinfo"><div class="mk-rname">${P.esc(p.name)}</div><div class="mk-rsub"><span class="p-price" style="font-size:13px">¥${fp}</span><span class="p-old">¥${p.price}</span> · 剩 ${left}</div>
+            <div class="fs-stock"><i style="width:${pct}%"></i></div></div>
+          <div class="mk-rbtn" style="background:linear-gradient(135deg,#E85D3B,#F0973A)" data-act="flash-buy" data-id="${p.id}">秒杀</div></div>`; }).join('')}
+      </div>
+      <div class="mk-card"><div class="mk-ct"><img class="ic-16" src="${P.icon('bulb', 'gold')}" style="vertical-align:-3px;margin-right:5px">场次说明</div><div style="font-size:11px;color:#8B7C76;line-height:1.9">· 每日多场整点开抢，售完即止<br>· 秒杀价与拼团价不同享<br>· 本页为交互原型，下单不产生真实支付</div></div>
+    </div>`;
+  };
+
   // ============ 步数兑换 ============
   pages.steps = function () {
     const P = Q();
@@ -1316,6 +1411,7 @@ function switchView(v){
     state: {
       page: 'index', params: {}, history: [], keyword: '', catFilter: '', sortBy: 'default',
       orderTab: '全部', catIndex: 0, bannerIdx: 0, steps: 8600, lotteryResult: null,
+      groupJoined: {}, flashStock: {}, flashRemind: {}, flashCd: { h: '02', m: '45', s: '18' },
       selectedLevel: 'lv1', agreed: true, usePoints: false, sku: '默认规格',
     },
   };
@@ -1368,6 +1464,7 @@ function switchView(v){
     index: '悦生活', mall: '商城', category: '商品分类', distribution: '分销中心', profile: '我的',
     product: '商品详情', cart: '购物车', checkout: '确认订单', orders: '我的订单', delivery: '配送服务',
     invite: '邀请奖励', partner: '合伙人入驻', lottery: '幸运抽奖', steps: '步数兑换', franchise: '创业加盟',
+    groupbuy: '人气拼团', flashsale: '限时秒杀',
   };
   P.isTab = (k) => TABS.some((t) => t.key === k);
 
@@ -1409,7 +1506,7 @@ function switchView(v){
   const GROUPS = [
     { g: '底部导航', items: ['index', 'mall', 'category', 'distribution', 'profile'] },
     { g: '交易链路', items: ['product', 'cart', 'checkout', 'orders', 'delivery'] },
-    { g: '营销与分销', items: ['invite', 'partner', 'lottery', 'steps', 'franchise'] },
+    { g: '营销与分销', items: ['groupbuy', 'flashsale', 'steps', 'invite', 'partner', 'lottery', 'franchise'] },
   ];
   function renderMap() {
     $('#pageMap').innerHTML = GROUPS.map((gr) => `<div class="side-group">${gr.g}</div>`
@@ -1525,6 +1622,43 @@ function switchView(v){
       case 'banner': {
         const b = P.banners()[Number(el.dataset.i || 0)];
         if (b) P.go(b.position === '商城顶部' ? 'mall' : 'mall');
+        break;
+      }
+      case 'group-join': {
+        const pid = id;
+        if (!pid) break;
+        const cur = P.state.groupJoined[pid] || 0;
+        if (cur >= 2) { P.toast('该团已成团，可再开一团'); P.go('groupbuy', { id: pid }); break; }
+        const next = cur + 1;
+        P.state.groupJoined[pid] = next;
+        D.log('营销活动', '拼团', `${P.user.name} ${cur ? '参团' : '开团'} ${pid}（${next}/2）`, '小程序原型');
+        if (next >= 2) P.toast('拼团成功！已按拼团价锁定');
+        else P.toast(cur ? '参团成功，还差 1 人成团' : '开团成功，邀请 1 位好友即可成团');
+        P.go('groupbuy', { id: pid });
+        break;
+      }
+      case 'group-reset': {
+        if (!id) break;
+        P.state.groupJoined[id] = 0;
+        P.toast('已开启新团，等待好友加入');
+        P.go('groupbuy', { id });
+        break;
+      }
+      case 'flash-buy': {
+        if (!id) break;
+        const left = P.state.flashStock[id] != null ? P.state.flashStock[id] : 36;
+        if (left <= 0) { P.toast('已抢光，下场再来'); break; }
+        P.state.flashStock[id] = left - 1;
+        D.log('营销活动', '秒杀', `${P.user.name} 秒杀 ${id}，剩余 ${left - 1}`, '小程序原型');
+        P.toast('秒杀成功（原型）· 已加入待支付');
+        P.render();
+        break;
+      }
+      case 'flash-remind': {
+        if (!id) break;
+        P.state.flashRemind[id] = !P.state.flashRemind[id];
+        P.toast(P.state.flashRemind[id] ? '开抢前将提醒你' : '已取消提醒');
+        P.render();
         break;
       }
       default: break;
