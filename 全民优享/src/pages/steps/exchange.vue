@@ -2,7 +2,7 @@
   <view class="yx-page gift-list yx-safe-bottom">
     <view class="intro">
       <text class="title">换步数</text>
-      <text class="lead">今日 {{ steps }} 步（打开小程序自动同步）。走满对应步数即可领取。</text>
+      <text class="lead">今日 {{ steps }} 步（已授权会自动同步；未授权请回首页点「步数同步」）。走满对应步数即可领取。</text>
       <view class="modes">
         <text class="mode" @click="goHistory">达标记录</text>
       </view>

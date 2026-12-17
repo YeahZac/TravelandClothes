@@ -16,7 +16,15 @@
 import { USE_REMOTE, getToken, invalidateRequestCache } from '../api/request.js'
 import { isLoggedIn, fetchWxLoginCode } from '../api/auth.js'
 import { apiStepsPrepare, apiStepsSync } from '../api/growth.js'
-import { getWeRunPayload, isWeRunGranted, authorizeWeRun, isDevtools } from './werun.js'
+import {
+  getWeRunPayload,
+  isWeRunGranted,
+  authorizeWeRun,
+  isDevtools,
+  isWeRunPromptDeferred,
+  clearWeRunPromptDeferred,
+  setWeRunPromptDeferred,
+} from './werun.js'
 import { session } from '../store/session.js'
 import { chinaDayKey } from './chinaTime.js'
 
@@ -64,6 +72,8 @@ async function prepareSessionKey() {
 
 /**
  * @param {{ force?: boolean, silent?: boolean, minIntervalMs?: number, allowMock?: boolean, requestAuth?: boolean }} [opts]
+ *   force：忽略节流，仍不弹授权（除非 requestAuth）
+ *   requestAuth：显式「步数同步」才为 true；会清 deferred 并允许 authorize / getWeRunData
  */
 export async function maybeAutoSyncSteps(opts = {}) {
   const force = !!opts.force
@@ -83,15 +93,22 @@ export async function maybeAutoSyncSteps(opts = {}) {
   if (!force && !dueByDay && lastAt && Date.now() - lastAt < minIntervalMs) {
     return { skipped: 'throttle' }
   }
+  // 用户曾关闭/拒绝：自动路径整段跳过，避免 getWeRunData / 设置页循环弹窗
+  if (!requestAuth && isWeRunPromptDeferred()) {
+    return { skipped: 'deferred', needSetting: true, deferred: true }
+  }
   if (syncInflight) return syncInflight
 
   syncInflight = (async () => {
     try {
       let granted = await isWeRunGranted()
-      if (!granted && (requestAuth || force)) {
-        const auth = await authorizeWeRun()
+      // 仅 requestAuth（显式同步）才弹授权；force 只跳过节流，不再顺带 authorize
+      if (!granted && requestAuth) {
+        clearWeRunPromptDeferred()
+        const auth = await authorizeWeRun({ force: true })
         granted = !!(auth && auth.ok)
         if (!granted) {
+          setWeRunPromptDeferred(true)
           return { skipped: 'needSetting', needSetting: true, ...(auth || {}) }
         }
       }
@@ -101,7 +118,11 @@ export async function maybeAutoSyncSteps(opts = {}) {
 
       // 开发者工具无法读真实运动数据
       if (isDevtools() && opts.allowMock === true) {
-        const wr = await getWeRunPayload({ allowMock: true, skipAuthorize: true })
+        const wr = await getWeRunPayload({
+          allowMock: true,
+          skipAuthorize: true,
+          forceAuthorize: requestAuth,
+        })
         if (wr.mock) {
           const synced = await apiStepsSync({
             steps: Number(wr.steps) || 0,
@@ -127,8 +148,13 @@ export async function maybeAutoSyncSteps(opts = {}) {
           const wr = await getWeRunPayload({
             allowMock: false,
             skipAuthorize: true,
+            forceAuthorize: requestAuth,
           })
-          if (wr.needSetting) return { skipped: 'needSetting', ...wr }
+          if (wr.needSetting) {
+            // 已授权态下 getWeRunData 仍可能弹出「开启微信运动」；关闭后记 deferred 防循环
+            if (!requestAuth) setWeRunPromptDeferred(true)
+            return { skipped: 'needSetting', ...wr }
+          }
           if (!wr.ok || !wr.encryptedData || !wr.iv) {
             return { ok: false, msg: (wr && wr.msg) || '未读到微信运动数据' }
           }

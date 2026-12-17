@@ -6,6 +6,7 @@
         <text class="bar-meta yx-num">{{ steps }} / {{ targetSteps }} 步</text>
       </view>
       <view class="head-links">
+        <text class="hist-link" @click.stop="onSyncSteps">步数同步</text>
         <text class="hist-link" @click.stop="goExchange">全部档位 ›</text>
         <text class="hist-link" @click.stop="goHistory">历史 ›</text>
       </view>
@@ -73,7 +74,12 @@ import { appConfig } from '../../store/appConfig.js'
 import { USE_REMOTE, getToken } from '../../api/request.js'
 import { isLoggedIn } from '../../api/auth.js'
 import { fetchStepsStatus, apiStepsClaim } from '../../api/growth.js'
-import { openWeRunSetting, platformHint } from '../../utils/werun.js'
+import {
+  openWeRunSetting,
+  platformHint,
+  clearWeRunPromptDeferred,
+  setWeRunPromptDeferred,
+} from '../../utils/werun.js'
 import { maybeAutoSyncSteps } from '../../utils/stepsAutoSync.js'
 import { goLogin } from '../../utils/loginGate.js'
 import { applyWalletEnergy, flashEnergyDelta } from '../../utils/energyFx.js'
@@ -279,12 +285,12 @@ const hint = computed(() => {
   }
   if (allDone.value) return '今日步数奖励已领完，明天再来'
   const need = Number(state.needSteps != null ? state.needSteps : activeTier.value.needSteps) || 0
-  if (need > 0) return `还差 ${need} 步 · 打开小程序会自动更新步数`
+  if (need > 0) return `还差 ${need} 步 · 可点「步数同步」更新`
   const src = String(state.source || '')
-  if (src === 'werun' || src === 'werun_health') return '已自动同步运动步数'
-  if (src.includes('mock')) return '开发态模拟步数 · 真机请授权微信运动'
+  if (src === 'werun' || src === 'werun_health') return '已同步运动步数'
+  if (src.includes('mock')) return '开发态模拟步数 · 真机请点「步数同步」授权'
   if (state.tip) return state.tip
-  return platformHint().tip || '登录后将自动同步今日步数，达标可领奖励'
+  return platformHint().tip || '点「步数同步」授权微信运动后可更新步数'
 })
 
 function localCfg() {
@@ -448,12 +454,62 @@ function askWeRunSetting(wr) {
       (wr && wr.msg ? wr.msg : '请开启微信运动步数') +
       (wr && wr.isIOS ? '\n\niPhone：请在系统「健康」中允许读取步数，并打开步数同步。' : ''),
     confirmText: '去设置',
+    cancelText: '暂不',
     success: async (res) => {
-      if (!res.confirm) return
+      if (!res.confirm) {
+        setWeRunPromptDeferred(true)
+        return
+      }
       const s = await openWeRunSetting()
-      if (s.ok) refreshAndAutoSync({ requestAuth: true })
+      if (s.ok) {
+        clearWeRunPromptDeferred()
+        onSyncSteps()
+        return
+      }
+      setWeRunPromptDeferred(true)
+      safeShowToast({ title: '未开启微信运动，可稍后点「步数同步」', icon: 'none' })
     },
   })
+}
+
+/** 仅用户点「步数同步」时申请授权 / 进设置；关闭后不再自动弹 */
+async function onSyncSteps() {
+  if (busy.value) return
+  if (!(USE_REMOTE && getToken() && isLoggedIn()) && USE_REMOTE) {
+    requireLogin()
+    return
+  }
+  if (!(USE_REMOTE && getToken() && isLoggedIn())) {
+    requireLogin()
+    return
+  }
+  busy.value = true
+  try {
+    clearWeRunPromptDeferred()
+    const r = await maybeAutoSyncSteps({
+      force: true,
+      silent: true,
+      minIntervalMs: 0,
+      requestAuth: true,
+      allowMock: false,
+    })
+    if (r && r.ok) {
+      apply(r)
+      await refreshStatus({ force: true })
+      safeShowToast({ title: '步数已同步', icon: 'success' })
+      return
+    }
+    if (r && r.needSetting) {
+      state.tip = platformHint().tip || '请授权微信运动以同步步数'
+      askWeRunSetting(r)
+      return
+    }
+    safeShowToast({ title: (r && r.msg) || '暂未同步到步数', icon: 'none' })
+  } catch (e) {
+    safeShowToast({ title: (e && e.message) || '同步失败', icon: 'none' })
+  } finally {
+    busy.value = false
+  }
 }
 
 async function claimSteps() {
@@ -535,16 +591,15 @@ async function onCta() {
   }
 }
 
-let askedSettingOnce = false
-
-async function refreshAndAutoSync(opts = {}) {
+async function refreshAndAutoSync() {
   await refreshStatus()
   if (!(USE_REMOTE && getToken() && isLoggedIn())) return
   try {
+    // 自动路径永不 requestAuth / openSetting；拒绝后靠「步数同步」
     const r = await maybeAutoSyncSteps({
       silent: true,
       minIntervalMs: 45 * 1000,
-      requestAuth: !!opts.requestAuth,
+      requestAuth: false,
       allowMock: false,
     })
     if (r && r.ok) {
@@ -552,16 +607,14 @@ async function refreshAndAutoSync(opts = {}) {
       await refreshStatus({ force: true })
       return
     }
-    if (r && r.needSetting && !askedSettingOnce) {
-      askedSettingOnce = true
-      state.tip = platformHint().tip || '请授权微信运动以自动同步步数'
-      askWeRunSetting(r)
+    if (r && (r.needSetting || r.deferred)) {
+      state.tip = '点「步数同步」可授权微信运动'
     }
   } catch (_) {}
 }
 
-onMounted(() => refreshAndAutoSync({ requestAuth: true }))
-onShow(() => refreshAndAutoSync({ requestAuth: false }))
+onMounted(() => refreshAndAutoSync())
+onShow(() => refreshAndAutoSync())
 </script>
 
 <style scoped>
