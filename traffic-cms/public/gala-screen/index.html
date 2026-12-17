@@ -149,6 +149,8 @@
       display: inline-flex; align-items: center; justify-content: center; gap: 10px;
       flex-wrap: wrap;
     }
+    /* 低流量默认隐藏；仅积压/饱和时露出，避免干净签到墙被计数器打扰 */
+    .wall-stats.is-quiet { display: none; }
     .wall-pill {
       display: inline-flex; align-items: center; gap: 6px;
       padding: 6px 14px; border-radius: 999px;
@@ -683,7 +685,7 @@
 </head>
 <body>
   <div id="loadBanner" class="load-banner" role="status"></div>
-  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-17-wall-queue-v2</div>
+  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-17-wall-adaptive-v3</div>
   <div id="app" class="mode-checkin">
     <div class="fx-fireworks" aria-hidden="true">
       <span class="fw fw1"></span>
@@ -707,8 +709,8 @@
         <span class="kicker" id="checkinKicker">签到墙</span>
         <h1 id="checkinTitle">扫码签到送祝福</h1>
         <p class="sub" id="checkinSub">微信扫码，祝福上墙</p>
-        <div class="wall-stats" id="wallStats" aria-live="polite">
-          <span class="wall-pill" id="checkinCountPill">已签到 0 人</span>
+        <div class="wall-stats is-quiet" id="wallStats" aria-live="polite">
+          <span class="wall-pill hidden" id="checkinCountPill">已签到 0 人</span>
           <span class="wall-pill is-backlog hidden" id="wallBacklogPill">上墙排队 0</span>
         </div>
       </div>
@@ -1192,15 +1194,41 @@
       ensureQr()
     }
 
+    /** 墙面压力：仅积压或并发打满时需要排队 HUD */
+    function wallPressure() {
+      const budget = animBudget()
+      const pendingLantern = lanternQueue.pendingCount()
+      const pendingDm = danmakuQueue.pendingCount()
+      const backlog = pendingLantern + pendingDm
+      const lanternSat = lanternInFlight >= budget.maxLanterns
+      const dmSat = danmakuInFlight >= budget.maxDm
+      const saturated = lanternSat || dmSat
+      return {
+        backlog,
+        pendingLantern,
+        pendingDm,
+        saturated,
+        // 产品：低流量干净上墙；有 pending 或动画槽打满才露 chrome
+        showHud: backlog > 0 || saturated,
+      }
+    }
+
     function updateWallStats() {
       const count = Number((snap && snap.checkinCount) || ((snap && snap.participants) || []).length || 0)
+      const pressure = wallPressure()
+      const stats = document.getElementById('wallStats')
+      if (stats) stats.classList.toggle('is-quiet', !pressure.showHud)
+
       const pill = document.getElementById('checkinCountPill')
-      if (pill) pill.textContent = '已签到 ' + count + ' 人'
-      const backlog = lanternQueue.pendingCount() + danmakuQueue.pendingCount()
+      if (pill) {
+        pill.textContent = '已签到 ' + count + ' 人'
+        // 人数只在 HUD 开启时作上下文，低流量不单独挂徽标
+        pill.classList.toggle('hidden', !pressure.showHud)
+      }
       const back = document.getElementById('wallBacklogPill')
       if (back) {
-        if (backlog > 0) {
-          back.textContent = '上墙排队 ' + backlog
+        if (pressure.backlog > 0) {
+          back.textContent = '上墙排队 ' + pressure.backlog
           back.classList.remove('hidden')
         } else {
           back.classList.add('hidden')
@@ -1208,6 +1236,12 @@
       }
       const empty = document.getElementById('wallEmpty')
       if (empty) empty.classList.toggle('is-hidden', count > 0)
+    }
+
+    /** 队列变化后：刷新 HUD，并按是否仍有 pending 重配首播/ambient 节奏 */
+    function afterQueueChange() {
+      updateWallStats()
+      ensureAnimLoops()
     }
 
     async function ensureQr(force) {
@@ -1341,7 +1375,7 @@
         tried.add(next.key)
         if (spawnLantern(next.item, next.key)) {
           lanternQueue.commit(next.key)
-          updateWallStats()
+          afterQueueChange()
           return
         }
         if (next.first) lanternQueue.defer(next.key)
@@ -1361,27 +1395,42 @@
         tried.add(next.key)
         if (spawnDanmaku(next.item)) {
           danmakuQueue.commit(next.key)
-          updateWallStats()
+          afterQueueChange()
           return
         }
         if (next.first) danmakuQueue.defer(next.key)
       }
     }
 
+    /**
+     * 有未首播时尽快上屏（低流量体感「立刻飞入」）；
+     * 仅 ambient 循环时才用 animBudget 的慢节奏。
+     */
+    function drainIntervalMs(kind) {
+      const budget = animBudget()
+      const pending = kind === 'lantern' ? lanternQueue.pendingCount() : danmakuQueue.pendingCount()
+      if (pending > 0) return kind === 'lantern' ? 480 : 420
+      const base = kind === 'lantern' ? budget.lanternMs : budget.dmMs
+      const speed = kind === 'lantern' ? LANTERN_SPEED : DM_SPEED
+      return Math.round(base / speed)
+    }
+
     function ensureAnimLoops() {
       const budget = animBudget()
-      const sig = [budget.lanternMs, budget.dmMs, budget.maxLanterns, budget.maxDm].join('|')
+      const lanternIv = drainIntervalMs('lantern')
+      const dmIv = drainIntervalMs('danmaku')
+      const sig = [lanternIv, dmIv, budget.maxLanterns, budget.maxDm].join('|')
       if (sig !== animBudgetSig) {
         animBudgetSig = sig
         if (lanternTimer) { clearInterval(lanternTimer); lanternTimer = null }
         if (danmakuTimer) { clearInterval(danmakuTimer); danmakuTimer = null }
       }
       if (!lanternTimer) {
-        lanternTimer = setInterval(tickLanterns, Math.round(budget.lanternMs / LANTERN_SPEED))
+        lanternTimer = setInterval(tickLanterns, lanternIv)
         tickLanterns()
       }
       if (!danmakuTimer) {
-        danmakuTimer = setInterval(tickDanmaku, Math.round(budget.dmMs / DM_SPEED))
+        danmakuTimer = setInterval(tickDanmaku, dmIv)
         tickDanmaku()
       }
     }
@@ -1414,8 +1463,7 @@
           }))
         )
       }
-      updateWallStats()
-      ensureAnimLoops()
+      afterQueueChange()
     }
 
     function escapeAttr(s) {
