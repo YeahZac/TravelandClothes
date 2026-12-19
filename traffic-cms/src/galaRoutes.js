@@ -414,6 +414,7 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
     wrap((req, res) => {
       const code = req.query.code || req.query.eventId
       if (!code) return fail(res, 400, '缺少场次 code')
+      res.set('Cache-Control', 'no-store')
       ok(res, gala.screenSnapshot(code))
     })
   )

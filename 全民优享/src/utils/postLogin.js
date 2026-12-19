@@ -7,6 +7,7 @@ import { syncCartFromServer } from '../store/cart.js'
 import { maybeAutoSyncSteps } from './stepsAutoSync.js'
 import { USE_REMOTE, getToken } from '../api/request.js'
 import { isLoggedIn, syncCheckinAfterAuth } from '../api/auth.js'
+import { currentRouteIsGala } from '../api/galaApi.js'
 
 export async function syncCartAfterAuth() {
   try {
@@ -26,6 +27,7 @@ export async function requestProductPermissions() {
 /** 登录后静默同步今日步数（已授权才读；不弹 authorize / openSetting） */
 export async function syncStepsAfterAuth() {
   if (!(USE_REMOTE && getToken() && isLoggedIn())) return null
+  if (currentRouteIsGala()) return { skipped: 'gala' }
   return maybeAutoSyncSteps({
     force: true,
     silent: true,

@@ -55,3 +55,26 @@ export function readGalaPending() {
     return ''
   }
 }
+
+export function currentRouteIsGala() {
+  try {
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+    const cur = pages && pages.length ? pages[pages.length - 1] : null
+    return !!(cur && /pages\/gala\//.test(String(cur.route || '')))
+  } catch (_) {
+    return false
+  }
+}
+
+/** 签到墙扫码/年会页：禁止触达微信运动，避免签到被步数授权拦住 */
+export function shouldSkipStepsForGala(options) {
+  if (currentRouteIsGala()) return true
+  const path = String((options && options.path) || '')
+  if (path.indexOf('pages/gala/') >= 0) return true
+  const q = (options && options.query) || {}
+  let scene = String(q.scene || '')
+  try {
+    scene = decodeURIComponent(scene)
+  } catch (_) {}
+  return /^g[A-Za-z0-9]{4,16}$/i.test(scene.trim())
+}

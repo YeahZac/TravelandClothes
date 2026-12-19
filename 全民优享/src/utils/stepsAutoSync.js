@@ -27,6 +27,7 @@ import {
 } from './werun.js'
 import { session } from '../store/session.js'
 import { chinaDayKey } from './chinaTime.js'
+import { currentRouteIsGala } from '../api/galaApi.js'
 
 const LAST_AT_KEY = 'qmyx_steps_last_sync_at'
 const LAST_DAY_KEY = 'qmyx_steps_last_sync_day'
@@ -85,6 +86,10 @@ export async function maybeAutoSyncSteps(opts = {}) {
   )
   if (!(USE_REMOTE && getToken() && isLoggedIn())) {
     return { skipped: 'guest' }
+  }
+  // 年会签到/祝福不依赖步数；自动路径在这些页整段跳过，避免 getWeRunData 弹窗
+  if (!requestAuth && currentRouteIsGala()) {
+    return { skipped: 'gala' }
   }
   const today = chinaDayKey()
   const lastAt = readLastAt()

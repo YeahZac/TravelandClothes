@@ -13,7 +13,7 @@ function getTokenSafe() {
 import { syncCartAfterAuth } from './utils/postLogin.js'
 import { maybeAutoSyncSteps } from './utils/stepsAutoSync.js'
 import { captureInviteFromLaunch } from './utils/inviteCapture.js'
-import { parseGalaScene, saveGalaPending } from './api/galaApi.js'
+import { parseGalaScene, saveGalaPending, shouldSkipStepsForGala } from './api/galaApi.js'
 import { resetToGuest } from './store/session.js'
 import { ensureShareMenuVisible } from './utils/share.js'
 import { installUiGuard } from './utils/uiGuard.js'
@@ -118,7 +118,7 @@ export default {
     ensureShareMenuVisible()
     // 回前台静默同步（已授权才读；拒绝/关闭后不弹授权，靠首页「步数同步」）
     try {
-      if (getTokenSafe() && isLoggedIn()) {
+      if (getTokenSafe() && isLoggedIn() && !shouldSkipStepsForGala(options)) {
         maybeAutoSyncSteps({
           silent: true,
           minIntervalMs: 45 * 1000,

@@ -1777,16 +1777,16 @@ function postDanmaku(eventId, user, content) {
   if (text.length > 40) throw new Error('弹幕请控制在 40 字内')
   const openid = String(user.openid || '').trim()
   const userId = Number(user.userId || user.id || 0) || 0
-  const part = openid
-    ? db()
-        .prepare(`SELECT * FROM gala_participant WHERE event_id=? AND openid=?`)
-        .get(eventId, openid)
-    : userId
-      ? db()
-          .prepare(`SELECT * FROM gala_participant WHERE event_id=? AND user_id=? ORDER BY id DESC LIMIT 1`)
-          .get(eventId, userId)
-      : null
+  // 与签到同一套认人：真实 openid、user_id、uid:N 占位都要能对上，否则祝福写不进墙
+  const part = findParticipantForCheckin(eventId, openid, userId)
   if (!part) throw new Error('请先签到本场活动')
+  if (openid && part.openid !== openid) {
+    try {
+      db()
+        .prepare(`UPDATE gala_participant SET openid=?, user_id=? WHERE id=?`)
+        .run(openid, userId || part.user_id, part.id)
+    } catch (_) {}
+  }
   const now = nowIso()
   const info = db()
     .prepare(
@@ -1796,8 +1796,9 @@ function postDanmaku(eventId, user, content) {
     .run(eventId, part.id, userId, part.nick_name, part.avatar_url, text, now)
   return {
     id: info.lastInsertRowid || info.insertId,
+    participantId: part.id,
     nickName: part.nick_name,
-    avatarUrl: part.avatar_url,
+    avatarUrl: absMedia(part.avatar_url),
     content: text,
     createdAt: now,
   }
@@ -1805,7 +1806,7 @@ function postDanmaku(eventId, user, content) {
 
 function listDanmaku(eventId, { afterId = 0, limit = 50 } = {}) {
   ensureSchema()
-  const n = Math.min(100, Math.max(1, Number(limit) || 50))
+  const n = Math.min(200, Math.max(1, Number(limit) || 50))
   const aid = Number(afterId) || 0
   const rows = aid
     ? db()
@@ -2141,10 +2142,10 @@ function screenSnapshot(eventIdOrCode) {
   const event = mapEvent(ev, prizeCountOf(ev.id))
   const prizes = listPrizes(ev.id)
   const rounds = listRounds(ev.id)
-  // 大屏滚动池略放大：高并发场次仍有多样头像，同时限制单次 payload
-  const participants = listParticipants(ev.id, { limit: 200 })
+  // 上墙轮播池尽量带上已签到嘉宾；人数仍用 COUNT(*)，列表有上限
+  const participants = listParticipants(ev.id, { limit: 500 })
   const checkinCount = participantCount(ev.id)
-  const danmaku = listDanmaku(ev.id, { limit: 80 })
+  const danmaku = listDanmaku(ev.id, { limit: 120 })
   const currentRoundId = Number(ev.current_round_id) || 0
   const currentRound = rounds.find((r) => r.id === currentRoundId) || rounds.find((r) => r.status === 'pending') || rounds[0] || null
   // 全场未作废中奖：大屏按 selectedRoundId 过滤，避免切奖项只看到当前 round 空名单

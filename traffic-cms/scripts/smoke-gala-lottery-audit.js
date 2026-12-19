@@ -140,7 +140,8 @@ async function main() {
   const snap = gala.screenSnapshot(eventId)
   const realCount = gala.participantCount(eventId)
   assert(snap.checkinCount === realCount, `snapshot.checkinCount=${snap.checkinCount} ≠ COUNT ${realCount}`)
-  assert(snap.participants.length <= 120, '上墙列表仍应有 limit')
+  assert(snap.participants.length <= 500, '上墙列表仍应有 limit')
+  assert(snap.participants.length === Math.min(realCount, 500), '上墙列表应带回已签到嘉宾供轮播')
   assert(realCount > 120, '压测后应超过 120 以便验证截断 bug 已修')
   console.log('[ok] checkin wall count', realCount, 'list', snap.participants.length)
 

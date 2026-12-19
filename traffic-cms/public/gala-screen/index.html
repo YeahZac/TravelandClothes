@@ -685,7 +685,7 @@
 </head>
 <body>
   <div id="loadBanner" class="load-banner" role="status"></div>
-  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-17-wall-adaptive-v3</div>
+  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-19-blessing-loop-reel</div>
   <div id="app" class="mode-checkin">
     <div class="fx-fireworks" aria-hidden="true">
       <span class="fw fw1"></span>
@@ -892,7 +892,7 @@
         },
         size() { return byKey.size },
         pendingCount() { return pending.length },
-        peekNext(skipKeys) {
+        peekPending(skipKeys) {
           const skip = skipKeys || new Set()
           for (let i = 0; i < pending.length; i++) {
             const k = pending[i]
@@ -905,6 +905,10 @@
             if (skip.has(k)) continue
             return { key: k, item: byKey.get(k), first: true }
           }
+          return null
+        },
+        peekAmbient(skipKeys) {
+          const skip = skipKeys || new Set()
           if (!ambient.length) return null
           let pool = ambient.filter((k) => !roundSeen.has(k) && byKey.has(k) && !skip.has(k))
           if (!pool.length) {
@@ -915,6 +919,17 @@
           const k = pool[Math.floor(Math.random() * pool.length)]
           return { key: k, item: byKey.get(k), first: false }
         },
+        peekNext(skipKeys, opts) {
+          const preferAmbient = !!(opts && opts.preferAmbient)
+          if (preferAmbient) {
+            const replay = this.peekAmbient(skipKeys)
+            if (replay) return replay
+          }
+          const first = this.peekPending(skipKeys)
+          if (first) return first
+          return this.peekAmbient(skipKeys)
+        },
+        ambientSize() { return ambient.length },
         commit(key) {
           if (!key || !byKey.has(key)) return
           if (pendingSet.has(key)) {
@@ -947,6 +962,8 @@
     let danmakuTimer = null
     let lanternInFlight = 0
     let danmakuInFlight = 0
+    let lanternFairTick = 0
+    let danmakuFairTick = 0
     let animBudgetSig = ''
     /** 屏上每人灯笼数量 */
     const lanternOnScreen = new Map()
@@ -1323,15 +1340,42 @@
       return true
     }
 
-    function spawnDanmaku(d) {
+    function isRealBlessing(d) {
+      const id = String((d && d.id) || '')
+      return !!id && !/^p\d+$/.test(id)
+    }
+
+    function clearSyntheticDanmakuFor(personKey) {
+      const layer = document.getElementById('dmLayer')
+      if (!layer || !personKey) return
+      ;[...layer.querySelectorAll('.dm')].forEach((el) => {
+        if (el.dataset.person !== personKey) return
+        if (el.dataset.real === '1') return
+        const fp = el.dataset.fp || ''
+        if (fp) dmOnScreen.delete(fp)
+        el.remove()
+        danmakuInFlight = Math.max(0, danmakuInFlight - 1)
+        const leftN = Math.max(0, Number(dmPersonOnScreen.get(personKey) || 1) - 1)
+        if (leftN) dmPersonOnScreen.set(personKey, leftN)
+        else dmPersonOnScreen.delete(personKey)
+      })
+    }
+
+    function spawnDanmaku(d, { firstPlay = false } = {}) {
       if (!d) return false
       if (!document.getElementById('app').classList.contains('mode-checkin')) return false
       const budget = animBudget()
       const fp = dmFingerprint(d)
       if (dmOnScreen.has(fp)) return false
       const personKey = dmPersonKey(d)
+      const real = isRealBlessing(d)
+      // 真实祝福首播不被「已签到」占位弹幕挡住，否则用户发了墙上却长时间空白
+      if (real && firstPlay && personKey) {
+        clearSyntheticDanmakuFor(personKey)
+        dmPersonCooldownUntil.delete(personKey)
+      }
       if (personKey && Number(dmPersonOnScreen.get(personKey) || 0) >= budget.dmPerPerson) return false
-      if (personKey && inCooldown(dmPersonCooldownUntil, personKey)) return false
+      if (personKey && inCooldown(dmPersonCooldownUntil, personKey) && !(real && firstPlay)) return false
       const layer = document.getElementById('dmLayer')
       if (!layer || layer.style.display === 'none') return false
       dmOnScreen.add(fp)
@@ -1340,6 +1384,9 @@
       const lane = pickLane(dmLaneUntil, 2800)
       const el = document.createElement('div')
       el.className = 'dm'
+      el.dataset.person = personKey || ''
+      el.dataset.fp = fp
+      el.dataset.real = real ? '1' : '0'
       el.style.top = (12 + lane * 8) + 'vh'
       const dur = (15 + Math.random() * 6) / DM_SPEED
       el.style.animationDuration = dur.toFixed(2) + 's'
@@ -1362,23 +1409,33 @@
       return true
     }
 
+    /** 有新人待首播时，仍穿插回放已上墙嘉宾，避免墙上只剩最新几人 */
+    function preferWallReplay(queue, tick) {
+      return queue.pendingCount() > 0 && queue.ambientSize() > 0 && tick % 2 === 0
+    }
+
     function tickLanterns() {
       if (document.getElementById('app').classList.contains('mode-checkin') === false) return
       const budget = animBudget()
       if (lanternInFlight >= budget.maxLanterns) return
       if (!lanternQueue.size()) return
+      lanternFairTick += 1
+      const replayFirst = preferWallReplay(lanternQueue, lanternFairTick)
       const tried = new Set()
       const tries = Math.max(1, Math.min(12, lanternQueue.size()))
-      for (let i = 0; i < tries; i++) {
-        const next = lanternQueue.peekNext(tried)
-        if (!next) return
-        tried.add(next.key)
-        if (spawnLantern(next.item, next.key)) {
-          lanternQueue.commit(next.key)
-          afterQueueChange()
-          return
+      for (let pass = 0; pass < 2; pass++) {
+        const preferAmbient = pass === 0 ? replayFirst : !replayFirst
+        for (let i = 0; i < tries; i++) {
+          const next = lanternQueue.peekNext(tried, { preferAmbient })
+          if (!next) break
+          tried.add(next.key)
+          if (spawnLantern(next.item, next.key)) {
+            lanternQueue.commit(next.key)
+            afterQueueChange()
+            return
+          }
+          if (next.first) lanternQueue.defer(next.key)
         }
-        if (next.first) lanternQueue.defer(next.key)
       }
     }
 
@@ -1387,18 +1444,23 @@
       const budget = animBudget()
       if (danmakuInFlight >= budget.maxDm) return
       if (!danmakuQueue.size()) return
+      danmakuFairTick += 1
+      const replayFirst = preferWallReplay(danmakuQueue, danmakuFairTick)
       const tried = new Set()
       const tries = Math.max(1, Math.min(16, danmakuQueue.size()))
-      for (let i = 0; i < tries; i++) {
-        const next = danmakuQueue.peekNext(tried)
-        if (!next) return
-        tried.add(next.key)
-        if (spawnDanmaku(next.item)) {
-          danmakuQueue.commit(next.key)
-          afterQueueChange()
-          return
+      for (let pass = 0; pass < 2; pass++) {
+        const preferAmbient = pass === 0 ? replayFirst : !replayFirst
+        for (let i = 0; i < tries; i++) {
+          const next = danmakuQueue.peekNext(tried, { preferAmbient })
+          if (!next) break
+          tried.add(next.key)
+          if (spawnDanmaku(next.item, { firstPlay: !!next.first })) {
+            danmakuQueue.commit(next.key)
+            afterQueueChange()
+            return
+          }
+          if (next.first) danmakuQueue.defer(next.key)
         }
-        if (next.first) danmakuQueue.defer(next.key)
       }
     }
 
@@ -1446,12 +1508,13 @@
 
       const dms = (snap && snap.danmaku) || []
       if (dms.length) {
-        // 真实祝福：FIFO 首播；丢弃旧的合成「已签到」占位，避免冲淡祝福
+        // 真实祝福：FIFO 首播后进入循环池；丢掉合成「已签到」，已播过的祝福继续轮播
         danmakuQueue.sync(
           dms.map((d) => ({ ...d, _rank: Number(d.id) || 0 })),
           { dropMissing: true }
         )
       } else if (rankedParts.length) {
+        // 尚无留言时，用已签到嘉宾做入场弹幕并循环，避免先到的人从墙上消失
         danmakuQueue.sync(
           rankedParts.map((p) => ({
             id: 'p' + p.id,
@@ -1753,6 +1816,39 @@
       })
     }
 
+    /** 同帧滚动头像尽量互不重复；池子小于格数才允许同一人再出现 */
+    function pickDistinctRollPeople(pool, slots, cursor) {
+      const list = Array.isArray(pool) ? pool : []
+      const n = Math.max(0, Number(slots) || 0)
+      if (!n) return []
+      if (!list.length) return Array.from({ length: n }, () => ({}))
+      const uniq = []
+      const seen = new Set()
+      list.forEach((p, idx) => {
+        const id = String((p && (p.id || p.openid || p.nickName)) || ('i' + idx))
+        if (seen.has(id)) return
+        seen.add(id)
+        uniq.push(p)
+      })
+      const src = uniq.length ? uniq : list
+      const out = []
+      const used = new Set()
+      const start = Math.abs(Number(cursor) || 0)
+      for (let i = 0; i < n; i++) {
+        let picked = null
+        for (let k = 0; k < src.length; k++) {
+          const p = src[(start + i + k) % src.length] || {}
+          const id = String((p && (p.id || p.openid || p.nickName)) || ('s' + i + '-' + k))
+          if (used.has(id) && used.size < src.length) continue
+          picked = p
+          used.add(id)
+          break
+        }
+        out.push(picked || src[(start + i) % src.length] || {})
+      }
+      return out
+    }
+
     function renderBlueSlots(winners, spinningNow, opts) {
       const round = currentRound()
       const n = Math.min(5, revealCount(round))
@@ -1777,9 +1873,10 @@
       const box = document.getElementById('blueSlots')
       const pool = (snap && snap.participants) || []
       const cells = []
+      const rolling = spinningNow && pool.length ? pickDistinctRollPeople(pool, n, rollCursor) : []
       for (let i = 0; i < n; i++) {
         if (spinningNow && pool.length) {
-          const p = pool[(rollCursor + i * 3) % pool.length] || {}
+          const p = rolling[i] || {}
           cells.push(slotHtml({ state: 'rolling', person: p }))
         } else if (list[i]) {
           cells.push(slotHtml({
@@ -1822,9 +1919,10 @@
       }
       grid.className = 'crowd-grid'
       const cells = []
+      const rolling = spinningNow && pool.length ? pickDistinctRollPeople(pool, n, rollCursor) : []
       for (let i = 0; i < n; i++) {
         if (spinningNow && pool.length) {
-          const p = pool[(rollCursor + i) % pool.length] || {}
+          const p = rolling[i] || {}
           cells.push(photoSlotHtml(p, { flipping: true, crowd: true }))
         } else {
           cells.push(

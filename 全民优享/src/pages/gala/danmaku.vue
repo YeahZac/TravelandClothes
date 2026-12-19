@@ -9,6 +9,7 @@
         :value="content"
         placeholder="写下你的祝福，最多 40 字"
         @input="onInput"
+        @blur="onInput"
       />
       <button class="cta" :loading="busy" :disabled="busy" @click="send">发送到大屏</button>
     </view>
@@ -25,8 +26,16 @@ import { requireAuth } from '../../utils/loginGate.js'
 import { galaPostDanmaku, readGalaPending, fetchGalaByCode } from '../../api/galaApi.js'
 
 const eventId = ref(0)
+const eventCode = ref('')
 const content = ref('')
 const busy = ref(false)
+
+function danmakuPath() {
+  const q = []
+  if (eventId.value) q.push(`eventId=${eventId.value}`)
+  if (eventCode.value) q.push(`code=${encodeURIComponent(eventCode.value)}`)
+  return `/pages/gala/danmaku${q.length ? `?${q.join('&')}` : ''}`
+}
 
 function onInput(e) {
   content.value = ((e && e.detail && e.detail.value) || '').slice(0, 40)
@@ -34,8 +43,9 @@ function onInput(e) {
 
 async function resolveEvent(q) {
   eventId.value = Number((q && q.eventId) || 0)
+  eventCode.value = String((q && q.code) || readGalaPending() || '').toUpperCase()
   if (eventId.value) return
-  const code = String((q && q.code) || readGalaPending() || '').toUpperCase()
+  const code = eventCode.value
   if (!code) return
   try {
     const data = await fetchGalaByCode(code)
@@ -45,7 +55,7 @@ async function resolveEvent(q) {
 
 async function send() {
   if (!isLoggedIn()) {
-    requireAuth('/pages/gala/danmaku')
+    requireAuth(danmakuPath())
     return
   }
   if (!eventId.value) {
