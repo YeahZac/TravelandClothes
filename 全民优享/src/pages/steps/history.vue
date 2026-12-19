@@ -47,6 +47,7 @@ import { session } from '../../store/session.js'
 import { apiStepsClaim, fetchStepsStatus } from '../../api/growth.js'
 import { goLogin } from '../../utils/loginGate.js'
 import { applyWalletEnergy } from '../../utils/energyFx.js'
+import { isStepsWerunEnabled } from '../../config/featureFlags.js'
 
 const list = ref([])
 const tiers = ref([])
@@ -66,6 +67,13 @@ function canClaim(it) {
 }
 
 async function load() {
+  if (!isStepsWerunEnabled()) {
+    uni.showToast({ title: '步数玩法暂未开放', icon: 'none' })
+    setTimeout(() => {
+      uni.switchTab({ url: '/pages/home/index', fail() {} })
+    }, 400)
+    return
+  }
   const fallbackTiers =
     (appConfig.game && appConfig.game.steps && appConfig.game.steps.tiers) || [
       { steps: 3000, energy: 30 },

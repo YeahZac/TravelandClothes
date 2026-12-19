@@ -22,10 +22,9 @@
     </view>
 
     <view class="body">
-      <!-- 1. Banner → 2. 金刚区 → 3. 步数兑换 → 4. 准点兑换 → 5. 动态 → 其余 -->
+      <!-- 1. Banner → 2. 金刚区 → 3. 准点兑换 → 4. 动态 → 其余（本版关闭步数条） -->
       <ModuleRenderer v-for="mod in bannerMods" :key="'b-' + mod.id" :mod="mod" />
       <ModuleRenderer v-for="mod in quickMods" :key="'q-' + mod.id" :mod="mod" />
-      <StepsExchangeBar v-if="!stepsMods.length" />
       <ModuleRenderer v-for="mod in stepsMods" :key="'s-' + mod.id" :mod="mod" />
       <ModuleRenderer v-for="mod in flashMods" :key="'f-' + mod.id" :mod="mod" />
       <ModuleRenderer v-for="mod in checkinMods" :key="'c-' + mod.id" :mod="mod" />
@@ -44,7 +43,6 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
 import ModuleRenderer from '../../components/modules/ModuleRenderer.vue'
-import StepsExchangeBar from '../../components/modules/StepsExchangeBar.vue'
 import RewardPopup from '../../components/RewardPopup.vue'
 import HomeEntryPopup from '../../components/HomeEntryPopup.vue'
 import EnergyDeltaFx from '../../components/EnergyDeltaFx.vue'
@@ -56,6 +54,9 @@ import { syncTabBar } from '../../utils/tabbar.js'
 import { usePageShare } from '../../utils/share.js'
 import { getStatusBarHeight } from '../../utils/systemInfo.js'
 import { authEpoch, isLoggedIn } from '../../api/auth.js'
+import { isStepsWerunEnabled } from '../../config/featureFlags.js'
+
+const stepsOn = isStepsWerunEnabled()
 
 const displayEnergy = computed(() => {
   void session.authEpoch
@@ -71,7 +72,9 @@ const statusBar = ref(getStatusBarHeight(20))
 const modules = computed(() => pageModules('home'))
 const bannerMods = computed(() => modules.value.filter((m) => m.type === 'banner_swiper'))
 const quickMods = computed(() => modules.value.filter((m) => m.type === 'quick_grid'))
-const stepsMods = computed(() => modules.value.filter((m) => m.type === 'steps_exchange'))
+const stepsMods = computed(() =>
+  stepsOn ? modules.value.filter((m) => m.type === 'steps_exchange') : []
+)
 const flashMods = computed(() =>
   modules.value.filter((m) => m.type === 'countdown_bar' || m.type === 'flash_redeem')
 )

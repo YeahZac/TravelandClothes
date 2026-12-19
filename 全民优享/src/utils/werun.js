@@ -4,7 +4,14 @@
  * - 未授权：明确 needSetting，禁止静默“同步成功”
  * - 开发者工具：getWeRunData 常失败，仅在明确 mock 且调用方允许时返回模拟步数
  * - 用户关闭/拒绝授权后写入本地 deferred，自动路径不再弹系统授权/设置页；仅「步数同步」强制再问
+ * - STEPS_WERUN_ENABLED=false 时全部短路，不调用 authorize / getWeRunData / openSetting
  */
+
+import { isStepsWerunEnabled } from '../config/featureFlags.js'
+
+function stepsDisabledResult() {
+  return { ok: false, skipped: 'disabled', disabled: true, msg: '步数玩法暂未开放' }
+}
 
 const WERUN_PROMPT_DEFER_KEY = 'qmyx_werun_prompt_deferred'
 
@@ -82,6 +89,9 @@ function isDevtools() {
 
 /** 打开设置页，引导用户打开运动步数权限 */
 export function openWeRunSetting() {
+  if (!isStepsWerunEnabled()) {
+    return Promise.resolve({ ok: false, granted: false, skipped: 'disabled' })
+  }
   return new Promise((resolve) => {
     // #ifdef MP-WEIXIN
     uni.openSetting({
@@ -107,6 +117,7 @@ export function openWeRunSetting() {
 
 /** 只读：是否已授权 scope.werun（不弹窗） */
 export function isWeRunGranted() {
+  if (!isStepsWerunEnabled()) return Promise.resolve(false)
   return new Promise((resolve) => {
     // #ifdef MP-WEIXIN
     uni.getSetting({
@@ -130,6 +141,9 @@ export function isWeRunGranted() {
  * @param {{ force?: boolean }} [opts] force=true 时忽略 deferred，用于「步数同步」显式点击
  */
 export function authorizeWeRun(opts = {}) {
+  if (!isStepsWerunEnabled()) {
+    return Promise.resolve({ ...stepsDisabledResult(), needSetting: false })
+  }
   const force = !!opts.force
   return new Promise((resolve) => {
     // #ifdef MP-WEIXIN
@@ -291,6 +305,7 @@ function readWeRunData(hint) {
  *   forceAuthorize：显式「步数同步」时强制再申请授权（忽略 deferred）
  */
 export async function getWeRunPayload(opts = {}) {
+  if (!isStepsWerunEnabled()) return stepsDisabledResult()
   const hint = platformHint()
   const allowMock = opts.allowMock === true || (opts.allowMock !== false && isDevtools())
 

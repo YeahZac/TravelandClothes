@@ -55,6 +55,7 @@ import { applyWalletEnergy, flashEnergyDelta } from '../../utils/energyFx.js'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
 import { resolveLinkEntryTitle, LINK_TITLE_FALLBACK } from '../../utils/entrySlots.js'
 import { usePageShare } from '../../utils/share.js'
+import { isStepsWerunEnabled } from '../../config/featureFlags.js'
 
 usePageShare({ channel: 'share_steps' })
 
@@ -168,6 +169,14 @@ function applyStatus(r) {
 }
 
 async function reload() {
+  if (!isStepsWerunEnabled()) {
+    uni.setNavigationBarTitle({ title: '步数玩法' })
+    uni.showToast({ title: '步数玩法暂未开放', icon: 'none' })
+    setTimeout(() => {
+      uni.switchTab({ url: '/pages/home/index', fail() {} })
+    }, 400)
+    return
+  }
   const title = resolveLinkEntryTitle('energy', appConfig.pages) || LINK_TITLE_FALLBACK.energy || '换步数'
   uni.setNavigationBarTitle({ title })
   if (!(USE_REMOTE && getToken() && isLoggedIn())) {

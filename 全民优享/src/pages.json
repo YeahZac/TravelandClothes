@@ -14,8 +14,8 @@
         "navigationStyle": "custom",
         "navigationBarTitleText": "一键登录",
         "disableScroll": true,
-        "backgroundColor": "#1A2E28",
-        "backgroundColorContent": "#1A2E28"
+        "backgroundColor": "#FBF8F4",
+        "backgroundColorContent": "#FBF8F4"
       }
     },
     {

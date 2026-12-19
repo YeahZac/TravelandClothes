@@ -28,6 +28,7 @@ import {
 import { session } from '../store/session.js'
 import { chinaDayKey } from './chinaTime.js'
 import { currentRouteIsGala } from '../api/galaApi.js'
+import { isStepsWerunEnabled } from '../config/featureFlags.js'
 
 const LAST_AT_KEY = 'qmyx_steps_last_sync_at'
 const LAST_DAY_KEY = 'qmyx_steps_last_sync_day'
@@ -77,6 +78,9 @@ async function prepareSessionKey() {
  *   requestAuth：显式「步数同步」才为 true；会清 deferred 并允许 authorize / getWeRunData
  */
 export async function maybeAutoSyncSteps(opts = {}) {
+  if (!isStepsWerunEnabled()) {
+    return { skipped: 'disabled', disabled: true }
+  }
   const force = !!opts.force
   const silent = opts.silent !== false
   const requestAuth = !!opts.requestAuth

@@ -11,13 +11,11 @@ function getTokenSafe() {
   }
 }
 import { syncCartAfterAuth } from './utils/postLogin.js'
-import { maybeAutoSyncSteps } from './utils/stepsAutoSync.js'
 import { captureInviteFromLaunch } from './utils/inviteCapture.js'
-import { parseGalaScene, saveGalaPending, shouldSkipStepsForGala } from './api/galaApi.js'
+import { parseGalaScene, saveGalaPending } from './api/galaApi.js'
 import { resetToGuest } from './store/session.js'
 import { ensureShareMenuVisible } from './utils/share.js'
 import { installUiGuard } from './utils/uiGuard.js'
-import { isLoggedIn } from './api/auth.js'
 
 function captureGalaFromLaunch(options, { navigate = false } = {}) {
   try {
@@ -116,16 +114,6 @@ export default {
     // 从后台回前台 / 扫码热启动时也要补跳签到页
     captureGalaFromLaunch(options, { navigate: true })
     ensureShareMenuVisible()
-    // 回前台静默同步（已授权才读；拒绝/关闭后不弹授权，靠首页「步数同步」）
-    try {
-      if (getTokenSafe() && isLoggedIn() && !shouldSkipStepsForGala(options)) {
-        maybeAutoSyncSteps({
-          silent: true,
-          minIntervalMs: 45 * 1000,
-          requestAuth: false,
-        }).catch(() => {})
-      }
-    } catch (_) {}
   },
 }
 </script>

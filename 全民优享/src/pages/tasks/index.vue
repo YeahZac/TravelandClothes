@@ -12,7 +12,7 @@
         </view>
       </view>
 
-      <view class="steps-box">
+      <view v-if="stepsOn" class="steps-box">
         <view class="steps-left">
           <text class="steps-n">{{ stepsToday }}</text>
           <text class="yx-muted">{{ stepsHint }}</text>
@@ -28,7 +28,7 @@
         </button>
       </view>
 
-      <view class="tiers">
+      <view v-if="stepsOn" class="tiers">
         <view
           v-for="tier in displayTiers"
           :key="tier.steps"
@@ -84,9 +84,10 @@
       </view>
     </view>
 
-    <view class="tip yx-muted">
+    <view v-if="stepsOn" class="tip yx-muted">
       已授权时自动同步步数；未授权请到首页点「步数同步」，达标后点领取
     </view>
+    <LoginSheet />
   </view>
 </template>
 
@@ -111,6 +112,10 @@ import { maybeAutoSyncSteps } from '../../utils/stepsAutoSync.js'
 import { showRewardedAd } from '../../utils/rewardedAd.js'
 import { appConfig } from '../../store/appConfig.js'
 import { setPendingShare, buildInvitePath, usePageShare } from '../../utils/share.js'
+import { isStepsWerunEnabled } from '../../config/featureFlags.js'
+import LoginSheet from '../../components/LoginSheet.vue'
+
+const stepsOn = isStepsWerunEnabled()
 
 usePageShare({ channel: 'share_task' })
 
@@ -233,18 +238,25 @@ function applyIaa(r) {
 async function refresh() {
   if (!(USE_REMOTE && getToken())) return
   try {
-    const [st, ia, tasks] = await Promise.all([
-      fetchStepsStatus(),
-      fetchIaaStatus(),
-      fetchTodayTasks().catch(() => null),
-    ])
-    applySteps(st)
+    const jobs = [fetchIaaStatus(), fetchTodayTasks().catch(() => null)]
+    if (stepsOn) jobs.unshift(fetchStepsStatus())
+    const results = await Promise.all(jobs)
+    let ia
+    let tasks
+    if (stepsOn) {
+      applySteps(results[0])
+      ia = results[1]
+      tasks = results[2]
+    } else {
+      ia = results[0]
+      tasks = results[1]
+    }
     applyIaa(ia)
     if (tasks && Array.isArray(tasks.list)) remoteTasks.value = tasks.list
   } catch (e) {
     console.warn('[tasks] refresh', e)
   }
-  if (USE_REMOTE && getToken() && isLoggedIn()) {
+  if (stepsOn && USE_REMOTE && getToken() && isLoggedIn()) {
     try {
       const r = await maybeAutoSyncSteps({ silent: true, minIntervalMs: 45 * 1000 })
       if (r && r.ok) applySteps(r)

@@ -51,6 +51,7 @@
         </view>
       </view>
     </view>
+    <LoginSheet />
   </view>
 </template>
 
@@ -72,6 +73,7 @@ import CmsImage from '../../components/CmsImage.vue'
 import PriceMix from '../../components/PriceMix.vue'
 import { bindPullRefresh } from '../../utils/pullRefresh.js'
 import { usePageShare } from '../../utils/share.js'
+import LoginSheet from '../../components/LoginSheet.vue'
 
 const filter = ref('all')
 const remoteGifts = ref([])

@@ -3,7 +3,7 @@
     <BannerSwiper v-if="mod.type === 'banner_swiper'" :mod="mod" />
     <CheckinStripMod v-else-if="mod.type === 'checkin_strip'" :mod="mod" />
     <QuickGrid v-else-if="mod.type === 'quick_grid'" :mod="mod" />
-    <StepsExchangeBar v-else-if="mod.type === 'steps_exchange'" :mod="mod" />
+    <StepsExchangeBar v-else-if="stepsOn && mod.type === 'steps_exchange'" :mod="mod" />
     <FlashRedeemBar v-else-if="mod.type === 'flash_redeem' || mod.type === 'countdown_bar'" :mod="mod" />
     <ActivityTicker v-else-if="mod.type === 'activity_ticker'" :mod="mod" />
     <ContentFeed v-else-if="mod.type === 'content_feed'" :mod="mod" />
@@ -36,8 +36,10 @@ import TicketList from './TicketList.vue'
 import MenuGroup from './MenuGroup.vue'
 import RichTextMod from './RichTextMod.vue'
 import ShareBarMod from './ShareBarMod.vue'
+import { isStepsWerunEnabled } from '../../config/featureFlags.js'
 
 defineProps({ mod: { type: Object, required: true } })
+const stepsOn = isStepsWerunEnabled()
 </script>
 
 <style scoped>

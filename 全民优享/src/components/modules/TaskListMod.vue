@@ -97,6 +97,7 @@ import { apiCompleteTask, apiRecordTaskAction, fetchTodayTasks } from '../../api
 import { requireAuth } from '../../utils/loginGate.js'
 import { setPendingShare, buildInvitePath } from '../../utils/share.js'
 import { shanghaiDayKey, msUntilNextShanghaiMidnight } from '../../utils/dayKey.js'
+import { isStepsWerunEnabled } from '../../config/featureFlags.js'
 import VIcon from '../VIcon.vue'
 import CmsImage from '../CmsImage.vue'
 
@@ -117,6 +118,7 @@ const RETIRED_ACTIONS = new Set(['checkin', 'ad', 'mall', 'festival'])
 function isRetiredTask(item) {
   const a = normalizeAction((item && (item.action || item.id)) || '')
   const id = String((item && item.id) || '').toLowerCase()
+  if (!isStepsWerunEnabled() && (a === 'steps' || id.includes('step'))) return true
   return RETIRED_ACTIONS.has(a) || id === 'checkin' || id === 'ad'
 }
 
@@ -567,6 +569,10 @@ async function onTask(t) {
       return
     }
     if (action === 'steps') {
+      if (!isStepsWerunEnabled()) {
+        uni.showToast({ title: '步数玩法暂未开放', icon: 'none' })
+        return
+      }
       uni.navigateTo({ url: '/pages/steps/exchange' })
       return
     }

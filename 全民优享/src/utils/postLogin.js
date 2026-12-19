@@ -1,13 +1,14 @@
 /**
- * 登录成功后的副作用：购物车同步、签到补拉、微信运动步数静默上报。
+ * 登录成功后的副作用：购物车同步、签到补拉。
  * 不放进 auth.js，避免与 cart 循环依赖，也不用动态 import（小程序编译会炸）。
- * 不在登录后自动弹微信运动授权/设置页；拒绝后由「步数同步」显式再问。
+ * 本版关闭步数：登录后不再触达微信运动。
  */
 import { syncCartFromServer } from '../store/cart.js'
 import { maybeAutoSyncSteps } from './stepsAutoSync.js'
 import { USE_REMOTE, getToken } from '../api/request.js'
 import { isLoggedIn, syncCheckinAfterAuth } from '../api/auth.js'
 import { currentRouteIsGala } from '../api/galaApi.js'
+import { isStepsWerunEnabled } from '../config/featureFlags.js'
 
 export async function syncCartAfterAuth() {
   try {
@@ -24,8 +25,9 @@ export async function requestProductPermissions() {
   return { ok: false, skipped: true, deferred: true }
 }
 
-/** 登录后静默同步今日步数（已授权才读；不弹 authorize / openSetting） */
+/** 登录后静默同步今日步数；步数关闭时直接跳过 */
 export async function syncStepsAfterAuth() {
+  if (!isStepsWerunEnabled()) return { skipped: 'disabled' }
   if (!(USE_REMOTE && getToken() && isLoggedIn())) return null
   if (currentRouteIsGala()) return { skipped: 'gala' }
   return maybeAutoSyncSteps({
@@ -48,9 +50,10 @@ export async function runPostLoginSideEffects(opts = {}) {
       ? syncCheckinAfterAuth().catch((e) => console.warn('[postLogin] checkin', e && e.message))
       : Promise.resolve(),
   ])
-  // 延后静默同步：不申请权限，避免关授权后各页循环弹窗
-  setTimeout(() => {
-    syncStepsAfterAuth().catch((e) => console.warn('[postLogin] steps deferred', e && e.message))
-  }, 1200)
-  return { deferredSteps: true }
+  if (isStepsWerunEnabled()) {
+    setTimeout(() => {
+      syncStepsAfterAuth().catch((e) => console.warn('[postLogin] steps deferred', e && e.message))
+    }, 1200)
+  }
+  return { deferredSteps: isStepsWerunEnabled() }
 }

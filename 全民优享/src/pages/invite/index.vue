@@ -95,6 +95,7 @@
     />
 
     <button class="yx-btn yx-btn-orange share" open-type="share">喊好友搭把手</button>
+    <LoginSheet />
   </view>
 </template>
 
@@ -111,6 +112,7 @@ import { usePageShare } from '../../utils/share.js'
 import { resolveLinkEntryTitle, LINK_TITLE_FALLBACK } from '../../utils/entrySlots.js'
 import { ensureLocalImage } from '../../utils/cloudImage.js'
 import { requireAuth } from '../../utils/loginGate.js'
+import LoginSheet from '../../components/LoginSheet.vue'
 
 const pageName = computed(
   () => resolveLinkEntryTitle('invite', appConfig.pages) || LINK_TITLE_FALLBACK.invite || '邀好友'

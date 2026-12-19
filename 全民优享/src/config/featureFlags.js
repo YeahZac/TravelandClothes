@@ -12,6 +12,16 @@ export function isEnergyJarPlayEnabled() {
 }
 
 /**
+ * 微信运动 / 步数兑能量。本版关闭：启动、登录、首页、每日任务都不申请 scope.werun、
+ * 不调用 getWeRunData，也不展示步数条 / 换步数入口。下版重开改 true。
+ */
+export const STEPS_WERUN_ENABLED = false
+
+export function isStepsWerunEnabled() {
+  return STEPS_WERUN_ENABLED === true
+}
+
+/**
  * C 端校园合伙人数据门户（推广大使页 / 分成提现表）。
  * 本版关闭：不展示入口与数据页；头像下合伙人角标仍可由服务端身份驱动。
  * 运营归因与计佣在 CMS / 服务端，不依赖此开关。
@@ -113,9 +123,57 @@ function sanitizeMineLayout(page) {
   }
 }
 
+function isStepsEntry(it) {
+  if (!it || typeof it !== 'object') return false
+  const id = String(it.id || '')
+  const name = String(it.name || it.title || '')
+  const iconKey = String(it.iconKey || '')
+  const path = String(it.path || '')
+  return (
+    id === 'q_steps' ||
+    name === '换步数' ||
+    iconKey === 'steps' ||
+    path.includes('/pages/steps/')
+  )
+}
+
+function stripStepsFromModules(modules) {
+  if (!Array.isArray(modules)) return modules
+  return modules
+    .map(cloneMod)
+    .filter((m) => m && m.type !== 'steps_exchange')
+    .map((m) => {
+      const payload = m.payload
+      if (!payload) return m
+      ;['items', 'entries', 'icons', 'list', 'tiles'].forEach((k) => {
+        if (Array.isArray(payload[k])) {
+          payload[k] = payload[k].filter((it) => !isStepsEntry(it))
+        }
+      })
+      return m
+    })
+}
+
+/** 关掉步数模块时：去掉首页步数条、金刚区「换步数」及其它入口 */
+export function sanitizeStepsFromConfig(cfg) {
+  if (!cfg || isStepsWerunEnabled()) return cfg
+  const next = { ...cfg }
+  if (next.pages && typeof next.pages === 'object') {
+    const pages = { ...next.pages }
+    Object.keys(pages).forEach((pk) => {
+      const page = pages[pk]
+      if (!page || !Array.isArray(page.modules)) return
+      pages[pk] = { ...page, modules: stripStepsFromModules(page.modules) }
+    })
+    next.pages = pages
+  }
+  return next
+}
+
 /** 配置清洗：去掉「偷能量」等玩法入口；本版 Tab/页名为每日任务 */
 export function sanitizeEnergyJarPlayFromConfig(cfg) {
   if (!cfg) return cfg
+  cfg = sanitizeStepsFromConfig(cfg)
   const next = { ...cfg }
   let fallback = null
   try {

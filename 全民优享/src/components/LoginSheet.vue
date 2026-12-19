@@ -209,50 +209,55 @@ watch(
 )
 
 async function bootstrap() {
-  busy.value = false
-  agreed.value = false
-  inviteErr.value = ''
-  inviteOk.value = false
-  nickName.value = ''
-  avatarUrl.value = ''
-  avatarLocal.value = ''
-
-  const logged = !!(getToken() && (isLoggedIn() || session.user.loggedIn))
-  profileOnly.value = logged && needsProfileComplete(session.user) && !isGalaFlow()
-  if (profileOnly.value) {
-    const sn = session.user.nickName || ''
-    const sa = String(session.user.avatarUrl || '').trim()
-    nickName.value = !isPlaceholderNick(sn) ? sn : ''
-    avatarUrl.value = sa || ''
-  }
-
-  if (isGalaFlow()) {
-    clearPendingInvite()
-    showInvite.value = false
-    inviteCode.value = ''
-  } else {
-    showInvite.value = !hasEverLogged() && !profileOnly.value
-    inviteCode.value = showInvite.value ? readPendingInviteCode() : ''
-    if (!inviteCode.value) clearPendingInvite()
-  }
-
   try {
-    const meta = await Promise.race([
-      fetchLegalMeta(),
-      new Promise((r) => setTimeout(() => r(null), 3000)),
-    ])
-    if (meta && meta.tos && meta.tos.version) tosVersion.value = meta.tos.version
-    if (meta && meta.privacy && meta.privacy.version) privacyVersion.value = meta.privacy.version
-  } catch (_) {}
+    busy.value = false
+    agreed.value = false
+    inviteErr.value = ''
+    inviteOk.value = false
+    nickName.value = ''
+    avatarUrl.value = ''
+    avatarLocal.value = ''
 
-  if (showInvite.value && inviteCode.value) {
-    const ok = await validateInvite()
-    if (ok === false) {
-      inviteCode.value = ''
-      inviteErr.value = ''
-      clearPendingInvite()
+    const logged = !!(getToken() && (isLoggedIn() || (session.user && session.user.loggedIn)))
+    profileOnly.value = logged && needsProfileComplete(session.user || {}) && !isGalaFlow()
+    if (profileOnly.value) {
+      const sn = (session.user && session.user.nickName) || ''
+      const sa = String((session.user && session.user.avatarUrl) || '').trim()
+      nickName.value = !isPlaceholderNick(sn) ? sn : ''
+      avatarUrl.value = sa || ''
     }
-  } else inviteErr.value = ''
+
+    if (isGalaFlow()) {
+      clearPendingInvite()
+      showInvite.value = false
+      inviteCode.value = ''
+    } else {
+      showInvite.value = !hasEverLogged() && !profileOnly.value
+      inviteCode.value = showInvite.value ? readPendingInviteCode() : ''
+      if (!inviteCode.value) clearPendingInvite()
+    }
+
+    try {
+      const meta = await Promise.race([
+        fetchLegalMeta(),
+        new Promise((r) => setTimeout(() => r(null), 3000)),
+      ])
+      if (meta && meta.tos && meta.tos.version) tosVersion.value = meta.tos.version
+      if (meta && meta.privacy && meta.privacy.version) privacyVersion.value = meta.privacy.version
+    } catch (_) {}
+
+    if (showInvite.value && inviteCode.value) {
+      const ok = await validateInvite()
+      if (ok === false) {
+        inviteCode.value = ''
+        inviteErr.value = ''
+        clearPendingInvite()
+      }
+    } else inviteErr.value = ''
+  } catch (e) {
+    console.warn('[loginSheet] bootstrap', e && e.message)
+    busy.value = false
+  }
 }
 
 function isLoginPage() {
@@ -323,6 +328,16 @@ async function validateInvite() {
 }
 
 function afterLoginNav() {
+  try {
+    afterLoginNavUnsafe()
+  } catch (e) {
+    console.warn('[loginSheet] nav', e && e.message)
+    closeLoginSheet()
+    uni.switchTab({ url: '/pages/home/index', fail() {} })
+  }
+}
+
+function afterLoginNavUnsafe() {
   const redirect = loginSheet.redirect || ''
   const onLoginRoute = isLoginPage()
   closeLoginSheet()
@@ -418,11 +433,18 @@ function failLogin(e) {
     inviteErr.value = msg
   }
   console.error('[login]', msg, e)
-  uni.showModal({
-    title: '授权失败',
-    content: String(msg).slice(0, 160),
-    showCancel: false,
-  })
+  try {
+    uni.showModal({
+      title: '授权失败',
+      content: String(msg).slice(0, 160),
+      showCancel: false,
+      fail() {},
+    })
+  } catch (_) {
+    try {
+      uni.showToast({ title: String(msg).slice(0, 40), icon: 'none', fail() {} })
+    } catch (__) {}
+  }
 }
 
 /** 年会：仅身份登录 */
@@ -445,9 +467,11 @@ async function onIdentityLoginOnly() {
       inviteCode: inviteCode.value || '',
       code: wxCode || '',
     })
-    runPostLoginSideEffects({
-      needCheckinSync: !!(loginResult && loginResult.needCheckinSync),
-    }).catch(() => {})
+    try {
+      runPostLoginSideEffects({
+        needCheckinSync: !!(loginResult && loginResult.needCheckinSync),
+      }).catch(() => {})
+    } catch (_) {}
     uni.showToast({ title: '授权成功', icon: 'success' })
     setTimeout(afterLoginNav, 350)
   } catch (e) {
@@ -505,9 +529,11 @@ async function onAuthorizeSubmit(e) {
       inviteCode: inviteCode.value || '',
       code: wxCode || '',
     })
-    runPostLoginSideEffects({
-      needCheckinSync: !!(loginResult && loginResult.needCheckinSync),
-    }).catch(() => {})
+    try {
+      runPostLoginSideEffects({
+        needCheckinSync: !!(loginResult && loginResult.needCheckinSync),
+      }).catch(() => {})
+    } catch (_) {}
 
     // 临时头像：登录后上传并回写（不挡进页）
     if (preAvatar && isTempAvatarPath(preAvatar)) {

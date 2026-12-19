@@ -1,6 +1,6 @@
 import { resolveLink } from '../store/appConfig.js'
 import { doCheckin } from '../store/session.js'
-import { isEnergyJarPlayEnabled, isEnergyJarPlayPath } from '../config/featureFlags.js'
+import { isEnergyJarPlayEnabled, isEnergyJarPlayPath, isStepsWerunEnabled } from '../config/featureFlags.js'
 import { requireAuth, currentPagePath } from './loginGate.js'
 
 /** 与 pages.json tabBar 对齐；CMS 若把 tab 配成 page 也能兜底 */
@@ -64,10 +64,23 @@ function blockPlayIfHidden(path) {
   return true
 }
 
+function isStepsPath(path) {
+  const p = String(path || '').split('?')[0]
+  return p.includes('/pages/steps/')
+}
+
+function blockStepsIfHidden(path) {
+  if (isStepsWerunEnabled()) return false
+  if (!isStepsPath(path)) return false
+  uni.showToast({ title: '步数玩法暂未开放', icon: 'none' })
+  return true
+}
+
 export function openPage(path, params) {
   const url = withQuery(normalizePath(path), params)
   const bare = url.split('?')[0]
   if (blockPlayIfHidden(bare)) return
+  if (blockStepsIfHidden(bare)) return
   if (isTabPath(bare)) {
     uni.switchTab({ url: bare })
     return
@@ -83,6 +96,10 @@ export function openEntry(item) {
     const iconKey = String(item.iconKey || '')
     const id = String(item.id || '')
     if (iconKey === 'steps' || name === '换步数' || id === 'q_steps') {
+      if (!isStepsWerunEnabled()) {
+        uni.showToast({ title: '步数玩法暂未开放', icon: 'none' })
+        return
+      }
       if (!requireAuth('/pages/steps/exchange')) return
       uni.navigateTo({ url: '/pages/steps/exchange' })
       return
@@ -111,6 +128,7 @@ export function openLink(linkOrKey) {
   }
 
   if (blockPlayIfHidden(link.path)) return
+  if (blockStepsIfHidden(link.path)) return
 
   if (link.type === 'tab' || isTabPath(link.path)) {
     uni.switchTab({ url: normalizePath(link.path).split('?')[0] })
