@@ -685,7 +685,7 @@
 </head>
 <body>
   <div id="loadBanner" class="load-banner" role="status"></div>
-  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-19-blessing-loop-reel</div>
+  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-19-roundseen-wall</div>
   <div id="app" class="mode-checkin">
     <div class="fx-fireworks" aria-hidden="true">
       <span class="fw fw1"></span>
@@ -849,7 +849,7 @@
       const pendingSet = new Set()
       const ambient = []
       const ambientSet = new Set()
-      const roundBag = new Set()
+      const roundSeen = new Set()
       return {
         sync(list, { dropMissing = false } = {}) {
           const incoming = list || []
@@ -886,7 +886,7 @@
                 const i = ambient.indexOf(k)
                 if (i >= 0) ambient.splice(i, 1)
               }
-              roundBag.delete(k)
+              roundSeen.delete(k)
             })
           }
         },
@@ -2190,12 +2190,6 @@
       pollBusy = true
       try {
         await fetchSnap()
-        setLoadBanner('')
-        if (!spinning) await applySnap()
-        else {
-          syncAnimPools()
-          updateEventBrand()
-        }
       } catch (e) {
         console.warn(e)
         const reason = (e && e.message) || '请检查场次 code / 网络'
@@ -2204,6 +2198,24 @@
         document.getElementById('checkinTitle').textContent = '扫码签到送祝福'
         document.getElementById('checkinSub').textContent = '大屏暂时连不上，请从主办台重新打开'
         setLoadBanner('大屏数据未取到：' + reason + ' · 场次 ' + code + ' · API ' + API)
+        pollBusy = false
+        if (pollQueued) {
+          pollQueued = false
+          setTimeout(loop, 120)
+        }
+        return
+      }
+      try {
+        setLoadBanner('')
+        if (!spinning) await applySnap()
+        else {
+          syncAnimPools()
+          updateEventBrand()
+        }
+      } catch (e) {
+        console.warn(e)
+        const reason = (e && e.message) || '签到墙上屏失败'
+        setLoadBanner('大屏画面刷新失败：' + reason + ' · 场次 ' + code)
       } finally {
         pollBusy = false
         if (pollQueued) {
