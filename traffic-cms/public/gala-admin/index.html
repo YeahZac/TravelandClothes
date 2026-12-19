@@ -1190,7 +1190,7 @@
     </div><!-- .main -->
   </div><!-- .shell -->
   <div class="toast" id="toast" role="status"></div>
-  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-04-keep-login-7d-v1</div>
+  <div class="cms-build" id="galaAdminStamp" title="用于核对云托管是否已吃到最新主办台前端">GALA_UI 2026-12-19-first-prize-lock</div>
   <div class="modal-mask" id="confirmMask" role="dialog" aria-modal="true">
     <div class="modal">
       <h3 id="confirmTitle">确认操作</h3>
@@ -1795,6 +1795,7 @@
               <span class="dot">奖品 ${qtySum || kindN} 件</span>
               <span class="dot">${rule}</span>
               <span class="dot">${kindN} 种</span>
+              ${Number(p.reservedParticipantId) > 0 ? '<span class="dot">指定已签到嘉宾</span>' : ''}
             </p>
           </div>
           <div class="award-actions">
@@ -2132,10 +2133,16 @@
         method: 'POST',
         body: JSON.stringify({ mode: 'draw', roundId: r.id }),
       })
-      const data = await api(`/events/${currentEvent.id}/rounds/${r.id}/draw-host`, {
-        method: 'POST',
-        body: JSON.stringify({ redraw: !!redraw }),
-      })
+      let data
+      try {
+        data = await api(`/events/${currentEvent.id}/rounds/${r.id}/draw-host`, {
+          method: 'POST',
+          body: JSON.stringify({ redraw: !!redraw }),
+        })
+      } catch (e) {
+        window.alert(e.message || '开奖失败')
+        throw e
+      }
       toast(
         redraw
           ? '已重抽：请在大屏点「停止抽奖」揭晓'

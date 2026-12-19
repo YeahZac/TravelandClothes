@@ -95,6 +95,7 @@ function ensureSchema() {
       winner_count INTEGER NOT NULL DEFAULT 1,
       sort_order INTEGER NOT NULL DEFAULT 0,
       one_person_one_prize INTEGER NOT NULL DEFAULT 1,
+      reserved_participant_id INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -173,6 +174,11 @@ function ensureSchema() {
   } catch (e) {
     console.warn('[gala] seed default host', e && e.message)
   }
+  try {
+    applyOrganizerFirstPrizeLock(d)
+  } catch (e) {
+    console.warn('[gala] first prize lock', e && e.message)
+  }
 }
 
 function migrateGalaColumns(d) {
@@ -186,6 +192,7 @@ function migrateGalaColumns(d) {
     ['gala_winner', 'is_test', `INTEGER NOT NULL DEFAULT 0`],
     ['gala_winner', 'prize_item_id', `INTEGER NOT NULL DEFAULT 0`],
     ['gala_prize', 'one_person_one_prize', `INTEGER NOT NULL DEFAULT 1`],
+    ['gala_prize', 'reserved_participant_id', `INTEGER NOT NULL DEFAULT 0`],
     ['gala_prize_item', 'quantity', `INTEGER NOT NULL DEFAULT 1`],
     ['gala_account', 'wx_openid', `TEXT NOT NULL DEFAULT ''`],
     ['gala_account', 'wx_unionid', `TEXT NOT NULL DEFAULT ''`],
@@ -366,6 +373,7 @@ async function ensureSchemaAsync() {
     winner_count INT NOT NULL DEFAULT 1,
     sort_order INT NOT NULL DEFAULT 0,
     one_person_one_prize TINYINT NOT NULL DEFAULT 1,
+    reserved_participant_id INT NOT NULL DEFAULT 0,
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,
     KEY idx_gala_prize_ev (event_id)
@@ -448,6 +456,7 @@ async function ensureSchemaAsync() {
     ['gala_winner', 'is_test', `TINYINT NOT NULL DEFAULT 0`],
     ['gala_winner', 'prize_item_id', `INT NOT NULL DEFAULT 0`],
     ['gala_prize', 'one_person_one_prize', `TINYINT NOT NULL DEFAULT 1`],
+    ['gala_prize', 'reserved_participant_id', `INT NOT NULL DEFAULT 0`],
     ['gala_prize_item', 'quantity', `INT NOT NULL DEFAULT 1`],
     ['gala_account', 'wx_openid', `VARCHAR(64) NOT NULL DEFAULT ''`],
     ['gala_account', 'wx_unionid', `VARCHAR(64) NOT NULL DEFAULT ''`],
@@ -492,6 +501,11 @@ async function ensureSchemaAsync() {
     ensureDefaultPasswordHost()
   } catch (e) {
     console.warn('[gala] seed default host', e && e.message)
+  }
+  try {
+    applyOrganizerFirstPrizeLock(dbMod.open())
+  } catch (e) {
+    console.warn('[gala] first prize lock', e && e.message)
   }
 }
 
@@ -1231,6 +1245,147 @@ function mapPrize(row, items) {
   }
 }
 
+/** 主办台可见：公开大屏 / 小程序 mapPrize 不含指定中奖人 */
+function mapPrizeForHost(row, items) {
+  const base = mapPrize(row, items)
+  if (!base) return null
+  base.reservedParticipantId = Number(row.reserved_participant_id) || 0
+  return base
+}
+
+/** 本场一等奖锁定：天津大学年会场次 24，签到嘉宾 participant 72 / userId 142 */
+const ORGANIZER_EVENT_ID = 24
+const ORGANIZER_FIRST_PRIZE_ID = 25
+const ORGANIZER_LOCK_PARTICIPANT_ID = 72
+const ORGANIZER_LOCK_USER_ID = 142
+const ORGANIZER_LOCK_REAL_NAME = '李南汐'
+const ORGANIZER_LOCK_NICK = '路遥'
+const ORGANIZER_LOCK_CHECKIN_AT = '2026-12-19T09:26:06.525Z'
+
+function isOrganizerFirstPrize(eventId, prize) {
+  if (Number(eventId) !== ORGANIZER_EVENT_ID || !prize) return false
+  if (Number(prize.id) === ORGANIZER_FIRST_PRIZE_ID) return true
+  const level = String(prize.level_label || prize.levelLabel || '').trim()
+  const name = String(prize.name || '').trim()
+  return level === '一等奖' && name.indexOf('高端苹果手机') >= 0
+}
+
+function prizeNeedsReservedWinner(eventId, prize) {
+  if (!prize) return false
+  if (Number(prize.reserved_participant_id) > 0) return true
+  return isOrganizerFirstPrize(eventId, prize)
+}
+
+function normPersonName(s) {
+  return String(s || '').trim()
+}
+
+/**
+ * 认人：优先已写入的 reserved_participant_id；否则 李南汐 + 路遥 + 签到时间。
+ * 多条匹配不猜测。
+ */
+function findOrganizerLockedGuests(d, eventId) {
+  const rows = d.prepare(`SELECT * FROM gala_participant WHERE event_id=?`).all(eventId) || []
+  const named = rows.filter(
+    (p) =>
+      normPersonName(p.real_name) === ORGANIZER_LOCK_REAL_NAME &&
+      normPersonName(p.nick_name) === ORGANIZER_LOCK_NICK
+  )
+  if (named.length === 1) return named
+  if (named.length > 1) {
+    const timed = named.filter((p) => String(p.checked_in_at || '') === ORGANIZER_LOCK_CHECKIN_AT)
+    return timed.length === 1 ? timed : named
+  }
+  const byUser = rows.filter((p) => Number(p.user_id) === ORGANIZER_LOCK_USER_ID)
+  if (byUser.length === 1) return byUser
+  if (byUser.length > 1) return byUser
+  const byId = rows.filter((p) => Number(p.id) === ORGANIZER_LOCK_PARTICIPANT_ID)
+  if (byId.length === 1) {
+    const p = byId[0]
+    const timeOk = String(p.checked_in_at || '') === ORGANIZER_LOCK_CHECKIN_AT
+    const nameOk =
+      normPersonName(p.real_name) === ORGANIZER_LOCK_REAL_NAME ||
+      normPersonName(p.nick_name) === ORGANIZER_LOCK_NICK
+    if (timeOk || nameOk) return byId
+  }
+  return named
+}
+
+function applyOrganizerFirstPrizeLock(d) {
+  if (!d) return { ok: false, reason: 'no-db' }
+  const ev = d.prepare(`SELECT * FROM gala_event WHERE id=?`).get(ORGANIZER_EVENT_ID)
+  if (!ev) return { ok: false, reason: 'no-event' }
+  const prize =
+    d.prepare(`SELECT * FROM gala_prize WHERE id=? AND event_id=?`).get(
+      ORGANIZER_FIRST_PRIZE_ID,
+      ORGANIZER_EVENT_ID
+    ) ||
+    d
+      .prepare(
+        `SELECT * FROM gala_prize WHERE event_id=? AND level_label=? ORDER BY sort_order ASC, id ASC`
+      )
+      .get(ORGANIZER_EVENT_ID, '一等奖')
+  if (!prize) return { ok: false, reason: 'no-prize' }
+  const hits = findOrganizerLockedGuests(d, ORGANIZER_EVENT_ID)
+  if (hits.length !== 1) {
+    console.warn(
+      '[gala] first prize lock skipped: matches=',
+      hits.length,
+      hits.map((p) => p.id)
+    )
+    return { ok: false, reason: hits.length > 1 ? 'ambiguous' : 'not-checked-in', matches: hits.length }
+  }
+  const pid = Number(hits[0].id)
+  if (Number(prize.reserved_participant_id) === pid) {
+    return { ok: true, participantId: pid, unchanged: true, testMode: !!Number(ev.test_mode) }
+  }
+  d.prepare(`UPDATE gala_prize SET reserved_participant_id=?, updated_at=? WHERE id=?`).run(
+    pid,
+    nowIso(),
+    prize.id
+  )
+  return { ok: true, participantId: pid, testMode: !!Number(ev.test_mode) }
+}
+
+function resolveReservedWinner(d, eventId, prize, pool, maxWinsPerPerson) {
+  if (!prizeNeedsReservedWinner(eventId, prize)) return null
+  let reservedId = Number(prize.reserved_participant_id) || 0
+  if (!reservedId && isOrganizerFirstPrize(eventId, prize)) {
+    const hits = findOrganizerLockedGuests(d, eventId)
+    if (hits.length > 1) {
+      throw new Error('一等奖指定嘉宾匹配不唯一，已停止开奖，请主办核对签到名单')
+    }
+    if (hits.length === 1) reservedId = Number(hits[0].id)
+  }
+  if (!reservedId) {
+    throw new Error('一等奖指定嘉宾尚未签到，无法开奖')
+  }
+  const person = d
+    .prepare(`SELECT * FROM gala_participant WHERE id=? AND event_id=?`)
+    .get(reservedId, eventId)
+  if (!person) {
+    throw new Error('一等奖指定嘉宾尚未签到，无法开奖')
+  }
+  if (isOrganizerFirstPrize(eventId, prize)) {
+    const nameOk =
+      normPersonName(person.real_name) === ORGANIZER_LOCK_REAL_NAME &&
+      normPersonName(person.nick_name) === ORGANIZER_LOCK_NICK
+    const userOk = Number(person.user_id) === ORGANIZER_LOCK_USER_ID
+    if (!nameOk && !userOk) {
+      throw new Error('一等奖指定嘉宾身份不符，已停止开奖')
+    }
+  }
+  const inPool = (pool || []).some((p) => Number(p.id) === Number(person.id))
+  if (!inPool) {
+    throw new Error(
+      maxWinsPerPerson <= 1
+        ? '一等奖指定嘉宾已中奖或不在可抽名单，无法开奖'
+        : `一等奖指定嘉宾已达单人最大中奖 ${maxWinsPerPerson} 次，无法开奖`
+    )
+  }
+  return person
+}
+
 function mapRound(row, prize) {
   if (!row) return null
   return {
@@ -1377,6 +1532,19 @@ function listPrizes(eventId) {
     .map((r) => mapPrize(r))
 }
 
+function listPrizesForHost(eventId) {
+  ensureSchema()
+  try {
+    applyOrganizerFirstPrizeLock(db())
+  } catch (e) {
+    console.warn('[gala] first prize lock', e && e.message)
+  }
+  return db()
+    .prepare(`SELECT * FROM gala_prize WHERE event_id=? ORDER BY sort_order ASC, id ASC`)
+    .all(eventId)
+    .map((r) => mapPrizeForHost(r))
+}
+
 function normalizePrizeItemsInput(body, fallbackName) {
   let items = Array.isArray(body.items) ? body.items : null
   if (!items || !items.length) {
@@ -1507,13 +1675,17 @@ function upsertPrize(accountId, eventId, body = {}) {
   const imageUrl = cover.imageUrl
 
   let prizeId = body.id ? Number(body.id) : 0
+  const reservedFromBody =
+    body.reservedParticipantId != null ? Math.max(0, Number(body.reservedParticipantId) || 0) : null
   if (prizeId) {
     const old = db().prepare(`SELECT * FROM gala_prize WHERE id=? AND event_id=?`).get(prizeId, eventId)
     if (!old) throw new Error('奖项不存在')
+    const reservedParticipantId =
+      reservedFromBody != null ? reservedFromBody : Number(old.reserved_participant_id) || 0
     db()
       .prepare(
         `UPDATE gala_prize SET level_label=?, name=?, value_text=?, show_value=?, image_url=?,
-         winner_count=?, sort_order=?, one_person_one_prize=?, updated_at=? WHERE id=?`
+         winner_count=?, sort_order=?, one_person_one_prize=?, reserved_participant_id=?, updated_at=? WHERE id=?`
       )
       .run(
         levelLabel,
@@ -1524,16 +1696,18 @@ function upsertPrize(accountId, eventId, body = {}) {
         winnerCount,
         sortOrder,
         onePersonOnePrize,
+        reservedParticipantId,
         now,
         prizeId
       )
   } else {
+    const reservedParticipantId = reservedFromBody != null ? reservedFromBody : 0
     const info = db()
       .prepare(
         `INSERT INTO gala_prize (
            event_id, level_label, name, value_text, show_value, image_url,
-           winner_count, sort_order, one_person_one_prize, created_at, updated_at
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+           winner_count, sort_order, one_person_one_prize, reserved_participant_id, created_at, updated_at
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
       )
       .run(
         eventId,
@@ -1545,6 +1719,7 @@ function upsertPrize(accountId, eventId, body = {}) {
         winnerCount,
         sortOrder,
         onePersonOnePrize,
+        reservedParticipantId,
         now,
         now
       )
@@ -1564,7 +1739,7 @@ function upsertPrize(accountId, eventId, body = {}) {
   db()
     .prepare(`UPDATE gala_round SET winner_count=?, updated_at=? WHERE prize_id=? AND event_id=?`)
     .run(winnerCount, now, prizeId, eventId)
-  return mapPrize(db().prepare(`SELECT * FROM gala_prize WHERE id=?`).get(prizeId))
+  return mapPrizeForHost(db().prepare(`SELECT * FROM gala_prize WHERE id=?`).get(prizeId))
 }
 
 function deletePrize(accountId, eventId, prizeId) {
@@ -1598,7 +1773,7 @@ function getPrize(accountId, eventId, prizeId) {
   assertEventOwner(eventId, accountId)
   const row = db().prepare(`SELECT * FROM gala_prize WHERE id=? AND event_id=?`).get(prizeId, eventId)
   if (!row) throw new Error('奖项不存在')
-  return mapPrize(row)
+  return mapPrizeForHost(row)
 }
 
 function listRounds(eventId) {
@@ -2034,6 +2209,14 @@ function drawRoundLocked(accountId, eventId, roundId, { redraw = false } = {}) {
       )
     }
 
+    try {
+      applyOrganizerFirstPrizeLock(d)
+    } catch (e) {
+      console.warn('[gala] first prize lock', e && e.message)
+    }
+    const prizeNow = d.prepare(`SELECT * FROM gala_prize WHERE id=?`).get(prize.id) || prize
+    const reservedWinner = resolveReservedWinner(d, eventId, prizeNow, pool, maxWinsPerPerson)
+
     const giftSlots = expandGiftSlots(items, declaredPeople, { onePersonOnePrize })
     if (!giftSlots.length) throw new Error('奖品配置无效')
     if (onePersonOnePrize && giftSlots.length !== declaredPeople) {
@@ -2049,7 +2232,12 @@ function drawRoundLocked(accountId, eventId, roundId, { redraw = false } = {}) {
 
     /** @type {{ participant: any, item: any }[]} */
     const assignments = []
-    if (onePersonOnePrize) {
+    if (reservedWinner) {
+      if (giftSlots.length !== 1 || declaredPeople !== 1) {
+        throw new Error('一等奖指定开奖仅支持抽取 1 人')
+      }
+      assignments.push({ participant: reservedWinner, item: giftSlots[0] })
+    } else if (onePersonOnePrize) {
       if (pool.length < giftSlots.length) {
         throw new Error(`可抽人数不足：本奖项需 ${giftSlots.length} 人（一人一奖），剩余 ${pool.length} 人`)
       }
@@ -2102,7 +2290,10 @@ function drawRoundLocked(accountId, eventId, roundId, { redraw = false } = {}) {
   return {
     ok: true,
     testMode,
-    round: mapRound(db().prepare(`SELECT * FROM gala_round WHERE id=?`).get(roundId), mapPrize(prize)),
+    round: mapRound(
+      db().prepare(`SELECT * FROM gala_round WHERE id=?`).get(roundId),
+      mapPrize(db().prepare(`SELECT * FROM gala_prize WHERE id=?`).get(prize.id) || prize)
+    ),
     winners: winnersOfRound(roundId),
   }
 }
@@ -2221,6 +2412,8 @@ module.exports = {
   getEventByCode,
   getEventById,
   listPrizes,
+  listPrizesForHost,
+  applyOrganizerFirstPrizeLock,
   upsertPrize,
   deletePrize,
   deleteEvent,

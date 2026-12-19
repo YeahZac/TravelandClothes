@@ -540,6 +540,61 @@
     .photo-slot.is-result.reveal-in .photo-frame {
       animation: resultIn 280ms var(--ease-out) both;
     }
+    /* 一等奖抽取特效：不滚动其他嘉宾头像，揭晓后再出中奖人 */
+    .first-prize-fx {
+      position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
+      width: min(72vw, 640px); height: min(62vh, 520px);
+      display: none; place-items: center; z-index: 7; pointer-events: none;
+    }
+    .mode-blue.is-first-prize-draw .first-prize-fx { display: grid; }
+    .mode-blue.is-first-prize-draw .slots { opacity: 0; }
+    .fpfx-ring {
+      position: absolute; border-radius: 50%;
+      border: 2px solid oklch(82% 0.12 85 / 0.55);
+      box-shadow: 0 0 28px oklch(78% 0.14 85 / 0.35), inset 0 0 24px oklch(78% 0.12 85 / 0.18);
+      animation: fpfxSpin 6s linear infinite;
+    }
+    .fpfx-ring.r1 { width: 220px; height: 220px; }
+    .fpfx-ring.r2 { width: 320px; height: 320px; animation-duration: 9s; animation-direction: reverse; opacity: 0.75; }
+    .fpfx-ring.r3 { width: 430px; height: 430px; animation-duration: 13s; opacity: 0.45; }
+    .fpfx-core {
+      position: relative; z-index: 2; text-align: center;
+    }
+    .fpfx-burst {
+      width: 148px; height: 148px; margin: 0 auto 18px; border-radius: 50%;
+      background:
+        radial-gradient(circle at 50% 42%, #fff6c8 0%, oklch(86% 0.16 85) 28%, oklch(62% 0.16 70) 62%, transparent 72%);
+      box-shadow: 0 0 60px oklch(82% 0.16 85 / 0.75), 0 0 120px oklch(70% 0.14 75 / 0.4);
+      animation: fpfxPulse 1.1s ease-in-out infinite;
+    }
+    .fpfx-spark {
+      position: absolute; width: 8px; height: 8px; border-radius: 50%;
+      background: oklch(92% 0.12 90);
+      box-shadow: 0 0 12px oklch(88% 0.14 85);
+      animation: fpfxSpark 1.6s ease-in-out infinite;
+    }
+    .fpfx-label {
+      font-family: var(--font-display); letter-spacing: 0.28em;
+      font-size: clamp(1.4rem, 2.6vw, 2.2rem);
+      color: oklch(86% 0.12 85);
+      text-shadow: 0 0 28px oklch(78% 0.14 85 / 0.55);
+    }
+    .fpfx-sub {
+      margin-top: 10px; letter-spacing: 0.18em; font-size: 14px;
+      color: oklch(82% 0.08 85 / 0.86);
+    }
+    @keyframes fpfxSpin { to { transform: rotate(360deg); } }
+    @keyframes fpfxPulse {
+      0%, 100% { transform: scale(0.92); filter: brightness(0.95); }
+      50% { transform: scale(1.08); filter: brightness(1.2); }
+    }
+    @keyframes fpfxSpark {
+      0%, 100% { transform: translateY(0) scale(0.7); opacity: 0.25; }
+      50% { transform: translateY(-18px) scale(1.15); opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .fpfx-ring, .fpfx-burst, .fpfx-spark { animation: none; }
+    }
     @keyframes resultIn {
       from { transform: translateY(10px) scale(0.96); opacity: 0; }
       to   { transform: none; opacity: 1; }
@@ -685,7 +740,7 @@
 </head>
 <body>
   <div id="loadBanner" class="load-banner" role="status"></div>
-  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-19-roundseen-wall</div>
+  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-19-first-prize-fx</div>
   <div id="app" class="mode-checkin">
     <div class="fx-fireworks" aria-hidden="true">
       <span class="fw fw1"></span>
@@ -738,6 +793,20 @@
         <div class="cnt" id="blueRemain">抽 0</div>
       </div>
       <div class="slots" id="blueSlots"></div>
+      <div class="first-prize-fx" id="firstPrizeFx" aria-hidden="true">
+        <span class="fpfx-ring r1"></span>
+        <span class="fpfx-ring r2"></span>
+        <span class="fpfx-ring r3"></span>
+        <span class="fpfx-spark" style="left:18%;top:28%"></span>
+        <span class="fpfx-spark" style="left:78%;top:24%;animation-delay:.3s"></span>
+        <span class="fpfx-spark" style="left:22%;top:72%;animation-delay:.6s"></span>
+        <span class="fpfx-spark" style="left:74%;top:70%;animation-delay:.9s"></span>
+        <div class="fpfx-core">
+          <div class="fpfx-burst"></div>
+          <div class="fpfx-label">一等奖抽取中</div>
+          <div class="fpfx-sub">即将揭晓</div>
+        </div>
+      </div>
     </div>
 
     <div id="panel-dark" class="hidden">
@@ -1064,7 +1133,7 @@
 
     function setMode(ui) {
       const app = document.getElementById('app')
-      app.classList.remove('mode-checkin', 'mode-blue', 'mode-dark', 'mode-board', 'is-result-view')
+      app.classList.remove('mode-checkin', 'mode-blue', 'mode-dark', 'mode-board', 'is-result-view', 'is-first-prize-draw')
       document.getElementById('panel-checkin').classList.add('hidden')
       document.getElementById('panel-blue').classList.add('hidden')
       document.getElementById('panel-dark').classList.add('hidden')
@@ -1551,6 +1620,21 @@
       return n > 5
     }
 
+    /** 本场一等奖：滚动阶段播特效，不把其他嘉宾当成中奖人展示 */
+    function isFirstPrizeCeremony(round) {
+      const ev = snap && snap.event
+      if (!ev || Number(ev.id) !== 24) return false
+      const prize = round && round.prize
+      if (prize && Number(prize.id) === 25) return true
+      const level = String((prize && prize.levelLabel) || '').trim()
+      return level === '一等奖'
+    }
+
+    function setFirstPrizeFx(on) {
+      const app = document.getElementById('app')
+      if (app) app.classList.toggle('is-first-prize-draw', !!on)
+    }
+
     /**
      * 横排花名册：按人数自适应缩小格子，一排放不下则换行，保持间距。
      * kind: 'box' 正方形盲盒；'photo' 竖版头像+姓名
@@ -1626,6 +1710,11 @@
         setMode(style)
         markCtrl('draw')
       }
+      if (isFirstPrizeCeremony(currentRound())) {
+        setMode('blue')
+        renderBlueSlots([], true)
+        return
+      }
       if (rollTimer) return
       const tick = () => {
         const isCrowd = usesCrowd(currentRound())
@@ -1641,6 +1730,7 @@
       if (rollTimer) clearTimeout(rollTimer)
       rollTimer = null
       rollStyle = ''
+      setFirstPrizeFx(false)
     }
 
     function fillPrizeChip(prefix, round) {
@@ -1873,9 +1963,13 @@
       const box = document.getElementById('blueSlots')
       const pool = (snap && snap.participants) || []
       const cells = []
-      const rolling = spinningNow && pool.length ? pickDistinctRollPeople(pool, n, rollCursor) : []
+      const firstPrizeFx = spinningNow && isFirstPrizeCeremony(round)
+      setFirstPrizeFx(firstPrizeFx)
+      const rolling = spinningNow && !firstPrizeFx && pool.length ? pickDistinctRollPeople(pool, n, rollCursor) : []
       for (let i = 0; i < n; i++) {
-        if (spinningNow && pool.length) {
+        if (firstPrizeFx) {
+          cells.push(slotHtml({ state: 'standby' }))
+        } else if (spinningNow && pool.length) {
           const p = rolling[i] || {}
           cells.push(slotHtml({ state: 'rolling', person: p }))
         } else if (list[i]) {

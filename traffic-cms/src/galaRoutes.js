@@ -218,7 +218,7 @@ function mountGalaRoutes(app, { wrap, ok, fail, authToken, requireUser, requireU
       if (!ev || ev.accountId !== id) return fail(res, 404, '场次不存在')
       ok(res, {
         event: ev,
-        prizes: gala.listPrizes(ev.id),
+        prizes: gala.listPrizesForHost(ev.id),
         rounds: gala.listRounds(ev.id),
         winners: gala.listWinners(ev.id),
         checkinCount: gala.listParticipants(ev.id, { limit: 500 }).length,
