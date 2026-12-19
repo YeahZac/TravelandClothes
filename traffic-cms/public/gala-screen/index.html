@@ -25,11 +25,11 @@
       --roster-name: 14px;
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; overflow: hidden; overflow-x: clip; }
+    html, body { margin: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden; }
     body { font-family: var(--font-body); }
-    #app { width: 100vw; height: 100vh; position: relative; }
+    #app { width: 100%; height: 100%; height: 100dvh; position: relative; overflow: hidden; }
     .brand {
-      position: absolute; top: 2.8vh; left: 3vw; z-index: 12;
+      position: absolute; top: 2.8vh; left: 3vw; z-index: 22;
       max-width: min(46vw, 560px);
       font-family: var(--font-display); font-style: normal; font-weight: 400;
       font-size: clamp(1.35rem, 2.6vw, 2.1rem);
@@ -122,7 +122,7 @@
       100% { transform: scale(2.05); opacity: 0; }
     }
     .mode-checkin .checkin-title {
-      position: absolute; top: 10vh; left: 0; right: 0; text-align: center; z-index: 5;
+      position: absolute; top: 10vh; left: 0; right: 0; text-align: center; z-index: 22;
     }
     .mode-checkin .checkin-title .kicker {
       display: block; font-family: var(--font-mono); font-size: 12px;
@@ -193,7 +193,7 @@
     }
     .load-banner.show { display: block; }
     .qr-box {
-      position: absolute; top: 3.5vh; right: 3vw; z-index: 12;
+      position: absolute; top: 3.5vh; right: 3vw; z-index: 22;
       width: 168px; padding: 14px;
       background: oklch(98% 0.01 85 / 0.96);
       border: 1px solid oklch(84% 0.08 85);
@@ -217,7 +217,7 @@
       letter-spacing: 0.12em; color: oklch(45% 0.05 40);
     }
     .lantern-stage {
-      position: absolute; inset: 0; z-index: 4; overflow: hidden;
+      position: absolute; inset: 0 0 16vh 0; z-index: 4; overflow: hidden;
       pointer-events: none;
     }
     .lantern {
@@ -243,11 +243,11 @@
       0% { transform: translate3d(0, 0, 0) scale(0.92); opacity: 0; }
       8% { opacity: 1; }
       82% { opacity: 1; }
-      100% { transform: translate3d(0, calc(-100vh - 200px), 0) scale(1.05); opacity: 0; }
+      100% { transform: translate3d(0, calc(-100dvh - 200px), 0) scale(1.05); opacity: 0; }
     }
 
     /* 弹幕：仅签到墙；抽奖/揭晓界面隐藏 */
-    .danmaku-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+    .danmaku-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 16; }
     .mode-blue .danmaku-layer,
     .mode-dark .danmaku-layer,
     .mode-board .danmaku-layer { display: none !important; }
@@ -399,7 +399,7 @@
       50% { transform: translate3d(14px, -24px, 0) rotate(3deg) scale(1.06); opacity: 0.72; }
     }
     .blue-title {
-      position: absolute; top: 7vh; left: 0; right: 0; text-align: center; z-index: 5;
+      position: absolute; top: 7vh; left: 0; right: 0; text-align: center; z-index: 18;
     }
     .blue-title .kicker {
       display: inline-block; margin-bottom: 12px; padding: 6px 14px;
@@ -437,8 +437,9 @@
     }
     .mode-blue.is-result-view .prize-chip { opacity: 0.35; }
     .prize-chip {
-      position: absolute; top: 3.5vh; right: 3vw; z-index: 12;
+      position: absolute; top: 3.5vh; right: 3vw; z-index: 22;
       display: flex; align-items: center; gap: 12px;
+      max-width: min(36vw, 420px);
       padding: 8px 14px 8px 8px; border-radius: 999px;
       background: oklch(16% 0.04 250 / 0.82);
       border: 1px solid oklch(55% 0.1 240 / 0.5);
@@ -449,7 +450,10 @@
       border: 1px solid oklch(70% 0.08 220 / 0.4);
     }
     .prize-chip .lvl { font-family: var(--font-display); font-size: 1.05rem; letter-spacing: 0.04em; }
-    .prize-chip .nm { font-size: 12px; opacity: 0.75; margin-top: 2px; }
+    .prize-chip .nm {
+      font-size: 12px; opacity: 0.75; margin-top: 2px;
+      max-width: 22vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
     .prize-chip .cnt {
       margin-left: 4px; padding: 4px 10px; border-radius: 999px;
       font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em;
@@ -461,8 +465,8 @@
       justify-content: center; align-content: center; align-items: flex-start;
       gap: var(--roster-gap); z-index: 6;
       width: min(94vw, 1400px);
-      max-height: 68vh;
-      overflow: auto;
+      max-height: calc(100dvh - 22vh);
+      overflow: hidden;
       padding: 4px 8px;
     }
     /* 待机盲盒（待开奖不变） */
@@ -543,20 +547,23 @@
     /* 一等奖抽取特效：不滚动其他嘉宾头像，揭晓后再出中奖人 */
     .first-prize-fx {
       position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
-      width: min(72vw, 640px); height: min(62vh, 520px);
-      display: none; place-items: center; z-index: 7; pointer-events: none;
+      width: min(72vw, 640px); height: min(58vh, 520px);
+      display: none; place-items: center; z-index: 17; pointer-events: none;
+      overflow: visible;
     }
     .mode-blue.is-first-prize-draw .first-prize-fx { display: grid; }
     .mode-blue.is-first-prize-draw .slots { opacity: 0; }
     .fpfx-ring {
-      position: absolute; border-radius: 50%;
+      position: absolute; left: 50%; top: 50%;
+      border-radius: 50%;
       border: 2px solid oklch(82% 0.12 85 / 0.55);
       box-shadow: 0 0 28px oklch(78% 0.14 85 / 0.35), inset 0 0 24px oklch(78% 0.12 85 / 0.18);
       animation: fpfxSpin 6s linear infinite;
+      transform: translate(-50%, -50%);
     }
-    .fpfx-ring.r1 { width: 220px; height: 220px; }
-    .fpfx-ring.r2 { width: 320px; height: 320px; animation-duration: 9s; animation-direction: reverse; opacity: 0.75; }
-    .fpfx-ring.r3 { width: 430px; height: 430px; animation-duration: 13s; opacity: 0.45; }
+    .fpfx-ring.r1 { width: min(28vh, 220px); height: min(28vh, 220px); }
+    .fpfx-ring.r2 { width: min(40vh, 320px); height: min(40vh, 320px); animation-duration: 9s; animation-direction: reverse; opacity: 0.75; }
+    .fpfx-ring.r3 { width: min(50vh, 400px); height: min(50vh, 400px); animation-duration: 13s; opacity: 0.45; }
     .fpfx-core {
       position: relative; z-index: 2; text-align: center;
     }
@@ -583,7 +590,10 @@
       margin-top: 10px; letter-spacing: 0.18em; font-size: 14px;
       color: oklch(82% 0.08 85 / 0.86);
     }
-    @keyframes fpfxSpin { to { transform: rotate(360deg); } }
+    @keyframes fpfxSpin {
+      from { transform: translate(-50%, -50%) rotate(0deg); }
+      to { transform: translate(-50%, -50%) rotate(360deg); }
+    }
     @keyframes fpfxPulse {
       0%, 100% { transform: scale(0.92); filter: brightness(0.95); }
       50% { transform: scale(1.08); filter: brightness(1.2); }
@@ -616,7 +626,7 @@
       position: absolute; width: 52px; height: 52px; border-radius: 50%; object-fit: cover;
       filter: grayscale(0.25);
     }
-    .dark-head { position: absolute; top: 7vh; left: 0; right: 0; text-align: center; z-index: 5; }
+    .dark-head { position: absolute; top: 7vh; left: 0; right: 0; text-align: center; z-index: 18; }
     .dark-head h1 {
       margin: 0; font-family: var(--font-display); font-style: normal; font-weight: 400;
       font-size: clamp(2.6rem, 5.5vw, 4.5rem); letter-spacing: 0.28em;
@@ -642,8 +652,8 @@
       justify-content: center; align-content: center; align-items: flex-start;
       gap: var(--roster-gap);
       width: min(94vw, 1400px);
-      max-height: 68vh;
-      overflow: auto;
+      max-height: calc(100dvh - 22vh);
+      overflow: hidden;
       padding: 4px 8px;
       z-index: 6;
     }
@@ -740,7 +750,7 @@
 </head>
 <body>
   <div id="loadBanner" class="load-banner" role="status"></div>
-  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-19-first-prize-fx</div>
+  <div class="screen-build" title="用于核对云托管大屏版本">GALA_SCREEN 2026-12-19-screen-clip-fix</div>
   <div id="app" class="mode-checkin">
     <div class="fx-fireworks" aria-hidden="true">
       <span class="fw fw1"></span>
@@ -887,6 +897,8 @@
     let pendingWinners = null
     let stopDrawResolvers = []
     let lastResultDomSig = ''
+    let lastStandbySig = ''
+    let lastUiMode = ''
     let pollBusy = false
     let pollQueued = false
     /** 速度倍率：越小越慢（时长 = 基准 / factor） */
@@ -1131,8 +1143,31 @@
       })
     }
 
+    function currentUiMode() {
+      const app = document.getElementById('app')
+      if (!app) return ''
+      if (app.classList.contains('mode-checkin')) return 'checkin'
+      if (app.classList.contains('mode-blue')) return 'blue'
+      if (app.classList.contains('mode-board')) return 'board'
+      if (app.classList.contains('mode-dark')) return 'dark'
+      return ''
+    }
+
     function setMode(ui) {
       const app = document.getElementById('app')
+      const next = ui === 'checkin' || ui === 'blue' || ui === 'board' ? ui : 'dark'
+      // 轮询每 2s 会再进同一界面；重复 hide/show 会让投影画面突然缺一块
+      if (lastUiMode === next && currentUiMode() === next) {
+        if (next === 'checkin') {
+          markCtrl('checkin')
+          const dm = document.getElementById('dmLayer')
+          if (dm) dm.style.display = ''
+        } else if (next === 'board' || next === 'dark') {
+          markCtrl('result')
+        }
+        return
+      }
+      lastUiMode = next
       app.classList.remove('mode-checkin', 'mode-blue', 'mode-dark', 'mode-board', 'is-result-view', 'is-first-prize-draw')
       document.getElementById('panel-checkin').classList.add('hidden')
       document.getElementById('panel-blue').classList.add('hidden')
@@ -1140,18 +1175,18 @@
       const board = document.getElementById('panel-board')
       if (board) board.classList.add('hidden')
       const wrap = document.getElementById('blueTitleWrap')
-      if (wrap && ui !== 'blue') wrap.classList.remove('is-win')
+      if (wrap && next !== 'blue') wrap.classList.remove('is-win')
       const dm = document.getElementById('dmLayer')
-      if (ui === 'checkin') {
+      if (next === 'checkin') {
         app.classList.add('mode-checkin')
         document.getElementById('panel-checkin').classList.remove('hidden')
         markCtrl('checkin')
         if (dm) dm.style.display = ''
-      } else if (ui === 'blue') {
+      } else if (next === 'blue') {
         app.classList.add('mode-blue')
         document.getElementById('panel-blue').classList.remove('hidden')
         clearDanmakuLayer()
-      } else if (ui === 'board') {
+      } else if (next === 'board') {
         app.classList.add('mode-board')
         if (board) board.classList.remove('hidden')
         markCtrl('result')
@@ -1278,6 +1313,7 @@
       document.getElementById('codeLabel').textContent = '场次 ' + ((snap.event && snap.event.code) || code)
       updateWallStats()
       ensureQr()
+      refreshDanmakuTops()
     }
 
     /** 墙面压力：仅积压或并发打满时需要排队 HUD */
@@ -1356,6 +1392,7 @@
         qrRetryCount = 0
         if (box) box.classList.remove('is-error')
         if (hint) hint.textContent = '微信扫码参与本场'
+        refreshDanmakuTops()
       } catch (e) {
         qr.dataset.ok = '0'
         qrRetryCount += 1
@@ -1364,6 +1401,7 @@
         if (hint) hint.textContent = qrRetryCount >= 3
           ? `${reason}；请检查微信 AppSecret 与小程序码权限`
           : `${reason}；4 秒后自动重试`
+        refreshDanmakuTops()
         setTimeout(() => {
           if (qr.dataset.ok !== '1') ensureQr(true)
         }, 4000)
@@ -1430,6 +1468,28 @@
       })
     }
 
+    function danmakuLaneTop(lane) {
+      const layer = document.getElementById('dmLayer')
+      const title = document.querySelector('.mode-checkin .checkin-title')
+      const hint = document.getElementById('ctrlHint')
+      const layerH = (layer && layer.clientHeight) || window.innerHeight
+      const titleBottom = title ? title.getBoundingClientRect().bottom : window.innerHeight * 0.32
+      const qr = document.querySelector('.qr-box')
+      const qrBottom = qr ? qr.getBoundingClientRect().bottom : 0
+      const hintTop = hint ? hint.getBoundingClientRect().top : window.innerHeight * 0.86
+      const topMin = Math.max(8, titleBottom + 10, qrBottom + 8)
+      const botMax = Math.max(topMin + 48, Math.min(layerH - 44, hintTop - 44))
+      const span = Math.max(40, botMax - topMin)
+      const idx = Math.max(0, Number(lane) || 0)
+      return Math.round(topMin + (idx / Math.max(1, DM_LANES - 1)) * span)
+    }
+
+    function refreshDanmakuTops() {
+      document.querySelectorAll('.dm').forEach((el) => {
+        el.style.top = danmakuLaneTop(el.dataset.lane) + 'px'
+      })
+    }
+
     function spawnDanmaku(d, { firstPlay = false } = {}) {
       if (!d) return false
       if (!document.getElementById('app').classList.contains('mode-checkin')) return false
@@ -1456,7 +1516,8 @@
       el.dataset.person = personKey || ''
       el.dataset.fp = fp
       el.dataset.real = real ? '1' : '0'
-      el.style.top = (12 + lane * 8) + 'vh'
+      el.dataset.lane = String(lane)
+      el.style.top = danmakuLaneTop(lane) + 'px'
       const dur = (15 + Math.random() * 6) / DM_SPEED
       el.style.animationDuration = dur.toFixed(2) + 's'
       const name = d.nickName || '嘉宾'
@@ -1639,17 +1700,38 @@
      * 横排花名册：按人数自适应缩小格子，一排放不下则换行，保持间距。
      * kind: 'box' 正方形盲盒；'photo' 竖版头像+姓名
      */
+    function rosterAvailBox(el) {
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      const titleEl =
+        (el && el.id === 'darkGrid' && document.getElementById('darkTitle')) ||
+        document.getElementById('blueTitle') ||
+        document.getElementById('checkinTitle')
+      const hint = document.getElementById('ctrlHint')
+      const titleBottom = titleEl ? titleEl.getBoundingClientRect().bottom : vh * 0.22
+      const hintTop = hint ? hint.getBoundingClientRect().top : vh * 0.86
+      const maxW = Math.max(240, Math.min((el && el.clientWidth) || vw * 0.94, 1400) - 16)
+      const maxH = Math.max(160, hintTop - titleBottom - 18)
+      return { maxW, maxH }
+    }
+
     function layoutRoster(el, count, kind) {
       if (!el) return
       const n = Math.max(1, Number(count) || 1)
       const k = kind || 'box'
-      const maxW = Math.max(280, Math.min(el.clientWidth || window.innerWidth * 0.94, 1400) - 16)
-      const maxH = Math.max(220, window.innerHeight * 0.62)
+      if (!el.clientWidth) {
+        delete el.dataset.rosterKey
+        return
+      }
+      const box = rosterAvailBox(el)
+      const maxW = box.maxW
+      const maxH = box.maxH
       const key = `${n}|${k}|${Math.round(maxW)}|${Math.round(maxH)}`
       if (el.dataset.rosterKey === key) return
       const gap = n >= 28 ? 8 : n >= 16 ? 12 : n >= 8 ? 16 : 20
-      const aspectH = k === 'photo' ? 1.42 : 1.02
-      let best = 56
+      // 竖版照片 = 3:4 画幅 + 姓名/昵称两行，1.42 会低估高度，底行被 overflow:hidden 裁掉
+      const aspectH = k === 'photo' ? 1.78 : 1.02
+      let best = 48
       for (let size = 220; size >= 48; size -= 2) {
         const cols = Math.max(1, Math.floor((maxW + gap) / (size + gap)))
         const rows = Math.ceil(n / cols)
@@ -1669,9 +1751,30 @@
       el.dataset.rosterKind = k
     }
 
+    function fitRosterToStage(el) {
+      if (!el || !el.children.length) return
+      const hint = document.getElementById('ctrlHint')
+      const hintTop = hint ? hint.getBoundingClientRect().top : window.innerHeight
+      let guard = 0
+      while (guard < 24) {
+        const rect = el.getBoundingClientRect()
+        const overflow = el.scrollHeight - el.clientHeight > 2 || rect.bottom > hintTop - 6
+        if (!overflow) break
+        const cur = parseFloat(getComputedStyle(el).getPropertyValue('--roster-cell')) || 56
+        if (cur <= 48) break
+        const next = Math.max(48, cur - 4)
+        el.style.setProperty('--roster-cell', `${next}px`)
+        el.style.setProperty('--roster-name', `${Math.max(10, Math.min(17, Math.round(next * 0.12)))}px`)
+        guard += 1
+      }
+    }
+
     function layoutRosterSoon(el, count, kind) {
       layoutRoster(el, count, kind)
-      requestAnimationFrame(() => layoutRoster(el, count, kind))
+      requestAnimationFrame(() => {
+        layoutRoster(el, count, kind)
+        fitRosterToStage(el)
+      })
     }
 
     function relayoutVisibleRoster() {
@@ -1684,12 +1787,14 @@
         const n = blue.children.length || revealCount(currentRound())
         const kind = blue.querySelector('.photo-slot') ? 'photo' : 'box'
         layoutRoster(blue, n, kind)
+        fitRosterToStage(blue)
       }
       if (dark && darkPanel && !darkPanel.classList.contains('hidden')) {
         delete dark.dataset.rosterKey
         const n = dark.children.length || revealCount(currentRound())
         const kind = dark.querySelector('.photo-slot') ? 'photo' : 'box'
         layoutRoster(dark, n, kind)
+        fitRosterToStage(dark)
       }
     }
 
@@ -1703,6 +1808,7 @@
     }
 
     function startAvatarRoll() {
+      lastStandbySig = ''
       const crowd = usesCrowd(currentRound())
       const style = crowd ? 'dark' : 'blue'
       if (rollStyle !== style) {
@@ -2034,11 +2140,22 @@
       setDrawButton('idle')
       markCtrl('draw')
       lastResultDomSig = ''
-      const crowd = usesCrowd(currentRound())
+      const round = currentRound()
+      const crowd = usesCrowd(round)
+      const sig = [crowd ? 'dark' : 'blue', round && round.id, revealCount(round), 'standby'].join('|')
+      const grid = document.getElementById(crowd ? 'darkGrid' : 'blueSlots')
+      const already =
+        sig === lastStandbySig &&
+        currentUiMode() === (crowd ? 'dark' : 'blue') &&
+        grid &&
+        grid.children.length === revealCount(round) &&
+        !grid.querySelector('.photo-slot')
       setMode(crowd ? 'dark' : 'blue')
+      if (already) return
+      lastStandbySig = sig
       if (crowd) renderCrowd(false, [])
       else renderBlueSlots([], false)
-      pulseStage(document.getElementById(crowd ? 'darkGrid' : 'blueSlots'))
+      pulseStage(grid)
     }
 
     function pulseStage(el) {
@@ -2062,6 +2179,7 @@
         if (onResult && !app.classList.contains('mode-board')) return
       }
       lastResultDomSig = sig
+      lastStandbySig = ''
       if (usesCrowd(currentRound(), list)) {
         setMode('dark')
         renderCrowd(false, list, { reveal: animate })
@@ -2322,8 +2440,18 @@
     let rosterResizeTimer = null
     window.addEventListener('resize', () => {
       if (rosterResizeTimer) clearTimeout(rosterResizeTimer)
-      rosterResizeTimer = setTimeout(relayoutVisibleRoster, 80)
+      rosterResizeTimer = setTimeout(() => {
+        relayoutVisibleRoster()
+        refreshDanmakuTops()
+      }, 80)
     })
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        relayoutVisibleRoster()
+        refreshDanmakuTops()
+      }).catch(() => {})
+    }
+    requestAnimationFrame(() => refreshDanmakuTops())
 
     if (!code) {
       document.body.innerHTML = '<div style="min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font-family:system-ui;padding:40px;text-align:center"><div><div style="font-size:14px;letter-spacing:.2em;opacity:.6;margin-bottom:12px">GALA SCREEN</div><div style="font-size:22px">缺少场次参数 code<br/>请从主办方后台「打开大屏」进入</div></div></div>'

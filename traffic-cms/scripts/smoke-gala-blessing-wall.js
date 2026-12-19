@@ -94,7 +94,10 @@ async function main() {
   assert(names.has('占位祝福人') && names.has('墙上嘉宾1'), '先签到的人不能从轮播池消失')
 
   const html = fs.readFileSync(path.join(__dirname, '..', 'public/gala-screen/index.html'), 'utf8')
-  assert(html.includes('GALA_SCREEN 2026-12-19-first-prize-fx'), '须更新 GALA_SCREEN 戳')
+  assert(html.includes('GALA_SCREEN 2026-12-19-screen-clip-fix'), '须更新 GALA_SCREEN 戳')
+  assert(html.includes('function danmakuLaneTop'), '弹幕须避开标题带')
+  assert(html.includes('lastStandbySig'), '待开奖轮询不得整页重绘')
+  assert(html.includes('100dvh'), '大屏高度须跟可视视口')
   assert(html.includes('isFirstPrizeCeremony'), '一等奖须走特效抽取')
   assert(html.includes('first-prize-fx'), '大屏须有一等奖特效层')
   assert(html.includes('const roundSeen = new Set()'), '轮播循环集必须声明 roundSeen')

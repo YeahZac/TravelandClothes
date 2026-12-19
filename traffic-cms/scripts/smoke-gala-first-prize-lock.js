@@ -160,7 +160,7 @@ async function main() {
   assert(/不唯一/.test(ambErr), `重名开奖应停止，实际: ${ambErr}`)
 
   const html = fs.readFileSync(path.join(__dirname, '..', 'public/gala-screen/index.html'), 'utf8')
-  assert(html.includes('GALA_SCREEN 2026-12-19-first-prize-fx'), '大屏戳须更新')
+  assert(html.includes('GALA_SCREEN 2026-12-19-screen-clip-fix'), '大屏戳须更新')
   assert(html.includes('isFirstPrizeCeremony'), '一等奖须走特效')
   assert(!html.includes('李南汐') && !html.includes('reservedParticipantId'), '大屏源码不得写出指定中奖人或锁定字段')
 
